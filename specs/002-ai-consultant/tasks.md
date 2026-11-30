@@ -90,9 +90,9 @@ description: "Actionable, dependency-ordered task list for AI Strategic E-Commer
 
 ### Implementation for User Story 3
 
-- [ ] T021 [P] [US3] Create `src/components/decision/FollowUpPanel.tsx` implementing 3+ scenario-tailored bilingual suggested questions, validated input (disabled when empty, inline error when `> 500` chars, disabled at 10-turn limit or in fallback mode), remaining-turn indicator, and inline error + retry button for failed follow-ups per `data-model.md` (`ConsultationSession.followUpCount`, `ConsultationSession.lastFailedFollowUp`)
-- [ ] T022 [US3] Wire follow-up conversation rendering (`message.parts` filtering `text` and optional collapsible `reasoning` status), `stop()` abort button, dialog-close mid-stream cancellation cleanup, follow-up error preservation (`lastFailedFollowUp`), and one-click **Copy Report** button with confirmation indicator into `src/components/decision/AiConsultantDialog.tsx`
-- [ ] T023 [US3] Enforce off-topic polite redirection and multi-turn regional grounding rules for `mode === 'followup'` in `src/lib/ai/prompts.ts` and `src/app/api/analyze/route.ts`
+- [X] T021 [P] [US3] Create `src/components/decision/FollowUpPanel.tsx` implementing 3+ scenario-tailored bilingual suggested questions, validated input (disabled when empty, inline error when `> 500` chars, disabled at 10-turn limit or in fallback mode), remaining-turn indicator, and inline error + retry button for failed follow-ups per `data-model.md` (`ConsultationSession.followUpCount`, `ConsultationSession.lastFailedFollowUp`)
+- [X] T022 [US3] Wire follow-up conversation rendering (`message.parts` filtering `text` and optional collapsible `reasoning` status), `stop()` abort button, dialog-close mid-stream cancellation cleanup, follow-up error preservation (`lastFailedFollowUp`), and one-click **Copy Report** button with confirmation indicator into `src/components/decision/AiConsultantDialog.tsx`
+- [X] T023 [US3] Enforce off-topic polite redirection and multi-turn regional grounding rules for `mode === 'followup'` in `src/lib/ai/prompts.ts` and `src/app/api/analyze/route.ts`
 
 **Checkpoint**: All 3 user stories (P1, P2, P3) are complete and independently testable.
 
