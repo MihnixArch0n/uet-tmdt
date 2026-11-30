@@ -102,12 +102,12 @@ description: "Actionable, dependency-ordered task list for AI Strategic E-Commer
 
 **Purpose**: Automated unit tests for core AI modules, responsive Light/Dark UI polish, and full Constitution Quality Gate verification.
 
-- [ ] T024 [P] Write unit tests for Zod payload validation (null preservation, 500-char limit, 11-user-message cap = 1 initial + 10 follow-up turns, `[lng, lat]` tuple) in `tests/unit/ai-consultant/schema.test.ts`
-- [ ] T025 [P] Write unit tests for system prompt grounding (3 scenarios, VI/EN, null-safety, `suitabilityScore = 0` exclusion) in `tests/unit/ai-consultant/prompts.test.ts`
-- [ ] T026 [P] Write unit tests for deterministic fallback report generator (all 3 scenarios, missing data `"No data"` / `"Chưa có dữ liệu"`, zero-coercion prevention) in `tests/unit/ai-consultant/fallback.test.ts`
-- [ ] T027 [P] Write unit tests for 5 req/min sliding-window rate limiter (`retryAfterSeconds`, window expiry, per-IP isolation) in `tests/unit/ai-consultant/rateLimit.test.ts`
-- [ ] T028 Polish Light/Dark theme contrast, desktop & mobile responsive modal sizing, and internal report scrolling in `src/components/decision/AiConsultantDialog.tsx`, `src/components/decision/ContextSummaryCard.tsx`, `src/components/decision/ScenarioSelector.tsx`, and `src/components/decision/FollowUpPanel.tsx` (FR-014)
-- [ ] T029 Run full verification suite (`pnpm test`, `pnpm run lint`, `pnpm run build`) and execute all 5 E2E scenarios in `specs/002-ai-consultant/quickstart.md` on desktop and mobile viewports
+- [X] T024 [P] Write unit tests for Zod payload validation (null preservation, 500-char limit, 11-user-message cap = 1 initial + 10 follow-up turns, `[lng, lat]` tuple) in `tests/unit/ai-consultant/schema.test.ts`
+- [X] T025 [P] Write unit tests for system prompt grounding (3 scenarios, VI/EN, null-safety, `suitabilityScore = 0` exclusion) in `tests/unit/ai-consultant/prompts.test.ts`
+- [X] T026 [P] Write unit tests for deterministic fallback report generator (all 3 scenarios, missing data `"No data"` / `"Chưa có dữ liệu"`, zero-coercion prevention) in `tests/unit/ai-consultant/fallback.test.ts`
+- [X] T027 [P] Write unit tests for 5 req/min sliding-window rate limiter (`retryAfterSeconds`, window expiry, per-IP isolation) in `tests/unit/ai-consultant/rateLimit.test.ts`
+- [X] T028 Polish Light/Dark theme contrast, desktop & mobile responsive modal sizing, and internal report scrolling in `src/components/decision/AiConsultantDialog.tsx`, `src/components/decision/ContextSummaryCard.tsx`, `src/components/decision/ScenarioSelector.tsx`, and `src/components/decision/FollowUpPanel.tsx` (FR-014)
+- [X] T029 Run full verification suite (`pnpm test`, `pnpm run lint`, `pnpm run build`) and execute all 5 E2E scenarios in `specs/002-ai-consultant/quickstart.md` on desktop and mobile viewports
 
 ---
 

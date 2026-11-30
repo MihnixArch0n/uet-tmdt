@@ -162,6 +162,7 @@ export function AiConsultantDialog() {
   >({});
 
   const inFlightLockRef = useRef(false);
+  const userAbortedRef = useRef(false);
   const pendingFollowUpRef = useRef<PendingFollowUpRef | null>(null);
   const inactivityTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const hardCapTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -371,12 +372,45 @@ export function AiConsultantDialog() {
     id: sessionKey,
     messages: activeSession?.messages ?? [],
     transport: analyzeTransport,
-    onFinish: ({ messages: finishedMessages, isAbort }) => {
+    onFinish: ({ messages: finishedMessages, isAbort, isError }) => {
       clearWatchdogTimers();
       inFlightLockRef.current = false;
+      const wasUserAbort = userAbortedRef.current;
+      userAbortedRef.current = false;
       const pendingFollowUp = pendingFollowUpRef.current;
       pendingFollowUpRef.current = null;
       const ctx = latestContextRef.current;
+
+      if (pendingFollowUp) {
+        if (!wasUserAbort && (isError || isAbort)) {
+          setMessages(pendingFollowUp.prevMessages);
+          persistSession({
+            key: ctx.sessionKey,
+            status: 'completed',
+            messages: pendingFollowUp.prevMessages,
+            fallbackReport: null,
+            fallbackReason: null,
+            retryAfterSeconds: null,
+            followUpCount: pendingFollowUp.prevFollowUpCount,
+            lastFailedFollowUp: {
+              question: pendingFollowUp.question,
+              errorMessage:
+                ctx.language === 'vi'
+                  ? 'Không thể hoàn tất câu hỏi nối tiếp. Dữ liệu trước đó vẫn được giữ nguyên.'
+                  : 'Unable to complete follow-up question. Prior conversation turns remain preserved.',
+            },
+          });
+          return;
+        }
+      } else if (
+        !wasUserAbort &&
+        (isError ||
+          isAbort ||
+          getPrimaryReportText(finishedMessages).trim().length === 0)
+      ) {
+        activateFallback(isAbort ? 'timeout' : 'service_error', null, null);
+        return;
+      }
 
       const finalStatus: ConsultationStatus =
         isAbort && !pendingFollowUp ? 'stopped' : 'completed';
@@ -529,6 +563,7 @@ export function AiConsultantDialog() {
 
   const handleClose = useCallback(() => {
     if (chatStatus === 'submitted' || chatStatus === 'streaming') {
+      userAbortedRef.current = true;
       void stop();
       clearWatchdogTimers();
       inFlightLockRef.current = false;
@@ -574,6 +609,7 @@ export function AiConsultantDialog() {
     }
 
     inFlightLockRef.current = true;
+    userAbortedRef.current = false;
     pendingFollowUpRef.current = null;
     clearError();
     setMessages([]);
@@ -657,6 +693,7 @@ export function AiConsultantDialog() {
       }
 
       inFlightLockRef.current = true;
+      userAbortedRef.current = false;
       pendingFollowUpRef.current = {
         question: trimmed,
         prevMessages: messages,
@@ -788,7 +825,7 @@ export function AiConsultantDialog() {
         </div>
 
         {/* Scrollable Body */}
-        <div className="flex-1 overflow-y-auto px-4 sm:px-5 py-4 space-y-4">
+        <div className="flex-1 overflow-y-auto overscroll-contain px-4 sm:px-5 py-4 space-y-4">
           <ScenarioSelector
             value={scenario}
             onChange={setScenario}
@@ -901,7 +938,7 @@ export function AiConsultantDialog() {
               )}
 
               {displayedReport ? (
-                <div className="text-xs sm:text-sm leading-relaxed text-zinc-800 dark:text-zinc-200 space-y-2 [&_h2]:text-sm [&_h2]:sm:text-base [&_h2]:font-bold [&_h2]:text-zinc-900 [&_h2]:dark:text-zinc-100 [&_h2]:mt-3 [&_h2]:mb-1.5 [&_ul]:list-disc [&_ul]:pl-5 [&_ul]:space-y-1 [&_strong]:font-semibold">
+                <div className="text-xs sm:text-sm leading-relaxed text-zinc-800 dark:text-zinc-200 space-y-2 [&_h2]:text-sm [&_h2]:sm:text-base [&_h2]:font-bold [&_h2]:text-zinc-900 dark:[&_h2]:text-zinc-100 [&_h2]:mt-3 [&_h2]:mb-1.5 [&_h3]:text-xs [&_h3]:sm:text-sm [&_h3]:font-semibold [&_h3]:text-zinc-900 dark:[&_h3]:text-zinc-100 [&_h3]:mt-2 [&_ul]:list-disc [&_ul]:pl-5 [&_ul]:space-y-1 [&_ol]:list-decimal [&_ol]:pl-5 [&_ol]:space-y-1 [&_p]:my-1 [&_strong]:font-semibold">
                   <Streamdown
                     isAnimating={isGenerating && followUpMessages.length === 0}
                     linkSafety={{ enabled: false }}
@@ -1026,6 +1063,7 @@ export function AiConsultantDialog() {
           {isGenerating ? (
             <button
               onClick={() => {
+                userAbortedRef.current = true;
                 void stop();
                 clearWatchdogTimers();
                 inFlightLockRef.current = false;

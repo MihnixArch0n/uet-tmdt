@@ -107,9 +107,9 @@ export function FollowUpPanel({
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-300/80 dark:border-rose-800/60 bg-rose-50 dark:bg-rose-950/30 px-3 py-2 text-xs text-rose-800 dark:text-rose-200">
           <div className="flex items-start gap-2 flex-1 min-w-[200px]">
             <AlertCircle className="w-4 h-4 text-rose-500 shrink-0 mt-0.5" />
-            <div>
-              <p className="font-medium">{lastFailedFollowUp.errorMessage}</p>
-              <p className="text-[11px] opacity-80 truncate max-w-md">
+            <div className="min-w-0">
+              <p className="font-medium break-words">{lastFailedFollowUp.errorMessage}</p>
+              <p className="text-[11px] opacity-80 truncate max-w-full">
                 “{lastFailedFollowUp.question}”
               </p>
             </div>

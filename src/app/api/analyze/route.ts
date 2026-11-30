@@ -120,6 +120,7 @@ export async function POST(req: Request) {
 
     const result = streamText({
       model: google('gemini-4-hydrogen'),
+      maxRetries: 0,
       instructions,
       messages: modelMessages,
       abortSignal: req.signal,
@@ -142,6 +143,8 @@ export async function POST(req: Request) {
       stream: toUIMessageStream({
         stream: result.stream,
         sendReasoning: true,
+        onError: (err) =>
+          err instanceof Error ? err.message : 'Upstream AI error',
       }),
       consumeSseStream: consumeStream,
     });
