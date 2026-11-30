@@ -165,12 +165,12 @@ export function buildConsultantInstructions(params: {
 
   const siteRule = siteEvaluation?.isExclusionTriggered
     ? language === 'vi'
-      ? `LƯU Ý ĐẶC BIỆT VỀ ĐIỂM ĐÁNH GIÁ VỊ TRÍ: Điểm phù hợp = ${siteEvaluation.suitabilityScore}/100 do kích hoạt ngưỡng loại trừ (dân số tiếp cận trong bán kính ${siteEvaluation.radiusKm}km dưới 5.000 người). BẮT BUỘC giải thích rõ ý nghĩa ngưỡng loại trừ này và khuyến nghị khảo sát vị trí thay thế hoặc mở rộng vùng phục vụ thay vì mở điểm tại chỗ.`
-      : `CRITICAL SITE EVALUATION NOTE: suitabilityScore = ${siteEvaluation.suitabilityScore}/100 because the exclusion threshold was triggered (reachable population within ${siteEvaluation.radiusKm}km is under 5,000). You MUST explicitly explain this < 5,000 population exclusion threshold and advise surveying an alternative site or broader catchment instead of opening on-site.`
+      ? `LƯU Ý ĐẶC BIỆT VỀ ĐIỂM ĐÁNH GIÁ VỊ TRÍ (3 vòng đồng tâm 0–1km, 1–2km, 2–3km): Điểm phù hợp = ${siteEvaluation.suitabilityScore}/100 do kích hoạt ngưỡng loại trừ (dân số tiếp cận trong bán kính ${siteEvaluation.radiusKm}km dưới 5.000 người). BẮT BUỘC giải thích rõ ý nghĩa ngưỡng loại trừ < 5.000 dân này và khuyến nghị khảo sát vị trí thay thế hoặc mở rộng vùng phục vụ thay vì mở điểm tại chỗ.`
+      : `CRITICAL SITE EVALUATION NOTE (3-Concentric-Ring 0–1km, 1–2km, 2–3km): suitabilityScore = ${siteEvaluation.suitabilityScore}/100 because the exclusion threshold was triggered (reachable population within ${siteEvaluation.radiusKm}km is under 5,000). You MUST explicitly explain this < 5,000 population exclusion threshold and advise surveying an alternative site or broader catchment instead of opening on-site.`
     : siteEvaluation
     ? language === 'vi'
-      ? `LƯU Ý ĐÁNH GIÁ VỊ TRÍ: Giải thích trực tiếp ý nghĩa điểm phù hợp ${siteEvaluation.suitabilityScore}/100 và các chỉ số trong bán kính ${siteEvaluation.radiusKm}km cho kịch bản đã chọn.`
-      : `SITE EVALUATION NOTE: Directly interpret the attached suitabilityScore (${siteEvaluation.suitabilityScore}/100) and ${siteEvaluation.radiusKm}km buffer metrics for the chosen business scenario.`
+      ? `LƯU Ý ĐÁNH GIÁ VỊ TRÍ (3 vòng đồng tâm 0–1km, 1–2km, 2–3km): Giải thích trực tiếp ý nghĩa điểm phù hợp ${siteEvaluation.suitabilityScore}/100 và các chỉ số trong bán kính ${siteEvaluation.radiusKm}km cho kịch bản đã chọn.`
+      : `SITE EVALUATION NOTE (3-Concentric-Ring 0–1km, 1–2km, 2–3km): Directly interpret the attached suitabilityScore (${siteEvaluation.suitabilityScore}/100) and ${siteEvaluation.radiusKm}km buffer metrics for the chosen business scenario.`
     : '';
 
   if (mode === 'followup') {

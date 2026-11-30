@@ -24,13 +24,20 @@ import {
 } from '@/lib/ai/context';
 import { buildFallbackReport } from '@/lib/ai/fallback';
 import { extractMessageText } from '@/lib/ai/schema';
+import {
+  isSitePointWithinRegion,
+  loadCachedBoundaryGeoJson,
+} from '@/lib/ai/siteAttachment';
 import { ContextSummaryCard } from './ContextSummaryCard';
+import { ScenarioSelector } from './ScenarioSelector';
 import type {
   BusinessScenario,
   ConsultationSession,
   ConsultationStatus,
   FallbackReason,
   SessionKey,
+  SiteEvaluationContext,
+  SiteEvaluationPayload,
 } from '@/types/ai-consultant';
 import type { DemographicMetric, EcommerceMetric } from '@/types/market';
 
@@ -103,16 +110,22 @@ export function AiConsultantDialog() {
   const selectedRegion = useMapStore((s) => s.selectedRegion);
   const selectedDemographics = useMapStore((s) => s.selectedDemographics);
   const selectedEcommerce = useMapStore((s) => s.selectedEcommerce);
+  const lastSiteAnalysis = useMapStore((s) => s.lastSiteAnalysis);
   const { t, language } = useTranslation();
 
-  const [scenario] = useState<BusinessScenario>('o2o_showroom');
+  const [scenario, setScenario] = useState<BusinessScenario>('o2o_showroom');
   const [poisGeoJson, setPoisGeoJson] = useState<GeoJSON.FeatureCollection | null>(
     null
   );
+  const [boundaryGeoJson, setBoundaryGeoJson] =
+    useState<GeoJSON.FeatureCollection | null>(null);
   const [nationalDemos, setNationalDemos] = useState<DemographicMetric[] | null>(
     null
   );
   const [nationalEcom, setNationalEcom] = useState<EcommerceMetric[] | null>(null);
+  const [manualSiteAttachMap, setManualSiteAttachMap] = useState<
+    Record<string, boolean>
+  >({});
   const [sessionMap, setSessionMap] = useState<Record<SessionKey, ConsultationSession>>(
     () => Object.fromEntries(consultationSessions)
   );
@@ -121,7 +134,7 @@ export function AiConsultantDialog() {
   const inactivityTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const hardCapTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Load static Layer 4 POIs and National aggregates lazily once modal opens
+  // Load static Layer 1 boundaries, Layer 4 POIs, and National aggregates lazily once modal opens
   useEffect(() => {
     if (!isAiModalOpen) return;
     let cancelled = false;
@@ -129,6 +142,12 @@ export function AiConsultantDialog() {
     void loadCachedPoisGeoJson().then((data) => {
       if (!cancelled && data) setPoisGeoJson(data);
     });
+
+    if (lastSiteAnalysis) {
+      void loadCachedBoundaryGeoJson().then((data) => {
+        if (!cancelled && data) setBoundaryGeoJson(data);
+      });
+    }
 
     if (!selectedRegion) {
       void loadCachedDemographics().then((data) => {
@@ -142,7 +161,7 @@ export function AiConsultantDialog() {
     return () => {
       cancelled = true;
     };
-  }, [isAiModalOpen, selectedRegion]);
+  }, [isAiModalOpen, selectedRegion, lastSiteAnalysis]);
 
   const regionContext = useMemo(
     () =>
@@ -166,15 +185,67 @@ export function AiConsultantDialog() {
     ]
   );
 
+  const siteAttachmentKey = useMemo(() => {
+    if (!lastSiteAnalysis) return 'none';
+    return `${regionContext.code}::${lastSiteAnalysis.center[0].toFixed(4)},${lastSiteAnalysis.center[1].toFixed(4)}:${lastSiteAnalysis.radiusKm}:${lastSiteAnalysis.suitabilityScore}`;
+  }, [regionContext.code, lastSiteAnalysis]);
+
+  const siteEvaluationContext: SiteEvaluationContext | null = useMemo(() => {
+    if (!lastSiteAnalysis) return null;
+    const isWithinSelectedRegion = isSitePointWithinRegion(
+      lastSiteAnalysis.center,
+      selectedRegion,
+      boundaryGeoJson
+    );
+    const manualOverride = manualSiteAttachMap[siteAttachmentKey];
+    const attached =
+      typeof manualOverride === 'boolean'
+        ? manualOverride
+        : isWithinSelectedRegion;
+
+    return {
+      center: lastSiteAnalysis.center,
+      radiusKm: lastSiteAnalysis.radiusKm,
+      estimatedPopulation: lastSiteAnalysis.estimatedPopulation,
+      competitorCount: lastSiteAnalysis.competitorCount,
+      logisticsHubCount: lastSiteAnalysis.logisticsHubCount,
+      suitabilityScore: lastSiteAnalysis.suitabilityScore,
+      isExclusionTriggered:
+        lastSiteAnalysis.estimatedPopulation < 5000 ||
+        lastSiteAnalysis.suitabilityScore === 0,
+      isWithinSelectedRegion,
+      attached,
+    };
+  }, [
+    lastSiteAnalysis,
+    selectedRegion,
+    boundaryGeoJson,
+    manualSiteAttachMap,
+    siteAttachmentKey,
+  ]);
+
+  const siteEvaluationPayload: SiteEvaluationPayload | null = useMemo(() => {
+    if (!siteEvaluationContext?.attached) return null;
+    return {
+      center: siteEvaluationContext.center,
+      radiusKm: siteEvaluationContext.radiusKm,
+      estimatedPopulation: siteEvaluationContext.estimatedPopulation,
+      competitorCount: siteEvaluationContext.competitorCount,
+      logisticsHubCount: siteEvaluationContext.logisticsHubCount,
+      suitabilityScore: siteEvaluationContext.suitabilityScore,
+      isExclusionTriggered: siteEvaluationContext.isExclusionTriggered,
+    };
+  }, [siteEvaluationContext]);
+
   const sessionKey = useMemo(
     () =>
       buildSessionKey({
         regionCode: regionContext.code,
         scenario,
         language,
-        siteEvaluation: null,
+        siteEvaluation: siteEvaluationContext,
       }),
-    [regionContext.code, scenario, language]
+    [regionContext.code, scenario, language, siteEvaluationContext]
   );
 
   const activeSession = sessionMap[sessionKey];
@@ -202,6 +273,7 @@ export function AiConsultantDialog() {
     language,
     scenario,
     regionContext,
+    siteEvaluationPayload,
     sessionKey,
   });
   useEffect(() => {
@@ -209,9 +281,10 @@ export function AiConsultantDialog() {
       language,
       scenario,
       regionContext,
+      siteEvaluationPayload,
       sessionKey,
     };
-  }, [language, scenario, regionContext, sessionKey]);
+  }, [language, scenario, regionContext, siteEvaluationPayload, sessionKey]);
 
   const activateFallback = useCallback(
     (
@@ -228,7 +301,7 @@ export function AiConsultantDialog() {
           language: ctx.language,
           scenario: ctx.scenario,
           regionContext: ctx.regionContext,
-          siteEvaluation: null,
+          siteEvaluation: ctx.siteEvaluationPayload,
         });
 
       persistSession({
@@ -306,7 +379,7 @@ export function AiConsultantDialog() {
     },
   });
 
-  // Reset timers & in-flight lock on context key switch (no synchronous setState)
+  // Reset timers & in-flight lock on context key switch
   useEffect(() => {
     return () => {
       clearWatchdogTimers();
@@ -351,6 +424,16 @@ export function AiConsultantDialog() {
     setAiModalOpen(false);
   }, [chatStatus, stop, clearWatchdogTimers, setAiModalOpen]);
 
+  const handleToggleSiteAttachment = useCallback(
+    (nextAttached: boolean) => {
+      setManualSiteAttachMap((prev) => ({
+        ...prev,
+        [siteAttachmentKey]: nextAttached,
+      }));
+    },
+    [siteAttachmentKey]
+  );
+
   const handleGenerateReport = useCallback(() => {
     if (
       inFlightLockRef.current ||
@@ -393,7 +476,7 @@ export function AiConsultantDialog() {
           language,
           scenario,
           regionContext,
-          siteEvaluation: null,
+          siteEvaluation: siteEvaluationPayload,
         },
       }
     );
@@ -407,6 +490,7 @@ export function AiConsultantDialog() {
     language,
     regionContext,
     scenario,
+    siteEvaluationPayload,
     sendMessage,
   ]);
 
@@ -469,7 +553,18 @@ export function AiConsultantDialog() {
 
         {/* Scrollable Body */}
         <div className="flex-1 overflow-y-auto px-5 py-4 space-y-4">
-          <ContextSummaryCard regionContext={regionContext} />
+          <ScenarioSelector
+            value={scenario}
+            onChange={setScenario}
+            disabled={isGenerating}
+          />
+
+          <ContextSummaryCard
+            regionContext={regionContext}
+            siteEvaluation={siteEvaluationContext}
+            onToggleSiteAttachment={handleToggleSiteAttachment}
+            disableSiteToggle={isGenerating}
+          />
 
           {/* Fallback Status Banner */}
           {isFallback && fallbackBannerText && (

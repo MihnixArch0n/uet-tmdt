@@ -2,22 +2,28 @@
 
 import React from 'react';
 import {
+  AlertOctagon,
   Building2,
+  Info,
   MapPin,
   PackageCheck,
   ShoppingBag,
+  Target,
   Users,
-  Info,
 } from 'lucide-react';
 import { useTranslation } from '@/lib/i18n/useTranslation';
 import type {
   ConsultationRegionContext,
   DataProvenance,
+  SiteEvaluationContext,
 } from '@/types/ai-consultant';
 import type { AdminLevel } from '@/types/market';
 
 interface ContextSummaryCardProps {
   regionContext: ConsultationRegionContext;
+  siteEvaluation?: SiteEvaluationContext | null;
+  onToggleSiteAttachment?: (nextAttached: boolean) => void;
+  disableSiteToggle?: boolean;
 }
 
 function getTierLabel(
@@ -105,7 +111,12 @@ function MetricTile({
   );
 }
 
-export function ContextSummaryCard({ regionContext }: ContextSummaryCardProps) {
+export function ContextSummaryCard({
+  regionContext,
+  siteEvaluation = null,
+  onToggleSiteAttachment,
+  disableSiteToggle = false,
+}: ContextSummaryCardProps) {
   const { t, language } = useTranslation();
   const { demographics, ecommerce, poiSummary } = regionContext;
 
@@ -216,6 +227,98 @@ export function ContextSummaryCard({ regionContext }: ContextSummaryCardProps) {
           missingText={t.aiDialog.noData}
         />
       </div>
+
+      {/* 3-Concentric-Ring Site Evaluation Sub-Card */}
+      {siteEvaluation && (
+        <div
+          className={`rounded-xl border p-3 space-y-2 transition-colors ${
+            siteEvaluation.attached
+              ? 'border-amber-300/80 dark:border-amber-700/60 bg-amber-50/70 dark:bg-amber-950/30'
+              : 'border-zinc-200 dark:border-zinc-800 bg-zinc-50/60 dark:bg-zinc-900/40'
+          }`}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <Target className="w-4 h-4 text-amber-500 shrink-0" />
+              <span className="text-xs font-bold text-zinc-900 dark:text-zinc-100">
+                {t.aiDialog.siteSectionTitle}
+              </span>
+              {siteEvaluation.isExclusionTriggered && (
+                <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300 border border-rose-200 dark:border-rose-800/60">
+                  <AlertOctagon className="w-3 h-3" />
+                  <span>{t.aiDialog.siteExclusionBadge}</span>
+                </span>
+              )}
+            </div>
+
+            {onToggleSiteAttachment && (
+              <button
+                type="button"
+                disabled={disableSiteToggle}
+                onClick={() => onToggleSiteAttachment(!siteEvaluation.attached)}
+                aria-pressed={siteEvaluation.attached}
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors cursor-pointer disabled:opacity-50 ${
+                  siteEvaluation.attached
+                    ? 'bg-amber-500 text-white border-amber-600 hover:bg-amber-600'
+                    : 'bg-white dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 border-zinc-300 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-700'
+                }`}
+              >
+                {siteEvaluation.attached
+                  ? t.aiDialog.siteAttachToggle
+                  : t.aiDialog.siteDetachToggle}
+              </button>
+            )}
+          </div>
+
+          {!siteEvaluation.isWithinSelectedRegion && (
+            <div className="flex items-start gap-1.5 text-[11px] text-amber-800 dark:text-amber-300">
+              <Info className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+              <span>{t.aiDialog.siteOutOfRegionNote}</span>
+            </div>
+          )}
+
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
+            <div className="rounded-lg bg-white/80 dark:bg-zinc-900/70 border border-zinc-200/70 dark:border-zinc-800 px-2.5 py-1.5">
+              <span className="text-zinc-500 dark:text-zinc-400 block">
+                {t.aiDialog.siteScoreLabel}
+              </span>
+              <span
+                className={`font-bold ${
+                  siteEvaluation.isExclusionTriggered
+                    ? 'text-rose-600 dark:text-rose-400'
+                    : 'text-amber-600 dark:text-amber-400'
+                }`}
+              >
+                {siteEvaluation.suitabilityScore}/100
+              </span>
+            </div>
+            <div className="rounded-lg bg-white/80 dark:bg-zinc-900/70 border border-zinc-200/70 dark:border-zinc-800 px-2.5 py-1.5">
+              <span className="text-zinc-500 dark:text-zinc-400 block">
+                {t.aiDialog.sitePopulationLabel}
+              </span>
+              <span className="font-bold text-zinc-900 dark:text-zinc-100">
+                ~{siteEvaluation.estimatedPopulation.toLocaleString('en-US')}
+              </span>
+            </div>
+            <div className="rounded-lg bg-white/80 dark:bg-zinc-900/70 border border-zinc-200/70 dark:border-zinc-800 px-2.5 py-1.5">
+              <span className="text-zinc-500 dark:text-zinc-400 block">
+                {t.aiDialog.siteLogisticsLabel}
+              </span>
+              <span className="font-bold text-zinc-900 dark:text-zinc-100">
+                {siteEvaluation.logisticsHubCount}
+              </span>
+            </div>
+            <div className="rounded-lg bg-white/80 dark:bg-zinc-900/70 border border-zinc-200/70 dark:border-zinc-800 px-2.5 py-1.5">
+              <span className="text-zinc-500 dark:text-zinc-400 block">
+                {t.aiDialog.siteCompetitorsLabel}
+              </span>
+              <span className="font-bold text-zinc-900 dark:text-zinc-100">
+                {siteEvaluation.competitorCount}
+              </span>
+            </div>
+          </div>
+        </div>
+      )}
     </section>
   );
 }
