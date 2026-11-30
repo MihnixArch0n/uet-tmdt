@@ -45,6 +45,7 @@ export interface TranslationDictionary {
     ebiFit: string;
     logisticsFit: string;
     clickPrompt: string;
+    analyzeWithAi: string;
     close: string;
   };
   drawer: {
@@ -59,8 +60,10 @@ export interface TranslationDictionary {
     chartsTitle: string;
     channelsTitle: string;
     close: string;
+    levelCountry: string;
     levelDistrict: string;
     levelProvince: string;
+    levelWard: string;
   };
   charts: {
     ageGroups: {
@@ -93,14 +96,84 @@ export interface TranslationDictionary {
     title: string;
     subtitle: string;
     currentRegion: string;
+    nationalName: string;
     noRegionSelected: string;
     selectPrompt: string;
     systemContextTitle: string;
     population: string;
+    density: string;
     ebiScore: string;
+    avgIncome: string;
+    avgOrderValue: string;
+    logisticsPois: string;
+    retailPois: string;
+    noData: string;
+    provenanceOfficial: string;
+    provenanceEstimated: string;
+    provenanceMissing: string;
+    tierCountry: string;
+    tierProvince: string;
+    tierDistrict: string;
+    tierWard: string;
+    scenarioSectionTitle: string;
+    scenarios: {
+      o2o_showroom: {
+        title: string;
+        description: string;
+        badge: string;
+      };
+      sme_retail: {
+        title: string;
+        description: string;
+        badge: string;
+      };
+      last_mile_logistics: {
+        title: string;
+        description: string;
+        badge: string;
+      };
+    };
+    siteSectionTitle: string;
+    siteAttachToggle: string;
+    siteDetachToggle: string;
+    siteOutOfRegionNote: string;
+    siteExclusionBadge: string;
+    siteScoreLabel: string;
+    sitePopulationLabel: string;
+    siteLogisticsLabel: string;
+    siteCompetitorsLabel: string;
     requestAnalysis: string;
+    regenerateAnalysis: string;
     analyzing: string;
+    reasoningStatus: string;
+    stopGeneration: string;
+    stoppedNotice: string;
+    copyReport: string;
+    copiedReport: string;
     strategicReport: string;
+    readyPrompt: string;
+    fallbackBanners: {
+      offline: string;
+      unconfigured: string;
+      timeout: string;
+      rate_limited: string;
+      service_error: string;
+    };
+    retryLiveAi: string;
+    fallbackFollowUpDisabled: string;
+    followUpTitle: string;
+    suggestedQuestionsTitle: string;
+    suggestedQuestions: {
+      o2o_showroom: string[];
+      sme_retail: string[];
+      last_mile_logistics: string[];
+    };
+    followUpPlaceholder: string;
+    followUpSend: string;
+    followUpRemaining: string;
+    followUpLimitReached: string;
+    followUpTooLong: string;
+    followUpRetry: string;
     errorTitle: string;
     errorMessage: string;
     close: string;
@@ -156,6 +229,7 @@ export const translations: Record<Language, TranslationDictionary> = {
       ebiFit: 'Sức mua thị trường (EBI):',
       logisticsFit: 'Thuận lợi giao vận:',
       clickPrompt: 'Nhấp chuột vào một vị trí trên bản đồ để đánh giá điểm đặt mới.',
+      analyzeWithAi: 'Phân tích với Cố Vấn AI',
       close: 'Đóng',
     },
     drawer: {
@@ -170,8 +244,10 @@ export const translations: Record<Language, TranslationDictionary> = {
       chartsTitle: 'Cơ cấu Độ tuổi & Nhân khẩu',
       channelsTitle: 'Tỷ trọng Kênh mua sắm trực tuyến',
       close: 'Đóng chi tiết',
+      levelCountry: 'Toàn quốc',
       levelDistrict: 'Quận / Huyện',
       levelProvince: 'Tỉnh / Thành phố',
+      levelWard: 'Phường / Xã / Đặc khu',
     },
     charts: {
       ageGroups: {
@@ -202,18 +278,100 @@ export const translations: Record<Language, TranslationDictionary> = {
     },
     aiDialog: {
       title: 'Cố Vấn Chiến Lược AI TMĐT',
-      subtitle: 'Tích hợp mô hình AI phân tích không gian & khuyến nghị kinh doanh',
-      currentRegion: 'Khu vực đang chọn',
-      noRegionSelected: 'Chưa chọn khu vực cụ thể trên bản đồ (sẽ phân tích tổng quan cả nước)',
-      selectPrompt: '💡 Mẹo: Nhấp vào một tỉnh/thành trên bản đồ trước để nhận chiến lược cụ thể cho địa phương đó.',
-      systemContextTitle: 'Dữ liệu không gian khu vực',
-      population: 'Quy mô dân số',
-      ebiScore: 'Điểm số EBI',
-      requestAnalysis: 'Tạo Báo Cáo Phân Tích Chiến Lược',
-      analyzing: 'Đang xử lý dữ liệu và tạo khuyến nghị...',
+      subtitle: 'Gemini 4 Hydrogen • Khung Nhu cầu – Mong muốn – Sức cầu – Hành vi',
+      currentRegion: 'Khu vực mục tiêu',
+      nationalName: 'Việt Nam (Toàn quốc)',
+      noRegionSelected: 'Chưa chọn khu vực cụ thể trên bản đồ (đang dùng tổng quan toàn quốc)',
+      selectPrompt: 'Mẹo: Chọn một Tỉnh/Thành hoặc Phường/Xã trên bản đồ để nhận phân tích địa phương chi tiết hơn.',
+      systemContextTitle: 'Ngữ cảnh dữ liệu 4 lớp',
+      population: 'Dân số',
+      density: 'Mật độ',
+      ebiScore: 'Chỉ số EBI',
+      avgIncome: 'Thu nhập TB/tháng',
+      avgOrderValue: 'Giá trị đơn TB (AOV)',
+      logisticsPois: 'Hạ tầng Logistics',
+      retailPois: 'Điểm bán lẻ cạnh tranh',
+      noData: 'Chưa có dữ liệu',
+      provenanceOfficial: 'Chính thức',
+      provenanceEstimated: 'Ước tính',
+      provenanceMissing: 'Thiếu dữ liệu',
+      tierCountry: 'Cấp Quốc gia',
+      tierProvince: 'Tỉnh / Thành phố',
+      tierDistrict: 'Quận / Huyện',
+      tierWard: 'Phường / Xã / Đặc khu',
+      scenarioSectionTitle: 'Chọn kịch bản kinh doanh mục tiêu',
+      scenarios: {
+        o2o_showroom: {
+          title: 'Showroom O2O / Trạm giao nhanh',
+          description: 'Tập trung chỉ số EBI, AOV, đơn hàng online & trải nghiệm đa kênh.',
+          badge: 'Mặc định',
+        },
+        sme_retail: {
+          title: 'Chuỗi bán lẻ SME (Mỹ phẩm, Thời trang, FMCG)',
+          description: 'Ưu tiên nhân khẩu trẻ (Gen Z), thu nhập & mật độ cạnh tranh.',
+          badge: 'Bán lẻ',
+        },
+        last_mile_logistics: {
+          title: 'Vận hành Logistics chặng cuối / Bưu cục',
+          description: 'Đối chiếu mật độ đơn hàng với vùng trũng bưu cục & kho trung chuyển.',
+          badge: 'Logistics',
+        },
+      },
+      siteSectionTitle: 'Điểm Đánh Giá Vị Trí Vòng Đồng Tâm (0–3km)',
+      siteAttachToggle: 'Đang đính kèm vào báo cáo AI',
+      siteDetachToggle: 'Đính kèm đánh giá vị trí',
+      siteOutOfRegionNote: 'Điểm đánh giá nằm ngoài khu vực đang chọn nên mặc định tách rời. Bạn có thể bật lại nếu muốn tham chiếu.',
+      siteExclusionBadge: 'Ngưỡng loại trừ (< 5.000 dân / Điểm = 0)',
+      siteScoreLabel: 'Điểm phù hợp',
+      sitePopulationLabel: 'Dân số 3km',
+      siteLogisticsLabel: 'Kho/Bưu cục 3km',
+      siteCompetitorsLabel: 'Đối thủ bán lẻ 3km',
+      requestAnalysis: 'Tạo Báo Cáo Chiến Lược',
+      regenerateAnalysis: 'Tạo lại báo cáo',
+      analyzing: 'Đang tổng hợp dữ liệu 4 lớp...',
+      reasoningStatus: 'Đang suy luận chiến lược...',
+      stopGeneration: 'Dừng tạo',
+      stoppedNotice: 'Đã dừng tạo báo cáo. Nội dung hiện tại được giữ nguyên.',
+      copyReport: 'Sao chép báo cáo',
+      copiedReport: 'Đã sao chép',
       strategicReport: 'Báo Cáo Khuyến Nghị Chiến Lược',
-      errorTitle: 'Lỗi kết nối',
-      errorMessage: 'Đã có lỗi xảy ra khi kết nối tới dịch vụ AI.',
+      readyPrompt: 'Kiểm tra ngữ cảnh dữ liệu bên trên và nhấn "Tạo Báo Cáo Chiến Lược" để AI phân tích.',
+      fallbackBanners: {
+        offline: 'Trình duyệt đang ngoại tuyến — đang hiển thị báo cáo dự phòng từ dữ liệu thực tế.',
+        unconfigured: 'Chưa cấu hình khóa AI trực tuyến — đang hiển thị báo cáo dự phòng từ dữ liệu thực tế.',
+        timeout: 'Quá thời gian phản hồi AI — đã chuyển sang báo cáo dự phòng để không gián đoạn quyết định.',
+        rate_limited: 'Đã đạt giới hạn 5 yêu cầu/phút. Vui lòng thử lại sau {seconds}s. Đang hiển thị báo cáo dự phòng.',
+        service_error: 'Dịch vụ AI tạm thời gián đoạn — đang hiển thị báo cáo dự phòng tính toán từ dữ liệu khu vực.',
+      },
+      retryLiveAi: 'Thử lại AI trực tiếp',
+      fallbackFollowUpDisabled: 'Hỏi đáp nối tiếp tạm khóa ở chế độ dự phòng. Nhấn "Thử lại AI trực tiếp" để kích hoạt lại.',
+      followUpTitle: 'Hỏi đáp nối tiếp theo ngữ cảnh',
+      suggestedQuestionsTitle: 'Câu hỏi gợi ý cho kịch bản này',
+      suggestedQuestions: {
+        o2o_showroom: [
+          'Phân khúc giá và ngành hàng nào phù hợp nhất để trưng bày tại showroom O2O khu vực này?',
+          'Cần tối ưu bán kính giao nhanh 2 giờ và điểm nhận hàng như thế nào với hạ tầng hiện tại?',
+          'Những rủi ro lớn nhất cần kiểm chứng khi khảo sát thực địa cho mô hình O2O ở đây là gì?',
+        ],
+        sme_retail: [
+          'Mức giá bán lẻ nào phù hợp với nhóm khách hàng Gen Z và độ tuổi lao động tại khu vực này?',
+          'Rủi ro cạnh tranh lớn nhất khi mở cửa hàng bán lẻ SME ở đây là gì?',
+          'Nên định vị danh mục Mỹ phẩm, Thời trang hay FMCG để tối ưu biên lợi nhuận tại địa bàn này?',
+        ],
+        last_mile_logistics: [
+          'Khu vực này đang thừa hay thiếu điểm bưu cục/kho trung chuyển so với nhu cầu đơn hàng?',
+          'Quy mô điểm gửi hàng/trạm trung chuyển đề xuất và bán kính phục vụ tối ưu là bao nhiêu km?',
+          'Cần khảo sát thực địa những yếu tố giao thông, giờ cấm tải và mặt bằng nào trước khi thuê kho?',
+        ],
+      },
+      followUpPlaceholder: 'Đặt câu hỏi tiếp theo về khu vực này (tối đa 500 ký tự)...',
+      followUpSend: 'Gửi câu hỏi',
+      followUpRemaining: 'Còn {count}/10 lượt hỏi đáp',
+      followUpLimitReached: 'Đã đạt giới hạn tối đa 10 lượt hỏi đáp cho phiên tư vấn này.',
+      followUpTooLong: 'Câu hỏi vượt quá giới hạn 500 ký tự ({length}/500). Vui lòng rút gọn.',
+      followUpRetry: 'Thử gửi lại',
+      errorTitle: 'Thông báo kết nối',
+      errorMessage: 'Không thể hoàn tất yêu cầu AI. Dữ liệu trước đó vẫn được giữ nguyên.',
       close: 'Đóng',
     },
     map: {
@@ -265,6 +423,7 @@ export const translations: Record<Language, TranslationDictionary> = {
       ebiFit: 'Purchasing Power (EBI):',
       logisticsFit: 'Logistics Access:',
       clickPrompt: 'Click anywhere on the map to evaluate another site location.',
+      analyzeWithAi: 'Analyze with AI Consultant',
       close: 'Close',
     },
     drawer: {
@@ -279,8 +438,10 @@ export const translations: Record<Language, TranslationDictionary> = {
       chartsTitle: 'Demographics & Age Distribution',
       channelsTitle: 'E-Commerce Platform Breakdown',
       close: 'Close details',
+      levelCountry: 'Country',
       levelDistrict: 'District',
       levelProvince: 'Province / City',
+      levelWard: 'Ward / Commune / Special Zone',
     },
     charts: {
       ageGroups: {
@@ -311,18 +472,100 @@ export const translations: Record<Language, TranslationDictionary> = {
     },
     aiDialog: {
       title: 'AI Strategic E-Commerce Consultant',
-      subtitle: 'Integrated AI spatial analysis & business recommendation engine',
-      currentRegion: 'Selected Target Region',
-      noRegionSelected: 'No specific region selected (broad national strategy)',
-      selectPrompt: '💡 Tip: Click any province/city on the map first to get customized regional insights.',
-      systemContextTitle: 'Spatial Region Metrics',
-      population: 'Population Size',
+      subtitle: 'Gemini 4 Hydrogen • Needs – Wants – Demand – Behavior Framework',
+      currentRegion: 'Target Region',
+      nationalName: 'Vietnam (National)',
+      noRegionSelected: 'No specific region selected (using national overview)',
+      selectPrompt: 'Tip: Select a Province/City or Ward/Commune on the map for localized strategic depth.',
+      systemContextTitle: '4-Layer Spatial Data Context',
+      population: 'Population',
+      density: 'Density',
       ebiScore: 'EBI Score',
-      requestAnalysis: 'Generate Strategic Insights Report',
-      analyzing: 'Processing spatial data and synthesizing advice...',
-      strategicReport: 'Strategic Advice & Insights Report',
-      errorTitle: 'Connection Error',
-      errorMessage: 'An error occurred while contacting AI service.',
+      avgIncome: 'Avg. Monthly Income',
+      avgOrderValue: 'Avg. Order Value (AOV)',
+      logisticsPois: 'Logistics Hubs',
+      retailPois: 'Retail Competitors',
+      noData: 'No data',
+      provenanceOfficial: 'Official',
+      provenanceEstimated: 'Estimated',
+      provenanceMissing: 'Missing',
+      tierCountry: 'Country Tier',
+      tierProvince: 'Province / City',
+      tierDistrict: 'District',
+      tierWard: 'Ward / Commune / Special Zone',
+      scenarioSectionTitle: 'Select Target Business Scenario',
+      scenarios: {
+        o2o_showroom: {
+          title: 'O2O Showroom / Satellite Hub',
+          description: 'Focuses on EBI readiness, AOV, online orders & express fulfillment.',
+          badge: 'Default',
+        },
+        sme_retail: {
+          title: 'SME Retail Chain (Cosmetics, Fashion, FMCG)',
+          description: 'Focuses on Gen Z / working-age share, income & retail competition.',
+          badge: 'Retail',
+        },
+        last_mile_logistics: {
+          title: 'Last-Mile Logistics / Transfer Hub',
+          description: 'Contrasts order demand density against existing post-office coverage.',
+          badge: 'Logistics',
+        },
+      },
+      siteSectionTitle: '3-Concentric-Ring Site Evaluation (0–3km)',
+      siteAttachToggle: 'Attached to AI analysis',
+      siteDetachToggle: 'Attach site evaluation',
+      siteOutOfRegionNote: 'This evaluated point lies outside the currently selected region and defaults to detached. You can toggle it on manually for reference.',
+      siteExclusionBadge: 'Exclusion Threshold (< 5,000 pop / Score = 0)',
+      siteScoreLabel: 'Suitability Score',
+      sitePopulationLabel: '3km Population',
+      siteLogisticsLabel: '3km Logistics',
+      siteCompetitorsLabel: '3km Competitors',
+      requestAnalysis: 'Generate Strategic Report',
+      regenerateAnalysis: 'Regenerate Report',
+      analyzing: 'Synthesizing 4-layer market data...',
+      reasoningStatus: 'Reasoning through market signals...',
+      stopGeneration: 'Stop',
+      stoppedNotice: 'Generation stopped. Partial report content has been preserved.',
+      copyReport: 'Copy Report',
+      copiedReport: 'Copied',
+      strategicReport: 'Strategic Advisory Report',
+      readyPrompt: 'Review the 4-layer data summary above and click "Generate Strategic Report" to begin.',
+      fallbackBanners: {
+        offline: 'Browser is offline — displaying deterministic fallback report from regional data.',
+        unconfigured: 'Live AI key is not configured — displaying deterministic fallback report from regional data.',
+        timeout: 'AI response timed out — switched to deterministic fallback report for uninterrupted planning.',
+        rate_limited: 'Rate limit of 5 requests/minute reached. Retry live AI in {seconds}s. Showing fallback report.',
+        service_error: 'AI service temporarily unavailable — displaying deterministic fallback report computed from regional metrics.',
+      },
+      retryLiveAi: 'Retry live AI',
+      fallbackFollowUpDisabled: 'Follow-up Q&A is disabled in fallback mode. Click "Retry live AI" to regenerate with live AI.',
+      followUpTitle: 'Contextual Follow-Up Q&A',
+      suggestedQuestionsTitle: 'Suggested Questions for This Scenario',
+      suggestedQuestions: {
+        o2o_showroom: [
+          'Which price tier and product categories best fit an O2O showroom here?',
+          'How should we structure 2-hour express fulfillment and pickup points given current logistics?',
+          'What are the top field-survey checks before signing an O2O showroom lease here?',
+        ],
+        sme_retail: [
+          'What price positioning fits Gen Z and working-age shoppers in this region?',
+          'What is the biggest competitive risk of opening an SME retail store here?',
+          'Should we prioritize Cosmetics, Fashion, or FMCG for healthier unit economics here?',
+        ],
+        last_mile_logistics: [
+          'Is this area underserved or saturated in post offices and transfer hubs relative to order demand?',
+          'What hub capacity and optimal service radius (km) would you recommend here?',
+          'Which traffic access, truck restriction, and zoning checks are essential on-site?',
+        ],
+      },
+      followUpPlaceholder: 'Ask a follow-up question about this region (max 500 chars)...',
+      followUpSend: 'Send',
+      followUpRemaining: '{count}/10 follow-up turns left',
+      followUpLimitReached: 'Maximum of 10 follow-up turns reached for this session.',
+      followUpTooLong: 'Question exceeds 500 characters ({length}/500). Please shorten it.',
+      followUpRetry: 'Retry question',
+      errorTitle: 'Connection Notice',
+      errorMessage: 'Unable to complete the AI request. Prior conversation turns remain preserved.',
       close: 'Close',
     },
     map: {

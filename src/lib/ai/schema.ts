@@ -1,0 +1,228 @@
+import { z } from 'zod';
+import type { UIMessage } from 'ai';
+import type {
+  AnalyzeMode,
+  BusinessScenario,
+  ConsultationRegionContext,
+  SiteEvaluationPayload,
+} from '@/types/ai-consultant';
+import type { Language } from '@/lib/i18n/translations';
+
+export const MAX_FOLLOWUP_TURNS = 10;
+export const MAX_USER_MESSAGES = MAX_FOLLOWUP_TURNS + 1; // index 0 initial report trigger + max 10 follow-up turns
+export const MAX_FOLLOWUP_LENGTH = 500;
+
+export const businessScenarioSchema = z.enum([
+  'o2o_showroom',
+  'sme_retail',
+  'last_mile_logistics',
+]);
+
+export const dataProvenanceSchema = z.enum(['official', 'estimated', 'missing']);
+
+export const adminLevelSchema = z.enum(['country', 'province', 'district', 'ward']);
+
+export const consultationDemographicsSchema = z.object({
+  population: z.number().finite().nonnegative().nullable(),
+  density: z.number().finite().nonnegative().nullable(),
+  genderRatio: z
+    .object({
+      male: z.number().finite().min(0).max(100).nullable(),
+      female: z.number().finite().min(0).max(100).nullable(),
+    })
+    .nullable(),
+  ageGroups: z
+    .object({
+      under18: z.number().finite().min(0).max(100).nullable(),
+      genZ: z.number().finite().min(0).max(100).nullable(),
+      workingAge: z.number().finite().min(0).max(100).nullable(),
+      above45: z.number().finite().min(0).max(100).nullable(),
+    })
+    .nullable(),
+  urbanizationRate: z.number().finite().min(0).max(100).nullable(),
+  provenance: dataProvenanceSchema,
+});
+
+export const hotCategorySchema = z.object({
+  category: z.string().min(1),
+  marketShare: z.number().finite().min(0).max(100),
+  growthRate: z.number().finite(),
+});
+
+export const consultationEcommerceSchema = z.object({
+  ebiScore: z.number().finite().min(0).max(100).nullable(),
+  avgMonthlyIncome: z.number().finite().nonnegative().nullable(),
+  monthlyOnlineOrders: z.number().finite().nonnegative().nullable(),
+  avgOrderValue: z.number().finite().nonnegative().nullable(),
+  topCategories: z.array(hotCategorySchema).nullable(),
+  provenance: dataProvenanceSchema,
+});
+
+export const consultationPoiSummarySchema = z.object({
+  logisticsCount: z.number().finite().int().nonnegative().nullable(),
+  retailCount: z.number().finite().int().nonnegative().nullable(),
+  hasPoiCoverage: z.boolean(),
+  provenance: dataProvenanceSchema,
+});
+
+export const regionContextSchema = z.object({
+  code: z.string().trim().min(1).max(64),
+  name: z.string().trim().min(1).max(160),
+  level: adminLevelSchema,
+  isNationalFallback: z.boolean(),
+  demographics: consultationDemographicsSchema,
+  ecommerce: consultationEcommerceSchema,
+  poiSummary: consultationPoiSummarySchema,
+});
+
+export const siteEvaluationSchema = z.object({
+  center: z.tuple([
+    z.number().finite().min(-180).max(180),
+    z.number().finite().min(-90).max(90),
+  ]),
+  radiusKm: z.number().finite().positive().max(100),
+  estimatedPopulation: z.number().finite().nonnegative(),
+  competitorCount: z.number().finite().int().nonnegative(),
+  logisticsHubCount: z.number().finite().int().nonnegative(),
+  suitabilityScore: z.number().finite().min(0).max(100),
+  isExclusionTriggered: z.boolean(),
+});
+
+const uiMessagePartSchema = z
+  .object({
+    type: z.string().min(1),
+    text: z.string().optional(),
+  })
+  .passthrough();
+
+export const uiMessageInputSchema = z
+  .object({
+    id: z.string().optional(),
+    role: z.enum(['system', 'user', 'assistant']),
+    parts: z.array(uiMessagePartSchema).optional(),
+    content: z.string().optional(),
+  })
+  .passthrough();
+
+export const analyzeRequestSchema = z.object({
+  mode: z.enum(['report', 'followup']).optional(),
+  language: z.enum(['vi', 'en']),
+  scenario: businessScenarioSchema,
+  regionContext: regionContextSchema,
+  siteEvaluation: siteEvaluationSchema.nullable().optional(),
+  messages: z.array(uiMessageInputSchema).min(1),
+});
+
+export interface ValidatedAnalyzeRequest {
+  mode: AnalyzeMode;
+  language: Language;
+  scenario: BusinessScenario;
+  regionContext: ConsultationRegionContext;
+  siteEvaluation: SiteEvaluationPayload | null;
+  messages: UIMessage[];
+}
+
+export type AnalyzeValidationResult =
+  | { ok: true; data: ValidatedAnalyzeRequest }
+  | {
+      ok: false;
+      code: 'VALIDATION_ERROR' | 'MAX_TURNS_EXCEEDED' | 'INVALID_MESSAGE_LENGTH';
+      message: string;
+    };
+
+/**
+ * Extracts concatenated text from an AI SDK UIMessage (supports parts[] and legacy content string).
+ */
+export function extractMessageText(message: {
+  parts?: Array<{ type: string; text?: string }>;
+  content?: string;
+}): string {
+  if (Array.isArray(message.parts) && message.parts.length > 0) {
+    return message.parts
+      .filter((part) => part.type === 'text' && typeof part.text === 'string')
+      .map((part) => part.text ?? '')
+      .join('');
+  }
+  return typeof message.content === 'string' ? message.content : '';
+}
+
+/**
+ * Validates and normalizes POST /api/analyze request payloads per contracts/analyze-api.md.
+ */
+export function validateAnalyzeRequest(raw: unknown): AnalyzeValidationResult {
+  const parsed = analyzeRequestSchema.safeParse(raw);
+  if (!parsed.success) {
+    const firstIssue = parsed.error.issues[0];
+    const path = firstIssue?.path?.join('.') || 'body';
+    return {
+      ok: false,
+      code: 'VALIDATION_ERROR',
+      message: `Invalid request payload at "${path}": ${firstIssue?.message ?? 'validation failed'}`,
+    };
+  }
+
+  const { language, scenario, regionContext, siteEvaluation, messages } = parsed.data;
+  const userMessages = messages.filter((msg) => msg.role === 'user');
+
+  if (userMessages.length === 0) {
+    return {
+      ok: false,
+      code: 'VALIDATION_ERROR',
+      message: 'At least one user message is required.',
+    };
+  }
+
+  if (userMessages.length > MAX_USER_MESSAGES) {
+    return {
+      ok: false,
+      code: 'MAX_TURNS_EXCEEDED',
+      message: `Maximum of ${MAX_FOLLOWUP_TURNS} follow-up turns per session exceeded.`,
+    };
+  }
+
+  const mode: AnalyzeMode =
+    parsed.data.mode ?? (userMessages.length <= 1 ? 'report' : 'followup');
+
+  const latestMessage = messages[messages.length - 1];
+  if (latestMessage?.role !== 'user') {
+    return {
+      ok: false,
+      code: 'VALIDATION_ERROR',
+      message: 'The latest message in the conversation must belong to the user.',
+    };
+  }
+
+  const latestText = extractMessageText(latestMessage).trim();
+  if (latestText.length === 0 || latestText.length > MAX_FOLLOWUP_LENGTH) {
+    return {
+      ok: false,
+      code: 'INVALID_MESSAGE_LENGTH',
+      message: `Message length must be between 1 and ${MAX_FOLLOWUP_LENGTH} characters.`,
+    };
+  }
+
+  const normalizedMessages: UIMessage[] = messages.map((msg, idx) => {
+    const parts =
+      Array.isArray(msg.parts) && msg.parts.length > 0
+        ? (msg.parts as UIMessage['parts'])
+        : ([{ type: 'text', text: msg.content ?? '' }] as UIMessage['parts']);
+
+    return {
+      id: msg.id ?? `msg-${idx}`,
+      role: msg.role,
+      parts,
+    };
+  });
+
+  return {
+    ok: true,
+    data: {
+      mode,
+      language,
+      scenario,
+      regionContext,
+      siteEvaluation: siteEvaluation ?? null,
+      messages: normalizedMessages,
+    },
+  };
+}

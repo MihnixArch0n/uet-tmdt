@@ -7,22 +7,24 @@ import { X, Sparkles, TrendingUp, Users } from 'lucide-react';
 import { DemographicCharts } from './DemographicCharts';
 
 export function DetailDrawer() {
-  const { 
-    selectedRegion, 
-    selectedDemographics, 
-    selectedEcommerce, 
-    setSelectedRegion,
-    setAiModalOpen 
-  } = useMapStore();
+  const selectedRegion = useMapStore((state) => state.selectedRegion);
+  const selectedDemographics = useMapStore((state) => state.selectedDemographics);
+  const selectedEcommerce = useMapStore((state) => state.selectedEcommerce);
+  const setSelectedRegion = useMapStore((state) => state.setSelectedRegion);
+  const setAiModalOpen = useMapStore((state) => state.setAiModalOpen);
   const { t, language } = useTranslation();
 
   if (!selectedRegion) return null;
 
   const displayLevel =
-    selectedRegion.level === 'district'
+    selectedRegion.level === 'country'
+      ? t.drawer.levelCountry
+      : selectedRegion.level === 'district'
       ? t.drawer.levelDistrict
       : selectedRegion.level === 'province'
       ? t.drawer.levelProvince
+      : selectedRegion.level === 'ward'
+      ? t.drawer.levelWard
       : selectedRegion.level;
 
   return (
@@ -56,10 +58,15 @@ export function DetailDrawer() {
               <span>{t.drawer.population}</span>
             </div>
             <div className="text-base font-bold text-zinc-900 dark:text-zinc-100">
-              {selectedDemographics?.population.toLocaleString() || '---'}
+              {selectedDemographics?.population != null
+                ? selectedDemographics.population.toLocaleString()
+                : t.aiDialog.noData}
             </div>
             <div className="text-[10px] text-zinc-400 dark:text-zinc-500">
-              {t.drawer.density}: {selectedDemographics?.density.toLocaleString()} {t.drawer.densityUnit}
+              {t.drawer.density}:{' '}
+              {selectedDemographics?.density != null
+                ? `${selectedDemographics.density.toLocaleString()} ${t.drawer.densityUnit}`
+                : t.aiDialog.noData}
             </div>
           </div>
 
@@ -69,10 +76,12 @@ export function DetailDrawer() {
               <span>{t.drawer.ebiScore}</span>
             </div>
             <div className="text-base font-bold text-zinc-900 dark:text-zinc-100">
-              {selectedEcommerce?.ebiScore ? `${selectedEcommerce.ebiScore}/100` : '---'}
+              {selectedEcommerce?.ebiScore != null ? `${selectedEcommerce.ebiScore}/100` : t.aiDialog.noData}
             </div>
             <div className="text-[10px] text-zinc-400 dark:text-zinc-500">
-              {selectedEcommerce?.monthlyOnlineOrders} {language === 'vi' ? 'đơn/người/tháng' : 'orders/user/mo'}
+              {selectedEcommerce?.monthlyOnlineOrders != null
+                ? `${selectedEcommerce.monthlyOnlineOrders} ${language === 'vi' ? 'đơn/người/tháng' : 'orders/user/mo'}`
+                : t.aiDialog.noData}
             </div>
           </div>
         </div>
