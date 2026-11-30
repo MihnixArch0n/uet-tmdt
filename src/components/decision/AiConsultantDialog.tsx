@@ -1,124 +1,578 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useChat } from '@ai-sdk/react';
+import { DefaultChatTransport, type UIMessage } from 'ai';
+import { Streamdown } from 'streamdown';
+import {
+  AlertTriangle,
+  Bot,
+  Loader2,
+  RefreshCw,
+  Sparkles,
+  Square,
+  X,
+} from 'lucide-react';
 import { useMapStore } from '@/store/useMapStore';
 import { useTranslation } from '@/lib/i18n/useTranslation';
-import { Sparkles, X, Bot, Loader2 } from 'lucide-react';
+import {
+  buildConsultationRegionContext,
+  buildSessionKey,
+  loadCachedDemographics,
+  loadCachedEcommerce,
+  loadCachedPoisGeoJson,
+} from '@/lib/ai/context';
+import { buildFallbackReport } from '@/lib/ai/fallback';
+import { extractMessageText } from '@/lib/ai/schema';
+import { ContextSummaryCard } from './ContextSummaryCard';
+import type {
+  BusinessScenario,
+  ConsultationSession,
+  ConsultationStatus,
+  FallbackReason,
+  SessionKey,
+} from '@/types/ai-consultant';
+import type { DemographicMetric, EcommerceMetric } from '@/types/market';
+
+const INACTIVITY_TIMEOUT_MS = 10_000;
+const HARD_CAP_TIMEOUT_MS = 30_000;
+
+interface ParsedApiErrorPayload {
+  status: number;
+  code?: string;
+  message?: string;
+  retryAfterSeconds?: number;
+  fallbackReport?: string;
+}
+
+// Temporary consultation sessions stored in browser memory; cleared on page reload (FR-011).
+const consultationSessions = new Map<SessionKey, ConsultationSession>();
+let lastApiError: ParsedApiErrorPayload | null = null;
+
+const analyzeTransport = new DefaultChatTransport({
+  api: '/api/analyze',
+  fetch: async (input, init) => {
+    lastApiError = null;
+    const response = await fetch(input, init);
+    if (!response.ok) {
+      let parsed: Record<string, unknown> = {};
+      try {
+        parsed = (await response.json()) as Record<string, unknown>;
+      } catch {
+        // ignore non-json error body
+      }
+      lastApiError = {
+        status: response.status,
+        code: typeof parsed.code === 'string' ? parsed.code : undefined,
+        message: typeof parsed.message === 'string' ? parsed.message : undefined,
+        retryAfterSeconds:
+          typeof parsed.retryAfterSeconds === 'number'
+            ? parsed.retryAfterSeconds
+            : undefined,
+        fallbackReport:
+          typeof parsed.fallbackReport === 'string'
+            ? parsed.fallbackReport
+            : undefined,
+      };
+    }
+    return response;
+  },
+});
+
+function getPrimaryReportText(messages: UIMessage[]): string {
+  const firstAssistant = messages.find((m) => m.role === 'assistant');
+  if (!firstAssistant) return '';
+  return extractMessageText(firstAssistant);
+}
+
+function hasActiveReasoningPart(messages: UIMessage[]): boolean {
+  const lastAssistant = [...messages]
+    .reverse()
+    .find((m) => m.role === 'assistant');
+  if (!lastAssistant || !Array.isArray(lastAssistant.parts)) return false;
+  const hasReasoning = lastAssistant.parts.some((p) => p.type === 'reasoning');
+  const hasText = lastAssistant.parts.some(
+    (p) => p.type === 'text' && typeof p.text === 'string' && p.text.length > 0
+  );
+  return hasReasoning && !hasText;
+}
 
 export function AiConsultantDialog() {
-  const { 
-    isAiModalOpen, 
-    setAiModalOpen, 
-    selectedRegion, 
-    selectedDemographics, 
-    selectedEcommerce 
-  } = useMapStore();
+  const isAiModalOpen = useMapStore((s) => s.isAiModalOpen);
+  const setAiModalOpen = useMapStore((s) => s.setAiModalOpen);
+  const selectedRegion = useMapStore((s) => s.selectedRegion);
+  const selectedDemographics = useMapStore((s) => s.selectedDemographics);
+  const selectedEcommerce = useMapStore((s) => s.selectedEcommerce);
   const { t, language } = useTranslation();
 
-  const [loading, setLoading] = useState(false);
-  const [analysisResult, setAnalysisResult] = useState<string | null>(null);
+  const [scenario] = useState<BusinessScenario>('o2o_showroom');
+  const [poisGeoJson, setPoisGeoJson] = useState<GeoJSON.FeatureCollection | null>(
+    null
+  );
+  const [nationalDemos, setNationalDemos] = useState<DemographicMetric[] | null>(
+    null
+  );
+  const [nationalEcom, setNationalEcom] = useState<EcommerceMetric[] | null>(null);
+  const [sessionMap, setSessionMap] = useState<Record<SessionKey, ConsultationSession>>(
+    () => Object.fromEntries(consultationSessions)
+  );
+
+  const inFlightLockRef = useRef(false);
+  const inactivityTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const hardCapTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Load static Layer 4 POIs and National aggregates lazily once modal opens
+  useEffect(() => {
+    if (!isAiModalOpen) return;
+    let cancelled = false;
+
+    void loadCachedPoisGeoJson().then((data) => {
+      if (!cancelled && data) setPoisGeoJson(data);
+    });
+
+    if (!selectedRegion) {
+      void loadCachedDemographics().then((data) => {
+        if (!cancelled && data) setNationalDemos(data);
+      });
+      void loadCachedEcommerce().then((data) => {
+        if (!cancelled && data) setNationalEcom(data);
+      });
+    }
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isAiModalOpen, selectedRegion]);
+
+  const regionContext = useMemo(
+    () =>
+      buildConsultationRegionContext({
+        selectedRegion,
+        selectedDemographics,
+        selectedEcommerce,
+        poisGeoJson,
+        language,
+        nationalDemographicsList: nationalDemos,
+        nationalEcommerceList: nationalEcom,
+      }),
+    [
+      selectedRegion,
+      selectedDemographics,
+      selectedEcommerce,
+      poisGeoJson,
+      language,
+      nationalDemos,
+      nationalEcom,
+    ]
+  );
+
+  const sessionKey = useMemo(
+    () =>
+      buildSessionKey({
+        regionCode: regionContext.code,
+        scenario,
+        language,
+        siteEvaluation: null,
+      }),
+    [regionContext.code, scenario, language]
+  );
+
+  const activeSession = sessionMap[sessionKey];
+
+  const clearWatchdogTimers = useCallback(() => {
+    if (inactivityTimerRef.current) {
+      clearTimeout(inactivityTimerRef.current);
+      inactivityTimerRef.current = null;
+    }
+    if (hardCapTimerRef.current) {
+      clearTimeout(hardCapTimerRef.current);
+      hardCapTimerRef.current = null;
+    }
+  }, []);
+
+  const persistSession = useCallback((session: ConsultationSession) => {
+    consultationSessions.set(session.key, session);
+    setSessionMap((prev) => ({
+      ...prev,
+      [session.key]: session,
+    }));
+  }, []);
+
+  const latestContextRef = useRef({
+    language,
+    scenario,
+    regionContext,
+    sessionKey,
+  });
+  useEffect(() => {
+    latestContextRef.current = {
+      language,
+      scenario,
+      regionContext,
+      sessionKey,
+    };
+  }, [language, scenario, regionContext, sessionKey]);
+
+  const activateFallback = useCallback(
+    (
+      reason: FallbackReason,
+      customReport?: string | null,
+      retryAfterSeconds: number | null = null
+    ) => {
+      clearWatchdogTimers();
+      inFlightLockRef.current = false;
+      const ctx = latestContextRef.current;
+      const report =
+        customReport ||
+        buildFallbackReport({
+          language: ctx.language,
+          scenario: ctx.scenario,
+          regionContext: ctx.regionContext,
+          siteEvaluation: null,
+        });
+
+      persistSession({
+        key: ctx.sessionKey,
+        status: 'fallback',
+        messages: [],
+        fallbackReport: report,
+        fallbackReason: reason,
+        retryAfterSeconds,
+        followUpCount: 0,
+        lastFailedFollowUp: null,
+        updatedAt: Date.now(),
+      });
+    },
+    [clearWatchdogTimers, persistSession]
+  );
+
+  const {
+    messages,
+    setMessages,
+    sendMessage,
+    stop,
+    status: chatStatus,
+    clearError,
+  } = useChat({
+    id: sessionKey,
+    messages: activeSession?.messages ?? [],
+    transport: analyzeTransport,
+    onFinish: ({ messages: finishedMessages, isAbort }) => {
+      clearWatchdogTimers();
+      inFlightLockRef.current = false;
+      const ctx = latestContextRef.current;
+      const finalStatus: ConsultationStatus = isAbort ? 'stopped' : 'completed';
+
+      persistSession({
+        key: ctx.sessionKey,
+        status: finalStatus,
+        messages: finishedMessages,
+        fallbackReport: null,
+        fallbackReason: null,
+        retryAfterSeconds: null,
+        followUpCount: 0,
+        lastFailedFollowUp: null,
+        updatedAt: Date.now(),
+      });
+    },
+    onError: () => {
+      clearWatchdogTimers();
+      inFlightLockRef.current = false;
+      const apiErr = lastApiError;
+      if (apiErr?.status === 429) {
+        activateFallback(
+          'rate_limited',
+          apiErr.fallbackReport ?? null,
+          apiErr.retryAfterSeconds ?? 60
+        );
+        return;
+      }
+      if (apiErr?.status === 503) {
+        const isUnconfigured =
+          apiErr.message?.toLowerCase().includes('not configured') ||
+          apiErr.message?.toLowerCase().includes('chưa được cấu hình');
+        activateFallback(
+          isUnconfigured ? 'unconfigured' : 'service_error',
+          apiErr.fallbackReport ?? null,
+          null
+        );
+        return;
+      }
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        activateFallback('offline', null, null);
+        return;
+      }
+      activateFallback('service_error', null, null);
+    },
+  });
+
+  // Reset timers & in-flight lock on context key switch (no synchronous setState)
+  useEffect(() => {
+    return () => {
+      clearWatchdogTimers();
+      inFlightLockRef.current = false;
+    };
+  }, [sessionKey, clearWatchdogTimers]);
+
+  // Dual-timer watchdog (10s inactivity reset on stream activity + 30s hard cap)
+  const triggerTimeoutFallback = useCallback(() => {
+    void stop();
+    activateFallback('timeout', null, null);
+  }, [stop, activateFallback]);
+
+  useEffect(() => {
+    const isGenerating =
+      chatStatus === 'submitted' || chatStatus === 'streaming';
+    if (!isGenerating) {
+      clearWatchdogTimers();
+      return;
+    }
+
+    if (inactivityTimerRef.current) {
+      clearTimeout(inactivityTimerRef.current);
+    }
+    inactivityTimerRef.current = setTimeout(() => {
+      triggerTimeoutFallback();
+    }, INACTIVITY_TIMEOUT_MS);
+
+    if (!hardCapTimerRef.current) {
+      hardCapTimerRef.current = setTimeout(() => {
+        triggerTimeoutFallback();
+      }, HARD_CAP_TIMEOUT_MS);
+    }
+  }, [chatStatus, messages, clearWatchdogTimers, triggerTimeoutFallback]);
+
+  const handleClose = useCallback(() => {
+    if (chatStatus === 'submitted' || chatStatus === 'streaming') {
+      void stop();
+      clearWatchdogTimers();
+      inFlightLockRef.current = false;
+    }
+    setAiModalOpen(false);
+  }, [chatStatus, stop, clearWatchdogTimers, setAiModalOpen]);
+
+  const handleGenerateReport = useCallback(() => {
+    if (
+      inFlightLockRef.current ||
+      chatStatus === 'submitted' ||
+      chatStatus === 'streaming'
+    ) {
+      return;
+    }
+
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      activateFallback('offline', null, null);
+      return;
+    }
+
+    inFlightLockRef.current = true;
+    clearError();
+    setMessages([]);
+    persistSession({
+      key: sessionKey,
+      status: 'streaming',
+      messages: [],
+      fallbackReport: null,
+      fallbackReason: null,
+      retryAfterSeconds: null,
+      followUpCount: 0,
+      lastFailedFollowUp: null,
+      updatedAt: Date.now(),
+    });
+
+    const triggerText =
+      language === 'vi'
+        ? `Hãy tạo báo cáo tư vấn chiến lược thương mại điện tử cho khu vực ${regionContext.name}.`
+        : `Generate a strategic e-commerce consultation report for ${regionContext.name}.`;
+
+    void sendMessage(
+      { text: triggerText },
+      {
+        body: {
+          mode: 'report',
+          language,
+          scenario,
+          regionContext,
+          siteEvaluation: null,
+        },
+      }
+    );
+  }, [
+    chatStatus,
+    activateFallback,
+    clearError,
+    setMessages,
+    persistSession,
+    sessionKey,
+    language,
+    regionContext,
+    scenario,
+    sendMessage,
+  ]);
 
   if (!isAiModalOpen) return null;
 
-  const handleRunAnalysis = async () => {
-    setLoading(true);
-    setAnalysisResult(null);
+  const isGenerating =
+    chatStatus === 'submitted' || chatStatus === 'streaming';
+  const primaryReportText = getPrimaryReportText(messages);
+  const showReasoningStatus = isGenerating && hasActiveReasoningPart(messages);
 
-    try {
-      const response = await fetch('/api/analyze', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          region: selectedRegion,
-          demographics: selectedDemographics,
-          ecommerce: selectedEcommerce,
-          language,
-        }),
-      });
+  const isFallback = activeSession?.status === 'fallback';
+  const fallbackReason = activeSession?.fallbackReason ?? null;
+  const fallbackBannerText = (() => {
+    if (!fallbackReason) return null;
+    const template = t.aiDialog.fallbackBanners[fallbackReason];
+    return template.replace(
+      '{seconds}',
+      String(activeSession?.retryAfterSeconds ?? 60)
+    );
+  })();
 
-      const data = await response.json();
-      setAnalysisResult(data.advice || (language === 'vi' ? 'Đã tạo báo cáo phân tích thành công.' : 'Report generated successfully.'));
-    } catch (error) {
-      console.error('AI Analysis failed:', error);
-      setAnalysisResult(t.aiDialog.errorMessage);
-    } finally {
-      setLoading(false);
-    }
-  };
+  const displayedReport = isFallback
+    ? activeSession?.fallbackReport ?? ''
+    : primaryReportText;
 
   return (
-    <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-      <div className="bg-white dark:bg-zinc-900 rounded-2xl shadow-2xl border border-zinc-200 dark:border-zinc-800 max-w-lg w-full p-6 space-y-4 transition-colors">
-        <div className="flex items-center justify-between pb-3 border-b border-zinc-200 dark:border-zinc-800">
-          <div className="flex items-center gap-2.5">
-            <div className="p-2 bg-gradient-to-tr from-indigo-500 to-violet-500 rounded-xl text-white shadow-sm">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="ai-consultant-dialog-title"
+      className="fixed inset-0 bg-black/55 backdrop-blur-sm z-50 flex items-center justify-center p-2 sm:p-4"
+    >
+      <div className="bg-white dark:bg-zinc-900 rounded-2xl shadow-2xl border border-zinc-200 dark:border-zinc-800 max-w-3xl w-full max-h-[92dvh] flex flex-col overflow-hidden transition-colors">
+        {/* Header */}
+        <div className="flex items-center justify-between px-5 py-4 border-b border-zinc-200 dark:border-zinc-800 shrink-0">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="p-2 bg-gradient-to-tr from-indigo-600 to-violet-600 rounded-xl text-white shadow-sm shrink-0">
               <Sparkles className="w-5 h-5 text-amber-300" />
             </div>
-            <div>
-              <h3 className="font-bold text-zinc-900 dark:text-zinc-100 text-sm">
+            <div className="min-w-0">
+              <h3
+                id="ai-consultant-dialog-title"
+                className="font-bold text-zinc-900 dark:text-zinc-100 text-sm sm:text-base truncate"
+              >
                 {t.aiDialog.title}
               </h3>
-              <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                {t.aiDialog.currentRegion}: <span className="font-semibold text-indigo-600 dark:text-indigo-400">{selectedRegion?.name || (language === 'vi' ? 'Toàn quốc' : 'Nationwide')}</span>
+              <p className="text-xs text-zinc-500 dark:text-zinc-400 truncate">
+                {t.aiDialog.subtitle}
               </p>
             </div>
           </div>
           <button
-            onClick={() => setAiModalOpen(false)}
-            className="text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200 p-1 rounded-lg cursor-pointer"
+            onClick={handleClose}
+            aria-label={t.aiDialog.close}
+            className="text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 p-1.5 rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer transition-colors"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
-        <div className="text-sm text-zinc-600 dark:text-zinc-300 space-y-3">
-          <p className="text-xs text-zinc-500 dark:text-zinc-400 leading-relaxed">
-            {language === 'vi'
-              ? 'Hệ thống tổng hợp 4 lớp dữ liệu (Dân số nhân khẩu, Sức mua EBI, Thị phần sàn TMĐT và Hạ tầng logistics) để đề xuất chiến lược phát triển kinh doanh tối ưu.'
-              : 'The system synthesizes 4 spatial layers (Demographics, EBI purchasing power, E-commerce market share, and Logistics infrastructure) to formulate strategic business recommendations.'}
-          </p>
+        {/* Scrollable Body */}
+        <div className="flex-1 overflow-y-auto px-5 py-4 space-y-4">
+          <ContextSummaryCard regionContext={regionContext} />
 
-          {!selectedRegion && (
-            <div className="p-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200/60 dark:border-amber-800/40 text-xs text-amber-800 dark:text-amber-300">
-              {t.aiDialog.selectPrompt}
+          {/* Fallback Status Banner */}
+          {isFallback && fallbackBannerText && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-300/80 dark:border-amber-700/60 bg-amber-50 dark:bg-amber-950/40 px-3.5 py-2.5 text-xs text-amber-900 dark:text-amber-200">
+              <div className="flex items-start gap-2 flex-1 min-w-[200px]">
+                <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                <span>{fallbackBannerText}</span>
+              </div>
+              <button
+                onClick={handleGenerateReport}
+                disabled={isGenerating}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-white font-semibold text-xs cursor-pointer transition-colors shrink-0"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                <span>{t.aiDialog.retryLiveAi}</span>
+              </button>
             </div>
           )}
 
-          {analysisResult && (
-            <div className="bg-zinc-50 dark:bg-zinc-800/80 p-4 rounded-xl border border-zinc-200 dark:border-zinc-700 text-xs leading-relaxed space-y-2 whitespace-pre-line text-zinc-800 dark:text-zinc-200 max-h-60 overflow-y-auto">
-              <div className="flex items-center gap-2 font-semibold text-indigo-600 dark:text-indigo-400">
-                <Bot className="w-4 h-4 shrink-0" />
-                <span>{t.aiDialog.strategicReport}:</span>
+          {/* Stopped Notice */}
+          {activeSession?.status === 'stopped' && !isGenerating && (
+            <div className="rounded-xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800/60 px-3.5 py-2 text-xs text-zinc-600 dark:text-zinc-300">
+              {t.aiDialog.stoppedNotice}
+            </div>
+          )}
+
+          {/* Report Output Area */}
+          {displayedReport || isGenerating ? (
+            <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-950/60 p-4 space-y-3">
+              <div className="flex items-center justify-between gap-2 pb-2 border-b border-zinc-200/80 dark:border-zinc-800">
+                <div className="flex items-center gap-2 text-xs font-bold text-indigo-600 dark:text-indigo-400">
+                  <Bot className="w-4 h-4 shrink-0" />
+                  <span>{t.aiDialog.strategicReport}</span>
+                </div>
+                {isGenerating && (
+                  <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-indigo-600 dark:text-indigo-400">
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>
+                      {showReasoningStatus
+                        ? t.aiDialog.reasoningStatus
+                        : t.aiDialog.analyzing}
+                    </span>
+                  </span>
+                )}
               </div>
-              <p>{analysisResult}</p>
+
+              {displayedReport ? (
+                <div className="text-xs sm:text-sm leading-relaxed text-zinc-800 dark:text-zinc-200 space-y-2 [&_h2]:text-sm [&_h2]:sm:text-base [&_h2]:font-bold [&_h2]:text-zinc-900 [&_h2]:dark:text-zinc-100 [&_h2]:mt-3 [&_h2]:mb-1.5 [&_ul]:list-disc [&_ul]:pl-5 [&_ul]:space-y-1 [&_strong]:font-semibold">
+                  <Streamdown
+                    isAnimating={isGenerating}
+                    linkSafety={{ enabled: false }}
+                  >
+                    {displayedReport}
+                  </Streamdown>
+                </div>
+              ) : (
+                <div className="flex items-center gap-2 py-4 text-xs text-zinc-500 dark:text-zinc-400">
+                  <Loader2 className="w-4 h-4 animate-spin text-indigo-500" />
+                  <span>{t.aiDialog.analyzing}</span>
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="rounded-2xl border border-dashed border-zinc-300 dark:border-zinc-700 p-6 text-center text-xs text-zinc-500 dark:text-zinc-400">
+              {t.aiDialog.readyPrompt}
             </div>
           )}
         </div>
 
-        <div className="flex justify-end gap-2 pt-2 border-t border-zinc-200 dark:border-zinc-800">
+        {/* Footer Actions */}
+        <div className="flex flex-wrap items-center justify-end gap-2 px-5 py-3.5 border-t border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-900 shrink-0">
           <button
-            onClick={() => setAiModalOpen(false)}
-            className="px-4 py-2 rounded-xl text-xs font-medium text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer"
+            onClick={handleClose}
+            className="px-4 py-2 rounded-xl text-xs font-medium text-zinc-600 dark:text-zinc-300 hover:bg-zinc-200/70 dark:hover:bg-zinc-800 cursor-pointer transition-colors"
           >
             {t.aiDialog.close}
           </button>
-          <button
-            disabled={loading}
-            onClick={handleRunAnalysis}
-            className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white rounded-xl text-xs font-semibold flex items-center gap-2 shadow-md shadow-indigo-500/20 cursor-pointer transition-all"
-          >
-            {loading ? (
-              <>
-                <Loader2 className="w-4 h-4 animate-spin" />
-                <span>{t.aiDialog.analyzing}</span>
-              </>
-            ) : (
-              <>
-                <Sparkles className="w-4 h-4" />
-                <span>{t.aiDialog.requestAnalysis}</span>
-              </>
-            )}
-          </button>
+
+          {isGenerating ? (
+            <button
+              onClick={() => {
+                void stop();
+                clearWatchdogTimers();
+                inFlightLockRef.current = false;
+              }}
+              className="px-4 py-2 bg-rose-600 hover:bg-rose-500 text-white rounded-xl text-xs font-semibold flex items-center gap-2 shadow-sm cursor-pointer transition-colors"
+            >
+              <Square className="w-3.5 h-3.5 fill-current" />
+              <span>{t.aiDialog.stopGeneration}</span>
+            </button>
+          ) : (
+            <button
+              onClick={handleGenerateReport}
+              className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-semibold flex items-center gap-2 shadow-md shadow-indigo-500/20 cursor-pointer transition-all"
+            >
+              <Sparkles className="w-4 h-4" />
+              <span>
+                {displayedReport
+                  ? t.aiDialog.regenerateAnalysis
+                  : t.aiDialog.requestAnalysis}
+              </span>
+            </button>
+          )}
         </div>
       </div>
     </div>
