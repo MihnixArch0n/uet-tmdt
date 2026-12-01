@@ -10,6 +10,12 @@ import {
 import { NextResponse } from 'next/server';
 import { buildFallbackReport } from '@/lib/ai/fallback';
 import {
+  buildMockMetadata,
+  createMockConsultantStream,
+  createStalledMockStream,
+  resolveAiMode,
+} from '@/lib/ai/mock';
+import {
   buildGoogleProviderOptions,
   createModelCooldownTracker,
   probeAndLockModelStream,
@@ -18,7 +24,7 @@ import {
 import { buildConsultantInstructions } from '@/lib/ai/prompts';
 import { analyzeRateLimiter, extractClientIp } from '@/lib/ai/rateLimit';
 import { validateAnalyzeRequest } from '@/lib/ai/schema';
-import type { ConsultantUIMessage } from '@/types/ai-consultant';
+import type { ConsultantUIMessage, MockOutcome } from '@/types/ai-consultant';
 
 export const maxDuration = 30;
 
@@ -26,6 +32,14 @@ const CHUNK_TIMEOUT_MS = 10_000;
 const TOTAL_BUDGET_MS = 28_500;
 
 const geminiCooldownTracker = createModelCooldownTracker(60_000);
+
+export async function GET() {
+  const mode = resolveAiMode(process.env.AI_MODE);
+  return NextResponse.json(
+    { mode },
+    { headers: { 'Cache-Control': 'no-store' } }
+  );
+}
 
 export async function POST(req: Request) {
   let rawBody: unknown;
@@ -52,8 +66,136 @@ export async function POST(req: Request) {
     );
   }
 
-  const { mode, language, scenario, regionContext, siteEvaluation, messages } =
-    validation.data;
+  const {
+    mode,
+    mockOutcome,
+    language,
+    scenario,
+    regionContext,
+    siteEvaluation,
+    messages,
+  } = validation.data;
+
+  const maybeFallbackReport = () =>
+    mode === 'report'
+      ? buildFallbackReport({
+          language,
+          scenario,
+          regionContext,
+          siteEvaluation,
+        })
+      : undefined;
+
+  const aiMode = resolveAiMode(process.env.AI_MODE);
+  if (aiMode === 'mock') {
+    const outcome: MockOutcome = mockOutcome ?? 'success';
+
+    if (outcome === 'service_error') {
+      const fallbackReport = maybeFallbackReport();
+      return NextResponse.json(
+        {
+          code: 'AI_UNAVAILABLE',
+          message:
+            language === 'vi'
+              ? 'Dịch vụ AI tạm thời gián đoạn (mô phỏng lỗi 503). Đang trả về báo cáo dự phòng.'
+              : 'AI service is temporarily unavailable (simulated 503). Serving deterministic fallback analysis.',
+          ...(fallbackReport ? { fallbackReport } : {}),
+        },
+        {
+          status: 503,
+          headers: { 'X-AtlasIQ-Mode': 'mock' },
+        }
+      );
+    }
+
+    if (outcome === 'rate_limited') {
+      const fallbackReport = maybeFallbackReport();
+      return NextResponse.json(
+        {
+          code: 'RATE_LIMITED',
+          message:
+            language === 'vi'
+              ? 'Vượt quá giới hạn 5 yêu cầu/phút (mô phỏng 429). Vui lòng thử lại sau 45 giây.'
+              : 'Rate limit of 5 requests/minute exceeded (simulated 429). Please wait 45s before retrying.',
+          retryAfterSeconds: 45,
+          ...(fallbackReport ? { fallbackReport } : {}),
+        },
+        {
+          status: 429,
+          headers: {
+            'Retry-After': '45',
+            'X-AtlasIQ-Mode': 'mock',
+          },
+        }
+      );
+    }
+
+    if (outcome === 'unconfigured') {
+      const fallbackReport = maybeFallbackReport();
+      return NextResponse.json(
+        {
+          code: 'AI_UNAVAILABLE',
+          message:
+            language === 'vi'
+              ? 'Khóa API Gemini chưa được cấu hình (mô phỏng). Đang trả về báo cáo dự phòng.'
+              : 'Gemini API key is not configured (simulated). Serving deterministic fallback analysis.',
+          ...(fallbackReport ? { fallbackReport } : {}),
+        },
+        {
+          status: 503,
+          headers: { 'X-AtlasIQ-Mode': 'mock' },
+        }
+      );
+    }
+
+    if (outcome === 'timeout') {
+      const stalledStream = createStalledMockStream(req.signal);
+      return createUIMessageStreamResponse({
+        stream: toUIMessageStream<ToolSet, ConsultantUIMessage>({
+          stream: stalledStream,
+          originalMessages: messages,
+          sendReasoning: true,
+        }),
+        consumeSseStream: consumeStream,
+        headers: {
+          'X-AtlasIQ-Mode': 'mock',
+        },
+      });
+    }
+
+    const metadata = buildMockMetadata(outcome);
+    const mockStream = createMockConsultantStream({
+      mode,
+      language,
+      scenario,
+      regionContext,
+      siteEvaluation,
+      messages,
+      abortSignal: req.signal,
+    });
+
+    return createUIMessageStreamResponse({
+      stream: toUIMessageStream<ToolSet, ConsultantUIMessage>({
+        stream: mockStream,
+        originalMessages: messages,
+        sendReasoning: true,
+        messageMetadata: ({ part }) => {
+          if (part.type === 'start') {
+            return metadata;
+          }
+          return undefined;
+        },
+        onError: (err) =>
+          err instanceof Error ? err.message : 'Mock AI stream error',
+      }),
+      consumeSseStream: consumeStream,
+      headers: {
+        'X-AtlasIQ-Model': metadata.modelId,
+        'X-AtlasIQ-Fallback': String(metadata.isFallback),
+        'X-AtlasIQ-Mode': 'mock',
+      },
+    });
+  }
 
   const clientIp = extractClientIp(req);
   const rateLimit = analyzeRateLimiter.check(clientIp);

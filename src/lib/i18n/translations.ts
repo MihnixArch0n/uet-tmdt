@@ -179,6 +179,21 @@ export interface TranslationDictionary {
     errorTitle: string;
     errorMessage: string;
     close: string;
+    mockControls: {
+      badge: string;
+      title: string;
+      hide: string;
+      shortcutHint: string;
+      appliesToBothHint: string;
+      outcomes: {
+        success: string;
+        model_failover: string;
+        service_error: string;
+        rate_limited: string;
+        unconfigured: string;
+        timeout: string;
+      };
+    };
   };
   map: {
     loading: string;
@@ -377,6 +392,22 @@ export const translations: Record<Language, TranslationDictionary> = {
       errorTitle: 'Thông báo kết nối',
       errorMessage: 'Không thể hoàn tất yêu cầu AI. Dữ liệu trước đó vẫn được giữ nguyên.',
       close: 'Đóng',
+      mockControls: {
+        badge: 'MOCK AI · AI_MODE=mock',
+        title: 'Kiểm thử kết quả & Fallback AI',
+        hide: 'Ẩn',
+        shortcutHint: 'Ctrl+Shift+M / ?aiDebug=1',
+        appliesToBothHint:
+          'Áp dụng cho cả báo cáo chính và câu hỏi nối tiếp (bỏ qua giới hạn 5 req/phút).',
+        outcomes: {
+          success: 'Thành công (Mock AI)',
+          model_failover: 'Model Failover (Dự phòng)',
+          service_error: 'Lỗi 503 (Service Error)',
+          rate_limited: 'Quá tải 429 (Rate Limit)',
+          unconfigured: 'Thiếu Key (Unconfigured)',
+          timeout: 'Timeout (~2.5s)',
+        },
+      },
     },
     map: {
       loading: 'Đang khởi tạo bản đồ số MapLibre GL...',
@@ -573,6 +604,22 @@ export const translations: Record<Language, TranslationDictionary> = {
       errorTitle: 'Connection Notice',
       errorMessage: 'Unable to complete the AI request. Prior conversation turns remain preserved.',
       close: 'Close',
+      mockControls: {
+        badge: 'MOCK AI · AI_MODE=mock',
+        title: 'Mock Outcome & Fallback Tester',
+        hide: 'Hide',
+        shortcutHint: 'Ctrl+Shift+M / ?aiDebug=1',
+        appliesToBothHint:
+          'Applies to both initial reports and follow-up Q&A (bypasses 5 req/min IP limit).',
+        outcomes: {
+          success: 'Success (Mock AI)',
+          model_failover: 'Model Failover',
+          service_error: '503 Service Error',
+          rate_limited: '429 Rate Limit',
+          unconfigured: 'Unconfigured Key',
+          timeout: 'Timeout (~2.5s)',
+        },
+      },
     },
     map: {
       loading: 'Initializing MapLibre GL Digital Map...',

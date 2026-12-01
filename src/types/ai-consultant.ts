@@ -99,6 +99,16 @@ export type ConsultantUIMessage = UIMessage<ConsultantMessageMetadata>;
 
 export type AnalyzeMode = 'report' | 'followup';
 
+export type AiServerMode = 'mock' | 'live';
+
+export type MockOutcome =
+  | 'success'
+  | 'model_failover'
+  | 'service_error'
+  | 'rate_limited'
+  | 'unconfigured'
+  | 'timeout';
+
 export type SessionKey = string;
 
 export type ConsultationStatus =

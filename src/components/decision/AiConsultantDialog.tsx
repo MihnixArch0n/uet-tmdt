@@ -36,7 +36,9 @@ import {
 import { ContextSummaryCard } from './ContextSummaryCard';
 import { ScenarioSelector } from './ScenarioSelector';
 import { FollowUpPanel } from './FollowUpPanel';
+import { MockControlsPanel } from './MockControlsPanel';
 import type {
+  AiServerMode,
   BusinessScenario,
   ConsultantMessageMetadata,
   ConsultantUIMessage,
@@ -44,6 +46,7 @@ import type {
   ConsultationStatus,
   FailedFollowUpState,
   FallbackReason,
+  MockOutcome,
   SessionKey,
   SiteEvaluationContext,
   SiteEvaluationPayload,
@@ -51,6 +54,7 @@ import type {
 import type { DemographicMetric, EcommerceMetric } from '@/types/market';
 
 const INITIAL_RESPONSE_TIMEOUT_MS = 16_000;
+const MOCK_TIMEOUT_TEST_MS = 2_500;
 const INACTIVITY_TIMEOUT_MS = 10_000;
 const HARD_CAP_TIMEOUT_MS = 30_000;
 
@@ -163,6 +167,9 @@ export function AiConsultantDialog() {
   const [expandedReasoningIds, setExpandedReasoningIds] = useState<
     Record<string, boolean>
   >({});
+  const [aiServerMode, setAiServerMode] = useState<AiServerMode | null>(null);
+  const [mockDebugOverride, setMockDebugOverride] = useState<boolean | null>(null);
+  const [mockOutcome, setMockOutcome] = useState<MockOutcome>('success');
 
   const inFlightLockRef = useRef(false);
   const userAbortedRef = useRef(false);
@@ -195,10 +202,24 @@ export function AiConsultantDialog() {
       });
     }
 
+    if (aiServerMode === null) {
+      void fetch('/api/analyze', { cache: 'no-store' })
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data: { mode?: unknown } | null) => {
+          if (cancelled || !data) return;
+          if (data.mode === 'mock' || data.mode === 'live') {
+            setAiServerMode(data.mode);
+          }
+        })
+        .catch(() => {
+          // ignore status check failure
+        });
+    }
+
     return () => {
       cancelled = true;
     };
-  }, [isAiModalOpen, selectedRegion, lastSiteAnalysis]);
+  }, [isAiModalOpen, selectedRegion, lastSiteAnalysis, aiServerMode]);
 
   const regionContext = useMemo(
     () =>
@@ -550,10 +571,13 @@ export function AiConsultantDialog() {
       return;
     }
 
-    const inactivityMs =
-      chatStatus === 'submitted'
-        ? INITIAL_RESPONSE_TIMEOUT_MS
-        : INACTIVITY_TIMEOUT_MS;
+    const isMockTimeoutTest =
+      aiServerMode === 'mock' && mockOutcome === 'timeout';
+    const inactivityMs = isMockTimeoutTest
+      ? MOCK_TIMEOUT_TEST_MS
+      : chatStatus === 'submitted'
+      ? INITIAL_RESPONSE_TIMEOUT_MS
+      : INACTIVITY_TIMEOUT_MS;
 
     if (inactivityTimerRef.current) {
       clearTimeout(inactivityTimerRef.current);
@@ -567,7 +591,14 @@ export function AiConsultantDialog() {
         triggerTimeoutFallback();
       }, HARD_CAP_TIMEOUT_MS);
     }
-  }, [chatStatus, messages, clearWatchdogTimers, triggerTimeoutFallback]);
+  }, [
+    chatStatus,
+    messages,
+    aiServerMode,
+    mockOutcome,
+    clearWatchdogTimers,
+    triggerTimeoutFallback,
+  ]);
 
   const handleClose = useCallback(() => {
     if (chatStatus === 'submitted' || chatStatus === 'streaming') {
@@ -580,17 +611,36 @@ export function AiConsultantDialog() {
     setAiModalOpen(false);
   }, [chatStatus, stop, clearWatchdogTimers, setAiModalOpen]);
 
-  // ESC key closes modal cleanly and aborts any active stream
+  // ESC key closes modal cleanly; Ctrl+Shift+M / Cmd+Shift+M toggles hidden Mock Controls when server is in mock mode
   useEffect(() => {
     if (!isAiModalOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         handleClose();
+        return;
+      }
+      if (
+        aiServerMode === 'mock' &&
+        (e.ctrlKey || e.metaKey) &&
+        e.shiftKey &&
+        e.key.toLowerCase() === 'm'
+      ) {
+        e.preventDefault();
+        const urlDebug =
+          typeof window !== 'undefined' &&
+          new URLSearchParams(window.location.search).get('aiDebug') === '1';
+        setMockDebugOverride((prev) => {
+          const currentlyOpen = prev ?? urlDebug;
+          if (currentlyOpen) {
+            setMockOutcome('success');
+          }
+          return !currentlyOpen;
+        });
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isAiModalOpen, handleClose]);
+  }, [isAiModalOpen, handleClose, aiServerMode]);
 
   const handleToggleSiteAttachment = useCallback(
     (nextAttached: boolean) => {
@@ -643,6 +693,7 @@ export function AiConsultantDialog() {
       {
         body: {
           mode: 'report',
+          ...(aiServerMode === 'mock' ? { mockOutcome } : {}),
           language,
           scenario,
           regionContext,
@@ -657,6 +708,8 @@ export function AiConsultantDialog() {
     setMessages,
     persistSession,
     sessionKey,
+    aiServerMode,
+    mockOutcome,
     language,
     regionContext,
     scenario,
@@ -714,6 +767,7 @@ export function AiConsultantDialog() {
         {
           body: {
             mode: 'followup',
+            ...(aiServerMode === 'mock' ? { mockOutcome } : {}),
             language,
             scenario,
             regionContext,
@@ -727,6 +781,8 @@ export function AiConsultantDialog() {
       messages,
       persistSession,
       sessionKey,
+      aiServerMode,
+      mockOutcome,
       language,
       clearError,
       sendMessage,
@@ -757,6 +813,12 @@ export function AiConsultantDialog() {
   }, []);
 
   if (!isAiModalOpen) return null;
+
+  const hasAiDebugParam =
+    typeof window !== 'undefined' &&
+    new URLSearchParams(window.location.search).get('aiDebug') === '1';
+  const isMockDebugOpen =
+    aiServerMode === 'mock' && (mockDebugOverride ?? hasAiDebugParam);
 
   const isGenerating =
     chatStatus === 'submitted' || chatStatus === 'streaming';
@@ -856,6 +918,18 @@ export function AiConsultantDialog() {
 
         {/* Scrollable Body */}
         <div className="flex-1 overflow-y-auto overscroll-contain px-4 sm:px-5 py-4 space-y-4">
+          {isMockDebugOpen && (
+            <MockControlsPanel
+              outcome={mockOutcome}
+              onChange={setMockOutcome}
+              onHide={() => {
+                setMockDebugOverride(false);
+                setMockOutcome('success');
+              }}
+              disabled={isGenerating}
+            />
+          )}
+
           <ScenarioSelector
             value={scenario}
             onChange={setScenario}

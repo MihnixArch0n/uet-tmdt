@@ -5,6 +5,7 @@ import type {
   ConsultantMessageMetadata,
   ConsultantUIMessage,
   ConsultationRegionContext,
+  MockOutcome,
   SiteEvaluationPayload,
 } from '@/types/ai-consultant';
 import type { Language } from '@/lib/i18n/translations';
@@ -108,6 +109,16 @@ export const uiMessageInputSchema = z
 
 export const analyzeRequestSchema = z.object({
   mode: z.enum(['report', 'followup']).optional(),
+  mockOutcome: z
+    .enum([
+      'success',
+      'model_failover',
+      'service_error',
+      'rate_limited',
+      'unconfigured',
+      'timeout',
+    ])
+    .optional(),
   language: z.enum(['vi', 'en']),
   scenario: businessScenarioSchema,
   regionContext: regionContextSchema,
@@ -115,8 +126,11 @@ export const analyzeRequestSchema = z.object({
   messages: z.array(uiMessageInputSchema).min(1),
 });
 
+export const mockOutcomeSchema = analyzeRequestSchema.shape.mockOutcome.unwrap();
+
 export interface ValidatedAnalyzeRequest {
   mode: AnalyzeMode;
+  mockOutcome?: MockOutcome;
   language: Language;
   scenario: BusinessScenario;
   regionContext: ConsultationRegionContext;
@@ -163,7 +177,14 @@ export function validateAnalyzeRequest(raw: unknown): AnalyzeValidationResult {
     };
   }
 
-  const { language, scenario, regionContext, siteEvaluation, messages } = parsed.data;
+  const {
+    mockOutcome,
+    language,
+    scenario,
+    regionContext,
+    siteEvaluation,
+    messages,
+  } = parsed.data;
   const userMessages = messages.filter((msg) => msg.role === 'user');
 
   if (userMessages.length === 0) {
@@ -223,6 +244,7 @@ export function validateAnalyzeRequest(raw: unknown): AnalyzeValidationResult {
     ok: true,
     data: {
       mode,
+      ...(mockOutcome ? { mockOutcome } : {}),
       language,
       scenario,
       regionContext,
