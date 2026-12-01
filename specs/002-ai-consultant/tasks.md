@@ -108,6 +108,8 @@ description: "Actionable, dependency-ordered task list for AI Strategic E-Commer
 - [X] T027 [P] Write unit tests for 5 req/min sliding-window rate limiter (`retryAfterSeconds`, window expiry, per-IP isolation) in `tests/unit/ai-consultant/rateLimit.test.ts`
 - [X] T028 Polish Light/Dark theme contrast, desktop & mobile responsive modal sizing, and internal report scrolling in `src/components/decision/AiConsultantDialog.tsx`, `src/components/decision/ContextSummaryCard.tsx`, `src/components/decision/ScenarioSelector.tsx`, and `src/components/decision/FollowUpPanel.tsx` (FR-014)
 - [X] T029 Run full verification suite (`pnpm test`, `pnpm run lint`, `pnpm run build`) and execute all 5 E2E scenarios in `specs/002-ai-consultant/quickstart.md` on desktop and mobile viewports
+- [X] T030 Implement 4-model Google Gemini Free-Tier fallback chain, 60s 429 cooldown tracker, error classifier, and pre-stream probe in `src/lib/ai/models.ts` and integrate into `src/app/api/analyze/route.ts` with `X-AtlasIQ-Model` / `X-AtlasIQ-Fallback` headers and `GEMINI_MODELS` env override
+- [X] T031 Add typed `ConsultantMessageMetadata` (`src/types/ai-consultant.ts`, `src/lib/ai/schema.ts`), VI/EN model fallback badge labels (`src/lib/i18n/translations.ts`), `INITIAL_RESPONSE_TIMEOUT_MS = 16_000` submit watchdog and model/fallback pills in `src/components/decision/AiConsultantDialog.tsx`, and comprehensive unit tests in `tests/unit/ai-consultant/models.test.ts`
 
 ---
 

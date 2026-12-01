@@ -125,3 +125,22 @@
   - Add an **"Analyze with AI Consultant"** button inside `SiteSelectionTool.tsx`'s evaluation results panel so all 3 entry points required by FR-001 (Navbar, DetailDrawer, SiteSelectionTool) are connected.
 - **Rationale**:
   - Fixes existing Constitution Principle IV violations in the AI Consultant touchpoints and ensures 60fps map rendering during dialog open/close and streaming updates.
+
+---
+
+## 10. Multi-Model Google Gemini Free-Tier Fallback Chain (`src/lib/ai/models.ts`)
+
+- **Decision**: Add an ordered 4-model Google Gemini Free-Tier fallback chain using the single `GOOGLE_GENERATIVE_AI_API_KEY` (or `GEMINI_API_KEY`), optionally overridable via `GEMINI_MODELS`:
+  1. `gemini-4-hydrogen` (`thinkingLevel: 'low'`, `includeThoughts: true`, `firstChunkMs: 4_500`)
+  2. `gemini-3.8-flash` (`thinkingLevel: 'low'`, `includeThoughts: true`, `firstChunkMs: 4_500`)
+  3. `gemini-3.5-flash-lite` (`thinkingLevel: 'minimal'`, `includeThoughts: false`, `firstChunkMs: 4_000`)
+  4. `gemini-3.1-flash-lite` (`thinkingLevel: 'minimal'`, `includeThoughts: false`, `firstChunkMs: 4_000`)
+- **Thinking Compatibility Matrix (Verified against Gemini API Docs)**:
+  - `gemini-4-hydrogen` and `gemini-3.8-flash` support `low`/`medium`/`high` (and `xhigh` on Hydrogen) — they **do not** support `minimal`.
+  - `gemini-3.5-flash-lite`, `gemini-3.1-flash-lite`, and `gemini-3.6-flash` support `minimal` for ultra-low latency and minimal token spend.
+  - `gemma-*` open models (if specified in `GEMINI_MODELS`) do not support Gemini `thinkingConfig`, so `buildGoogleProviderOptions` omits `providerOptions.google.thinkingConfig` for `gemma-*`.
+- **Pre-Stream Probe & 60s 429 Cooldown Rationale**:
+  - In Vercel AI SDK v7, `streamText()` executes the upstream HTTP call lazily when `result.stream` is read and emits `start` → `start-step` → `error` parts on failure. Returning `createUIMessageStreamResponse` immediately would lock HTTP status to `200 OK` and prevent server-side model failover or HTTP `503 + fallbackReport` responses.
+  - `probeAndLockModelStream` reads initial stream parts (`start`, `start-step`, `ping`) into a buffer until the first real content/reasoning signal arrives, then replays the buffered parts + live reader into `toUIMessageStream`.
+  - Pre-first-chunk `429` errors mark a **60s in-memory cooldown** (clamped `[15s, 120s]` when `Retry-After` is present); `400`/`401`/`403` errors and client aborts stop failover immediately.
+  - Client `AiConsultantDialog` uses `INITIAL_RESPONSE_TIMEOUT_MS = 16_000` while `chatStatus === 'submitted'` (preserving `10_000 ms` mid-stream inactivity and `30_000 ms` hard cap) and renders a subtle `ConsultantMessageMetadata` pill (`Gemini 4 Hydrogen` vs `Gemini 3.5 Flash-Lite · Dự phòng` / `Fallback`).

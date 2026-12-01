@@ -6,7 +6,7 @@
 
 ## Summary
 
-Upgrade AtlasIQ's placeholder AI Consultant (`src/app/api/analyze/route.ts` and `src/components/decision/AiConsultantDialog.tsx`) into a production-ready, grounded **AI Strategic E-Commerce Consultant** powered by **Google Gemini 4 Hydrogen** (`gemini-4-hydrogen`) and the **Vercel AI SDK** (`ai` v7, `@ai-sdk/google` v4, `@ai-sdk/react` v4). The feature synthesizes all 4 spatial data layers plus optional 3-Concentric-Ring Site Evaluation results (`0–3km`) into real-time streamed Markdown reports (rendered with `streamdown`) tailored to 3 business scenarios (*O2O Showroom / Satellite Hub*, *SME Retail Chain*, *Last-Mile Logistics*) under the *Needs – Wants – Demand – Behavior* framework, with bilingual VI/EN sync, contextual follow-up Q&A (up to 10 turns), in-memory session caching keyed by `(region, scenario, language, siteEvaluation)`, 5 req/min serverless rate limiting, and a dual-timer (10s inactivity / 30s hard cap) deterministic fallback engine.
+Upgrade AtlasIQ's placeholder AI Consultant (`src/app/api/analyze/route.ts` and `src/components/decision/AiConsultantDialog.tsx`) into a production-ready, grounded **AI Strategic E-Commerce Consultant** powered by a **Google Gemini Free-Tier Fallback Chain** (`gemini-4-hydrogen` → `gemini-3.8-flash` → `gemini-3.5-flash-lite` → `gemini-3.1-flash-lite`, overridable via optional `GEMINI_MODELS`) and the **Vercel AI SDK** (`ai` v7, `@ai-sdk/google` v4, `@ai-sdk/react` v4). The feature synthesizes all 4 spatial data layers plus optional 3-Concentric-Ring Site Evaluation results (`0–3km`) into real-time streamed Markdown reports (rendered with `streamdown`) with AI SDK `messageMetadata` model badges, tailored to 3 business scenarios (*O2O Showroom / Satellite Hub*, *SME Retail Chain*, *Last-Mile Logistics*) under the *Needs – Wants – Demand – Behavior* framework, with bilingual VI/EN sync, contextual follow-up Q&A (up to 10 turns), in-memory session caching keyed by `(region, scenario, language, siteEvaluation)`, 5 req/min serverless rate limiting, 60s per-model 429 cooldown with pre-stream fail-fast probing, and a deterministic fallback engine.
 
 ## Technical Context
 
@@ -39,7 +39,7 @@ Upgrade AtlasIQ's placeholder AI Consultant (`src/app/api/analyze/route.ts` and 
 | **II. SSR Safety & WebGL Isolation** | No browser APIs during SSR; `[lng, lat]` coordinates | PASS | PASS | All AI UI components use `'use client'`; `SiteEvaluationContext.center` strictly enforces `[lng, lat]`; no MapLibre imports in AI modules. |
 | **III. Strict Schema Contracts & Null-Safety** | Adhere to `src/types/market.ts`; `null` preserved, never coerced to `0` | PASS | PASS | `src/types/ai-consultant.ts` extends contracts without mutating `src/types/market.ts`; Zod schema and UI context card explicitly preserve `null` as `"No data"` / `"Chưa có dữ liệu"`. |
 | **IV. Atomic State & 60fps Performance** | Atomic Zustand selectors; no large payloads in store | PASS (remediates existing violation) | PASS | Refactor `AiConsultantDialog`, `DetailDrawer`, `Navbar`, and `SiteSelectionTool` to atomic selectors. Session history `Map` and POI cache live outside Zustand. |
-| **V. Grounded AI Decision Advisory** | Next.js Route Handler `/api/analyze`, Vercel AI SDK, Gemini 4 Hydrogen, *Needs–Wants–Demand–Behavior*, 3 scenarios, graceful fallback | PASS | PASS | `src/app/api/analyze/route.ts` uses `createGoogle` (`@ai-sdk/google` v4, `gemini-4-hydrogen`) + `streamText` (`instructions`, native `timeout: { firstChunkMs: 10_000, chunkMs: 10_000, totalMs: 30_000 }`) + `createUIMessageStreamResponse({ stream: toUIMessageStream({ stream: result.stream, sendReasoning: true }) })`, grounded exclusively in 4-layer + 3-ring data, with shared deterministic fallback (`src/lib/ai/fallback.ts`). |
+| **V. Grounded AI Decision Advisory** | Next.js Route Handler `/api/analyze`, Vercel AI SDK, Gemini 4 Hydrogen + lightweight fallback, *Needs–Wants–Demand–Behavior*, 3 scenarios, graceful fallback | PASS | PASS | `src/app/api/analyze/route.ts` uses `createGoogle` (`@ai-sdk/google` v4) + `probeAndLockModelStream` (`src/lib/ai/models.ts`) across `gemini-4-hydrogen` → `gemini-3.8-flash` → `gemini-3.5-flash-lite` → `gemini-3.1-flash-lite` with 60s 429 cooldown, `streamText` (`instructions`, per-model `firstChunkMs`, `chunkMs: 10_000`, `totalMs` within `28_500`), and `createUIMessageStreamResponse` with `messageMetadata` model badges, grounded exclusively in 4-layer + 3-ring data, with shared deterministic fallback (`src/lib/ai/fallback.ts`). |
 | **VI. 3-Tier Admin Model, Sovereignty & Data Transparency** | 3-tier hierarchy, official vs. estimated vs. missing distinction, demand proxies | PASS | PASS | `ConsultationRegionContext` supports 3-tier `country -> province -> ward`, tracks `DataProvenance` (`official` / `estimated` / `missing`), and prompts frame Layer 2/3 metrics as demand proxies. |
 
 **Gate Result**: **ALL GATES PASS** — Zero Constitution violations; no entries required in Complexity Tracking.
@@ -73,6 +73,7 @@ src/
 │   └── ai-consultant.ts                 # New: BusinessScenario, ConsultationRegionContext, SiteEvaluationContext, ConsultationSession
 ├── lib/
 │   ├── ai/
+│   │   ├── models.ts                    # New: 4-model Free-Tier fallback chain, 60s 429 cooldown, error classifier, pre-stream probe
 │   │   ├── schema.ts                    # New: Zod request validation schemas (500-char & 10-turn bounds)
 │   │   ├── prompts.ts                   # New: Grounded system prompt builder (Needs-Wants-Demand-Behavior, 3 scenarios, VI/EN, null-safety)
 │   │   ├── fallback.ts                  # New: Deterministic structured fallback report generator (shared client/server)
@@ -96,6 +97,7 @@ src/
 tests/
 └── unit/
     └── ai-consultant/
+        ├── models.test.ts               # Unit tests: Free-Tier fallback chain, 60s 429 cooldown, error classifier, pre-stream probe
         ├── prompts.test.ts              # Unit tests: 3 scenarios, VI/EN, null transparency, score=0 exclusion
         ├── fallback.test.ts             # Unit tests: deterministic fallback structure & zero-coercion check
         ├── rateLimit.test.ts            # Unit tests: 5 req/min sliding window & retryAfterSeconds

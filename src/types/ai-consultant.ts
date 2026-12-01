@@ -87,6 +87,16 @@ export interface SiteEvaluationContext extends SiteEvaluationPayload {
   attached: boolean;
 }
 
+export interface ConsultantMessageMetadata {
+  modelId: string;
+  modelLabel: string;
+  isFallback: boolean;
+  fallbackFrom?: string;
+  attemptIndex: number;
+}
+
+export type ConsultantUIMessage = UIMessage<ConsultantMessageMetadata>;
+
 export type AnalyzeMode = 'report' | 'followup';
 
 export type SessionKey = string;
@@ -118,7 +128,7 @@ export interface FailedFollowUpState {
 export interface ConsultationSession {
   key: SessionKey;
   status: ConsultationStatus;
-  messages: UIMessage[];
+  messages: ConsultantUIMessage[];
   fallbackReport: string | null;
   fallbackReason: FallbackReason | null;
   retryAfterSeconds: number | null;

@@ -1,8 +1,9 @@
 import { z } from 'zod';
-import type { UIMessage } from 'ai';
 import type {
   AnalyzeMode,
   BusinessScenario,
+  ConsultantMessageMetadata,
+  ConsultantUIMessage,
   ConsultationRegionContext,
   SiteEvaluationPayload,
 } from '@/types/ai-consultant';
@@ -101,6 +102,7 @@ export const uiMessageInputSchema = z
     role: z.enum(['system', 'user', 'assistant']),
     parts: z.array(uiMessagePartSchema).optional(),
     content: z.string().optional(),
+    metadata: z.unknown().optional(),
   })
   .passthrough();
 
@@ -119,7 +121,7 @@ export interface ValidatedAnalyzeRequest {
   scenario: BusinessScenario;
   regionContext: ConsultationRegionContext;
   siteEvaluation: SiteEvaluationPayload | null;
-  messages: UIMessage[];
+  messages: ConsultantUIMessage[];
 }
 
 export type AnalyzeValidationResult =
@@ -201,16 +203,19 @@ export function validateAnalyzeRequest(raw: unknown): AnalyzeValidationResult {
     };
   }
 
-  const normalizedMessages: UIMessage[] = messages.map((msg, idx) => {
+  const normalizedMessages: ConsultantUIMessage[] = messages.map((msg, idx) => {
     const parts =
       Array.isArray(msg.parts) && msg.parts.length > 0
-        ? (msg.parts as UIMessage['parts'])
-        : ([{ type: 'text', text: msg.content ?? '' }] as UIMessage['parts']);
+        ? (msg.parts as ConsultantUIMessage['parts'])
+        : ([{ type: 'text', text: msg.content ?? '' }] as ConsultantUIMessage['parts']);
 
     return {
       id: msg.id ?? `msg-${idx}`,
       role: msg.role,
       parts,
+      ...(msg.metadata && typeof msg.metadata === 'object'
+        ? { metadata: msg.metadata as ConsultantMessageMetadata }
+        : {}),
     };
   });
 

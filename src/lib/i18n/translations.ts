@@ -152,6 +152,8 @@ export interface TranslationDictionary {
     copiedReport: string;
     strategicReport: string;
     readyPrompt: string;
+    fallbackModelTag: string;
+    fallbackModelTooltip: string;
     fallbackBanners: {
       offline: string;
       unconfigured: string;
@@ -278,7 +280,7 @@ export const translations: Record<Language, TranslationDictionary> = {
     },
     aiDialog: {
       title: 'Cố Vấn Chiến Lược AI TMĐT',
-      subtitle: 'Gemini 4 Hydrogen • Khung Nhu cầu – Mong muốn – Sức cầu – Hành vi',
+      subtitle: 'Gemini 4 Hydrogen & Dự phòng • Khung Nhu cầu – Mong muốn – Sức cầu – Hành vi',
       currentRegion: 'Khu vực mục tiêu',
       nationalName: 'Việt Nam (Toàn quốc)',
       noRegionSelected: 'Chưa chọn khu vực cụ thể trên bản đồ (đang dùng tổng quan toàn quốc)',
@@ -336,6 +338,8 @@ export const translations: Record<Language, TranslationDictionary> = {
       copiedReport: 'Đã sao chép',
       strategicReport: 'Báo Cáo Khuyến Nghị Chiến Lược',
       readyPrompt: 'Kiểm tra ngữ cảnh dữ liệu bên trên và nhấn "Tạo Báo Cáo Chiến Lược" để AI phân tích.',
+      fallbackModelTag: 'Dự phòng',
+      fallbackModelTooltip: 'Tự động chuyển dự phòng từ {primary} để đảm bảo phản hồi liên tục',
       fallbackBanners: {
         offline: 'Trình duyệt đang ngoại tuyến — đang hiển thị báo cáo dự phòng từ dữ liệu thực tế.',
         unconfigured: 'Chưa cấu hình khóa AI trực tuyến — đang hiển thị báo cáo dự phòng từ dữ liệu thực tế.',
@@ -472,7 +476,7 @@ export const translations: Record<Language, TranslationDictionary> = {
     },
     aiDialog: {
       title: 'AI Strategic E-Commerce Consultant',
-      subtitle: 'Gemini 4 Hydrogen • Needs – Wants – Demand – Behavior Framework',
+      subtitle: 'Gemini 4 Hydrogen & Auto-Fallback • Needs – Wants – Demand – Behavior Framework',
       currentRegion: 'Target Region',
       nationalName: 'Vietnam (National)',
       noRegionSelected: 'No specific region selected (using national overview)',
@@ -530,6 +534,8 @@ export const translations: Record<Language, TranslationDictionary> = {
       copiedReport: 'Copied',
       strategicReport: 'Strategic Advisory Report',
       readyPrompt: 'Review the 4-layer data summary above and click "Generate Strategic Report" to begin.',
+      fallbackModelTag: 'Fallback',
+      fallbackModelTooltip: 'Automatically switched from {primary} for uninterrupted advisory',
       fallbackBanners: {
         offline: 'Browser is offline — displaying deterministic fallback report from regional data.',
         unconfigured: 'Live AI key is not configured — displaying deterministic fallback report from regional data.',

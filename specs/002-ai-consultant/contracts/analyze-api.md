@@ -3,7 +3,7 @@
 **Feature Branch**: `002-ai-consultant`  
 **Endpoint**: `POST /api/analyze`  
 **Runtime**: Next.js 16 App Router Route Handler (`src/app/api/analyze/route.ts`), `export const maxDuration = 30;`  
-**LLM Backend**: Google Gemini 4 Hydrogen (`gemini-4-hydrogen`) via `@ai-sdk/google` & Vercel AI SDK `streamText`
+**LLM Backend**: Google Gemini Free-Tier Fallback Chain (`gemini-4-hydrogen` → `gemini-3.8-flash` → `gemini-3.5-flash-lite` → `gemini-3.1-flash-lite`, optional `GEMINI_MODELS` override) via `@ai-sdk/google` & Vercel AI SDK `streamText` + pre-stream fail-fast probing (`src/lib/ai/models.ts`)
 
 ---
 
@@ -90,8 +90,14 @@ Compatible with Vercel AI SDK `DefaultChatTransport` (which sends `messages: UIM
 ## 2. Response Contracts
 
 ### 2.1 Success (Streaming — HTTP `200 OK`)
-- Returned via `createUIMessageStreamResponse({ stream: toUIMessageStream({ stream: result.stream, sendReasoning: true }) })` (Vercel AI SDK v7 UI Message Stream protocol, `Content-Type: text/event-stream`), with server-side `streamText` configured using `instructions`, `abortSignal: req.signal`, `timeout: { firstChunkMs: 10_000, chunkMs: 10_000, totalMs: 30_000 }`, and `providerOptions.google.thinkingConfig = { thinkingLevel: 'low', includeThoughts: true } satisfies GoogleLanguageModelOptions['thinkingConfig']`.
-- Emits reasoning parts (`part.type === 'reasoning'`) that keep the client's 10-second inactivity watchdog alive while Gemini 4 Hydrogen thinks, followed by incremental Markdown text deltas (`part.type === 'text'`).
+- Headers:
+  - `X-AtlasIQ-Model`: Active model ID serving the response (e.g. `gemini-4-hydrogen` or `gemini-3.5-flash-lite`).
+  - `X-AtlasIQ-Fallback`: `'true'` if a backup model in the chain handled the request, `'false'` if the primary model succeeded.
+- Returned via `createUIMessageStreamResponse({ stream: toUIMessageStream<ToolSet, ConsultantUIMessage>({ stream: probeResult.stream, originalMessages: messages, sendReasoning: true, messageMetadata: ({ part }) => part.type === 'start' ? probeResult.metadata : undefined }) })` (Vercel AI SDK v7 UI Message Stream protocol, `Content-Type: text/event-stream`).
+- Server-side `probeAndLockModelStream` probes candidate models in order (skipping models in 60s `429` cooldown) within a `28_500 ms` total budget (`firstChunkMs` `4_500` / `4_500` / `4_000` / `4_000`, `chunkMs: 10_000`), setting `thinkingConfig: { thinkingLevel: 'low', includeThoughts: true }` for `gemini-4-hydrogen`/`gemini-3.8-flash` and `{ thinkingLevel: 'minimal', includeThoughts: false }` for `gemini-3.5-flash-lite`/`gemini-3.1-flash-lite` (omitted for `gemma-*`).
+- Failover stops immediately on `400`/`401`/`403` (non-retryable config/auth errors) or client abort (`499`), and fails over immediately before the first chunk on `429` (marking 60s cooldown), `404`, `5xx`, timeout, or empty stream.
+- Attaches `ConsultantMessageMetadata` (`{ modelId, modelLabel, isFallback, fallbackFrom?, attemptIndex }`) on the `start` chunk so the client renders a subtle model/fallback badge.
+- Emits reasoning parts (`part.type === 'reasoning'`) when supported by the active model, followed by incremental Markdown text deltas (`part.type === 'text'`).
 - **Required Report Sections (when `mode === 'report'`, enforced via system prompt)**:
   1. **Executive Summary / Tóm tắt điều hành** (grounded in the active region & business scenario)
   2. **Market Evaluation — Needs, Wants, Demand & Behavior / Đánh giá thị trường (Nhu cầu – Mong muốn – Sức cầu – Hành vi)** (explicitly treating Layer 2/3 metrics as demand proxies; flagging `"Chưa có dữ liệu"` / `"No data"` for any `null` metric)
@@ -114,7 +120,7 @@ Compatible with Vercel AI SDK `DefaultChatTransport` (which sends `messages: UIM
 *(Note: `fallbackReport` is included when `mode === 'report'`, and omitted when `mode === 'followup'` so the client preserves the existing conversation and displays only the wait time.)*
 
 ### 2.3 AI Service Unavailable / Unconfigured (HTTP `503 Service Unavailable`)
-- Returned when `GOOGLE_GENERATIVE_AI_API_KEY` / `GEMINI_API_KEY` is not configured or upstream Gemini 4 Hydrogen fails before streaming begins.
+- Returned when `GOOGLE_GENERATIVE_AI_API_KEY` / `GEMINI_API_KEY` is not configured, a non-retryable auth/request error (`401`/`403`/`400`) occurs, or all candidate models in the Gemini Free-Tier fallback chain fail before streaming begins.
 - Body:
 ```json
 {
@@ -138,8 +144,8 @@ Compatible with Vercel AI SDK `DefaultChatTransport` (which sends `messages: UIM
 
 - **Transport**: Static `new DefaultChatTransport({ api: '/api/analyze' })` (no hook-level `body` to avoid stale closures per AI SDK v7 troubleshooting guide). Dynamic `regionContext`, `scenario`, `language`, `siteEvaluation` (when attached), and `mode` are passed per request via `sendMessage({ text }, { body: { ... } })`.
 - **Dual-Timer Watchdog**:
-  - Server-side native `streamText` `timeout: { firstChunkMs: 10_000, chunkMs: 10_000, totalMs: 30_000 }`.
-  - Client-side fallback mirror: `INACTIVITY_TIMEOUT_MS = 10_000` (reset on every reasoning/text part update) and `HARD_CAP_TIMEOUT_MS = 30_000` (from submit start) to handle offline/network stalls before headers arrive.
+  - Server-side `probeAndLockModelStream` (`28_500 ms` total budget across candidates, per-model `firstChunkMs` `4_000–4_500 ms`) + `streamText` `chunkMs: 10_000`.
+  - Client-side fallback mirror: `INITIAL_RESPONSE_TIMEOUT_MS = 16_000` while `chatStatus === 'submitted'` (allowing multi-model failover headroom before first chunk), `INACTIVITY_TIMEOUT_MS = 10_000` while `chatStatus === 'streaming'` (reset on every reasoning/text part update), and `HARD_CAP_TIMEOUT_MS = 30_000` (from submit start) to handle offline/network stalls before headers arrive.
 - **Abort Hygiene**: Calling `stop()` on button click or dialog close aborts the active `fetch` request, triggers `req.signal` on the server, and preserves already-rendered partial text without stale updates.
 - **Fallback Mode Contract**:
   - Displays clear fallback banner explaining why fallback is active (`offline`, `unconfigured`, `timeout`, `rate_limited`, `service_error`).

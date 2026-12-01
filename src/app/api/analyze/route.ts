@@ -1,22 +1,31 @@
-import { createGoogle, type GoogleLanguageModelOptions } from '@ai-sdk/google';
+import { createGoogle } from '@ai-sdk/google';
 import {
   consumeStream,
   convertToModelMessages,
   createUIMessageStreamResponse,
   streamText,
   toUIMessageStream,
+  type ToolSet,
 } from 'ai';
 import { NextResponse } from 'next/server';
 import { buildFallbackReport } from '@/lib/ai/fallback';
+import {
+  buildGoogleProviderOptions,
+  createModelCooldownTracker,
+  probeAndLockModelStream,
+  resolveGeminiModelChain,
+} from '@/lib/ai/models';
 import { buildConsultantInstructions } from '@/lib/ai/prompts';
 import { analyzeRateLimiter, extractClientIp } from '@/lib/ai/rateLimit';
 import { validateAnalyzeRequest } from '@/lib/ai/schema';
+import type { ConsultantUIMessage } from '@/types/ai-consultant';
 
 export const maxDuration = 30;
 
-const FIRST_CHUNK_TIMEOUT_MS = 10_000;
 const CHUNK_TIMEOUT_MS = 10_000;
-const TOTAL_TIMEOUT_MS = 30_000;
+const TOTAL_BUDGET_MS = 28_500;
+
+const geminiCooldownTracker = createModelCooldownTracker(60_000);
 
 export async function POST(req: Request) {
   let rawBody: unknown;
@@ -108,6 +117,7 @@ export async function POST(req: Request) {
 
   try {
     const google = createGoogle({ apiKey });
+    const modelChain = resolveGeminiModelChain(process.env.GEMINI_MODELS);
     const instructions = buildConsultantInstructions({
       mode,
       language,
@@ -118,35 +128,79 @@ export async function POST(req: Request) {
 
     const modelMessages = await convertToModelMessages(messages);
 
-    const result = streamText({
-      model: google('gemini-4-hydrogen'),
-      maxRetries: 0,
-      instructions,
-      messages: modelMessages,
-      abortSignal: req.signal,
-      timeout: {
-        firstChunkMs: FIRST_CHUNK_TIMEOUT_MS,
-        chunkMs: CHUNK_TIMEOUT_MS,
-        totalMs: TOTAL_TIMEOUT_MS,
+    const probeResult = await probeAndLockModelStream({
+      candidates: modelChain,
+      cooldownTracker: geminiCooldownTracker,
+      requestSignal: req.signal,
+      totalBudgetMs: TOTAL_BUDGET_MS,
+      onAttemptFailed: (info) => {
+        console.warn('[api/analyze] Model attempt failed, failing over if possible:', info);
       },
-      providerOptions: {
-        google: {
-          thinkingConfig: {
-            thinkingLevel: 'low',
-            includeThoughts: true,
+      createAttemptStream: ({ candidate, firstChunkMs, totalMs }) => {
+        const result = streamText({
+          model: google(candidate.id),
+          maxRetries: 0,
+          instructions,
+          messages: modelMessages,
+          abortSignal: req.signal,
+          timeout: {
+            firstChunkMs,
+            chunkMs: CHUNK_TIMEOUT_MS,
+            totalMs,
           },
-        } satisfies GoogleLanguageModelOptions,
+          providerOptions: buildGoogleProviderOptions(candidate),
+        });
+        return result.stream;
       },
     });
 
+    if (!probeResult.ok) {
+      if (probeResult.aborted || req.signal.aborted) {
+        return new Response(null, { status: 499 });
+      }
+
+      const fallbackReport =
+        mode === 'report'
+          ? buildFallbackReport({
+              language,
+              scenario,
+              regionContext,
+              siteEvaluation,
+            })
+          : undefined;
+
+      return NextResponse.json(
+        {
+          code: 'AI_UNAVAILABLE',
+          message:
+            language === 'vi'
+              ? `Dịch vụ AI tạm thời gián đoạn (${probeResult.detail}). Đang trả về báo cáo dự phòng.`
+              : `AI service is temporarily unavailable (${probeResult.detail}). Serving deterministic fallback analysis.`,
+          ...(fallbackReport ? { fallbackReport } : {}),
+        },
+        { status: 503 }
+      );
+    }
+
     return createUIMessageStreamResponse({
-      stream: toUIMessageStream({
-        stream: result.stream,
+      stream: toUIMessageStream<ToolSet, ConsultantUIMessage>({
+        stream: probeResult.stream,
+        originalMessages: messages,
         sendReasoning: true,
+        messageMetadata: ({ part }) => {
+          if (part.type === 'start') {
+            return probeResult.metadata;
+          }
+          return undefined;
+        },
         onError: (err) =>
           err instanceof Error ? err.message : 'Upstream AI error',
       }),
       consumeSseStream: consumeStream,
+      headers: {
+        'X-AtlasIQ-Model': probeResult.metadata.modelId,
+        'X-AtlasIQ-Fallback': String(probeResult.metadata.isFallback),
+      },
     });
   } catch (error) {
     if (req.signal.aborted) {

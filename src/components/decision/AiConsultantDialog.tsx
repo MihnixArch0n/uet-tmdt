@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useChat } from '@ai-sdk/react';
-import { DefaultChatTransport, type UIMessage } from 'ai';
+import { DefaultChatTransport } from 'ai';
 import { Streamdown } from 'streamdown';
 import {
   AlertTriangle,
@@ -38,6 +38,8 @@ import { ScenarioSelector } from './ScenarioSelector';
 import { FollowUpPanel } from './FollowUpPanel';
 import type {
   BusinessScenario,
+  ConsultantMessageMetadata,
+  ConsultantUIMessage,
   ConsultationSession,
   ConsultationStatus,
   FailedFollowUpState,
@@ -48,6 +50,7 @@ import type {
 } from '@/types/ai-consultant';
 import type { DemographicMetric, EcommerceMetric } from '@/types/market';
 
+const INITIAL_RESPONSE_TIMEOUT_MS = 16_000;
 const INACTIVITY_TIMEOUT_MS = 10_000;
 const HARD_CAP_TIMEOUT_MS = 30_000;
 
@@ -61,7 +64,7 @@ interface ParsedApiErrorPayload {
 
 interface PendingFollowUpRef {
   question: string;
-  prevMessages: UIMessage[];
+  prevMessages: ConsultantUIMessage[];
   prevFollowUpCount: number;
 }
 
@@ -69,7 +72,7 @@ interface PendingFollowUpRef {
 const consultationSessions = new Map<SessionKey, ConsultationSession>();
 let lastApiError: ParsedApiErrorPayload | null = null;
 
-const analyzeTransport = new DefaultChatTransport({
+const analyzeTransport = new DefaultChatTransport<ConsultantUIMessage>({
   api: '/api/analyze',
   fetch: async (input, init) => {
     lastApiError = null;
@@ -99,13 +102,13 @@ const analyzeTransport = new DefaultChatTransport({
   },
 });
 
-function getPrimaryReportText(messages: UIMessage[]): string {
+function getPrimaryReportText(messages: ConsultantUIMessage[]): string {
   const firstAssistant = messages.find((m) => m.role === 'assistant');
   if (!firstAssistant) return '';
   return extractMessageText(firstAssistant);
 }
 
-function getReasoningText(message: UIMessage): string {
+function getReasoningText(message: ConsultantUIMessage): string {
   if (!Array.isArray(message.parts)) return '';
   return message.parts
     .filter((p) => p.type === 'reasoning' && 'text' in p && typeof p.text === 'string')
@@ -114,7 +117,7 @@ function getReasoningText(message: UIMessage): string {
     .trim();
 }
 
-function hasActiveReasoningPart(messages: UIMessage[]): boolean {
+function hasActiveReasoningPart(messages: ConsultantUIMessage[]): boolean {
   const lastAssistant = [...messages]
     .reverse()
     .find((m) => m.role === 'assistant');
@@ -126,7 +129,7 @@ function hasActiveReasoningPart(messages: UIMessage[]): boolean {
   return hasReasoning && !hasText;
 }
 
-function countCompletedFollowUps(messages: UIMessage[]): number {
+function countCompletedFollowUps(messages: ConsultantUIMessage[]): number {
   const userCount = messages.filter((m) => m.role === 'user').length;
   return Math.min(MAX_FOLLOWUP_TURNS, Math.max(0, userCount - 1));
 }
@@ -368,7 +371,7 @@ export function AiConsultantDialog() {
     stop,
     status: chatStatus,
     clearError,
-  } = useChat({
+  } = useChat<ConsultantUIMessage>({
     id: sessionKey,
     messages: activeSession?.messages ?? [],
     transport: analyzeTransport,
@@ -547,12 +550,17 @@ export function AiConsultantDialog() {
       return;
     }
 
+    const inactivityMs =
+      chatStatus === 'submitted'
+        ? INITIAL_RESPONSE_TIMEOUT_MS
+        : INACTIVITY_TIMEOUT_MS;
+
     if (inactivityTimerRef.current) {
       clearTimeout(inactivityTimerRef.current);
     }
     inactivityTimerRef.current = setTimeout(() => {
       triggerTimeoutFallback();
-    }, INACTIVITY_TIMEOUT_MS);
+    }, inactivityMs);
 
     if (!hardCapTimerRef.current) {
       hardCapTimerRef.current = setTimeout(() => {
@@ -786,6 +794,28 @@ export function AiConsultantDialog() {
         activeSession?.status === 'stopped' ||
         followUpMessages.length > 0));
 
+  const renderModelBadge = (metadata?: ConsultantMessageMetadata) => {
+    if (!metadata?.modelLabel) return null;
+    if (metadata.isFallback) {
+      const tooltip = metadata.fallbackFrom
+        ? t.aiDialog.fallbackModelTooltip.replace('{primary}', metadata.fallbackFrom)
+        : undefined;
+      return (
+        <span
+          title={tooltip}
+          className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-medium border bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300 border-amber-300/80 dark:border-amber-700/70"
+        >
+          {metadata.modelLabel} · {t.aiDialog.fallbackModelTag}
+        </span>
+      );
+    }
+    return (
+      <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-medium border bg-indigo-50/90 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border-indigo-200/80 dark:border-indigo-800/70">
+        {metadata.modelLabel}
+      </span>
+    );
+  };
+
   return (
     <div
       role="dialog"
@@ -868,9 +898,10 @@ export function AiConsultantDialog() {
           {displayedReport || isGenerating ? (
             <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-950/60 p-4 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-zinc-200/80 dark:border-zinc-800">
-                <div className="flex items-center gap-2 text-xs font-bold text-indigo-600 dark:text-indigo-400">
+                <div className="flex flex-wrap items-center gap-2 text-xs font-bold text-indigo-600 dark:text-indigo-400">
                   <Bot className="w-4 h-4 shrink-0" />
                   <span>{t.aiDialog.strategicReport}</span>
+                  {!isFallback && renderModelBadge(primaryAssistantMessage?.metadata)}
                 </div>
 
                 <div className="flex items-center gap-2">
@@ -981,9 +1012,10 @@ export function AiConsultantDialog() {
                 return (
                   <div key={msg.id} className="flex justify-start">
                     <div className="max-w-[92%] rounded-2xl rounded-tl-sm border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950/70 px-3.5 py-2.5 space-y-1.5">
-                      <div className="flex items-center gap-1.5 text-[11px] font-semibold text-indigo-600 dark:text-indigo-400">
+                      <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-semibold text-indigo-600 dark:text-indigo-400">
                         <Bot className="w-3.5 h-3.5" />
                         <span>{t.aiDialog.title}</span>
+                        {renderModelBadge(msg.metadata)}
                       </div>
 
                       {reasoning && (

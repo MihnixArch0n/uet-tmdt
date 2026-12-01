@@ -128,7 +128,7 @@ function getScenarioDirective(scenario: BusinessScenario, language: Language): s
 }
 
 /**
- * Builds grounded system instructions for Gemini 4 Hydrogen in report or follow-up mode.
+ * Builds grounded system instructions for the Gemini Free-Tier consultant model chain in report or follow-up mode.
  */
 export function buildConsultantInstructions(params: {
   mode: AnalyzeMode;
