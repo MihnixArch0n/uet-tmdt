@@ -200,15 +200,7 @@ export async function POST(req: Request) {
   const clientIp = extractClientIp(req);
   const rateLimit = analyzeRateLimiter.check(clientIp);
   if (!rateLimit.allowed) {
-    const fallbackReport =
-      mode === 'report'
-        ? buildFallbackReport({
-            language,
-            scenario,
-            regionContext,
-            siteEvaluation,
-          })
-        : undefined;
+    const fallbackReport = maybeFallbackReport();
 
     return NextResponse.json(
       {
@@ -234,15 +226,7 @@ export async function POST(req: Request) {
     process.env.GEMINI_API_KEY?.trim();
 
   if (!apiKey) {
-    const fallbackReport =
-      mode === 'report'
-        ? buildFallbackReport({
-            language,
-            scenario,
-            regionContext,
-            siteEvaluation,
-          })
-        : undefined;
+    const fallbackReport = maybeFallbackReport();
 
     return NextResponse.json(
       {
@@ -301,23 +285,20 @@ export async function POST(req: Request) {
         return new Response(null, { status: 499 });
       }
 
-      const fallbackReport =
-        mode === 'report'
-          ? buildFallbackReport({
-              language,
-              scenario,
-              regionContext,
-              siteEvaluation,
-            })
-          : undefined;
+      console.error('[api/analyze] All Gemini candidates failed:', {
+        detail: probeResult.detail,
+        attempts: probeResult.attempts,
+      });
+
+      const fallbackReport = maybeFallbackReport();
 
       return NextResponse.json(
         {
           code: 'AI_UNAVAILABLE',
           message:
             language === 'vi'
-              ? `Dịch vụ AI tạm thời gián đoạn (${probeResult.detail}). Đang trả về báo cáo dự phòng.`
-              : `AI service is temporarily unavailable (${probeResult.detail}). Serving deterministic fallback analysis.`,
+              ? 'Dịch vụ AI tạm thời gián đoạn. Đang trả về báo cáo dự phòng.'
+              : 'AI service is temporarily unavailable. Serving deterministic fallback analysis.',
           ...(fallbackReport ? { fallbackReport } : {}),
         },
         { status: 503 }
@@ -335,8 +316,10 @@ export async function POST(req: Request) {
           }
           return undefined;
         },
-        onError: (err) =>
-          err instanceof Error ? err.message : 'Upstream AI error',
+        onError: (err) => {
+          console.error('[api/analyze] Stream error:', err);
+          return 'Upstream AI error';
+        },
       }),
       consumeSseStream: consumeStream,
       headers: {
@@ -349,24 +332,16 @@ export async function POST(req: Request) {
       return new Response(null, { status: 499 });
     }
 
-    const fallbackReport =
-      mode === 'report'
-        ? buildFallbackReport({
-            language,
-            scenario,
-            regionContext,
-            siteEvaluation,
-          })
-        : undefined;
+    console.error('[api/analyze] Unhandled route error:', error);
+    const fallbackReport = maybeFallbackReport();
 
-    const detail = error instanceof Error ? error.message : 'Upstream AI error';
     return NextResponse.json(
       {
         code: 'AI_UNAVAILABLE',
         message:
           language === 'vi'
-            ? `Dịch vụ AI tạm thời gián đoạn (${detail}). Đang trả về báo cáo dự phòng.`
-            : `AI service is temporarily unavailable (${detail}). Serving deterministic fallback analysis.`,
+            ? 'Dịch vụ AI tạm thời gián đoạn. Đang trả về báo cáo dự phòng.'
+            : 'AI service is temporarily unavailable. Serving deterministic fallback analysis.',
         ...(fallbackReport ? { fallbackReport } : {}),
       },
       { status: 503 }

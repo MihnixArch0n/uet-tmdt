@@ -12,7 +12,9 @@ import type { Language } from '@/lib/i18n/translations';
 
 export const MAX_FOLLOWUP_TURNS = 10;
 export const MAX_USER_MESSAGES = MAX_FOLLOWUP_TURNS + 1; // index 0 initial report trigger + max 10 follow-up turns
+export const MAX_TOTAL_MESSAGES = MAX_USER_MESSAGES * 2 + 2; // allows 12th user turn (23 msgs) to surface MAX_TURNS_EXCEEDED while bounding total payload
 export const MAX_FOLLOWUP_LENGTH = 500;
+export const MAX_ASSISTANT_MESSAGE_LENGTH = 16_000;
 
 export const businessScenarioSchema = z.enum([
   'o2o_showroom',
@@ -90,22 +92,19 @@ export const siteEvaluationSchema = z.object({
   isExclusionTriggered: z.boolean(),
 });
 
-const uiMessagePartSchema = z
-  .object({
-    type: z.string().min(1),
-    text: z.string().optional(),
-  })
-  .passthrough();
+const uiMessagePartSchema = z.object({
+  type: z.enum(['text', 'reasoning', 'step-start']),
+  text: z.string().max(MAX_ASSISTANT_MESSAGE_LENGTH).optional(),
+  state: z.enum(['streaming', 'done']).optional(),
+});
 
-export const uiMessageInputSchema = z
-  .object({
-    id: z.string().optional(),
-    role: z.enum(['system', 'user', 'assistant']),
-    parts: z.array(uiMessagePartSchema).optional(),
-    content: z.string().optional(),
-    metadata: z.unknown().optional(),
-  })
-  .passthrough();
+export const uiMessageInputSchema = z.object({
+  id: z.string().max(128).optional(),
+  role: z.enum(['user', 'assistant']),
+  parts: z.array(uiMessagePartSchema).max(64).optional(),
+  content: z.string().max(MAX_ASSISTANT_MESSAGE_LENGTH).optional(),
+  metadata: z.unknown().optional(),
+});
 
 export const analyzeRequestSchema = z.object({
   mode: z.enum(['report', 'followup']).optional(),
@@ -123,10 +122,8 @@ export const analyzeRequestSchema = z.object({
   scenario: businessScenarioSchema,
   regionContext: regionContextSchema,
   siteEvaluation: siteEvaluationSchema.nullable().optional(),
-  messages: z.array(uiMessageInputSchema).min(1),
+  messages: z.array(uiMessageInputSchema).min(1).max(MAX_TOTAL_MESSAGES),
 });
-
-export const mockOutcomeSchema = analyzeRequestSchema.shape.mockOutcome.unwrap();
 
 export interface ValidatedAnalyzeRequest {
   mode: AnalyzeMode;
@@ -215,20 +212,31 @@ export function validateAnalyzeRequest(raw: unknown): AnalyzeValidationResult {
     };
   }
 
-  const latestText = extractMessageText(latestMessage).trim();
-  if (latestText.length === 0 || latestText.length > MAX_FOLLOWUP_LENGTH) {
-    return {
-      ok: false,
-      code: 'INVALID_MESSAGE_LENGTH',
-      message: `Message length must be between 1 and ${MAX_FOLLOWUP_LENGTH} characters.`,
-    };
+  for (const msg of messages) {
+    const rawText = extractMessageText(msg);
+    if (msg.role === 'user') {
+      const trimmed = rawText.trim();
+      if (trimmed.length === 0 || trimmed.length > MAX_FOLLOWUP_LENGTH) {
+        return {
+          ok: false,
+          code: 'INVALID_MESSAGE_LENGTH',
+          message: `Message length must be between 1 and ${MAX_FOLLOWUP_LENGTH} characters.`,
+        };
+      }
+    } else if (rawText.length > MAX_ASSISTANT_MESSAGE_LENGTH) {
+      return {
+        ok: false,
+        code: 'INVALID_MESSAGE_LENGTH',
+        message: `Assistant message length must not exceed ${MAX_ASSISTANT_MESSAGE_LENGTH} characters.`,
+      };
+    }
   }
 
   const normalizedMessages: ConsultantUIMessage[] = messages.map((msg, idx) => {
-    const parts =
-      Array.isArray(msg.parts) && msg.parts.length > 0
-        ? (msg.parts as ConsultantUIMessage['parts'])
-        : ([{ type: 'text', text: msg.content ?? '' }] as ConsultantUIMessage['parts']);
+    const cleanText = extractMessageText(msg);
+    const parts: ConsultantUIMessage['parts'] = [
+      { type: 'text', text: cleanText },
+    ];
 
     return {
       id: msg.id ?? `msg-${idx}`,

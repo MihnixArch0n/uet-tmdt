@@ -120,8 +120,6 @@ const HEALTHY_START_PART_TYPES = new Set<TextStreamPart<ToolSet>['type']>([
   'reasoning-delta',
   'text-start',
   'text-delta',
-  'finish-step',
-  'finish',
 ]);
 
 function formatModelLabel(modelId: string): string {
