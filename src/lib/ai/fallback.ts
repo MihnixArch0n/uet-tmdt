@@ -1,35 +1,19 @@
 import type { Language } from '@/lib/i18n/translations';
+import {
+  formatMetricOrMissing,
+  getScenarioLabel,
+  noDataLabel,
+} from '@/lib/ai/format';
 import type {
   BusinessScenario,
   ConsultationRegionContext,
   SiteEvaluationPayload,
 } from '@/types/ai-consultant';
 
-function noData(language: Language): string {
-  return language === 'vi' ? 'Chưa có dữ liệu' : 'No data';
-}
-
-function fmt(
-  value: number | null,
-  language: Language,
-  suffix = ''
-): string {
-  if (value === null || value === undefined || Number.isNaN(value)) {
-    return noData(language);
-  }
-  return `${value.toLocaleString('en-US')}${suffix}`;
-}
-
-function scenarioTitle(scenario: BusinessScenario, language: Language): string {
-  if (language === 'vi') {
-    if (scenario === 'o2o_showroom') return 'Showroom O2O / Trạm giao nhanh';
-    if (scenario === 'sme_retail') return 'Chuỗi bán lẻ SME (Mỹ phẩm, Thời trang, FMCG)';
-    return 'Vận hành Logistics chặng cuối / Bưu cục';
-  }
-  if (scenario === 'o2o_showroom') return 'O2O Showroom / Satellite Express Hub';
-  if (scenario === 'sme_retail') return 'SME Retail Chain (Cosmetics, Fashion, FMCG)';
-  return 'Last-Mile Logistics / Transfer Hub';
-}
+const noData = noDataLabel;
+const fmt = formatMetricOrMissing;
+const scenarioTitle = (scenario: BusinessScenario, language: Language) =>
+  getScenarioLabel(scenario, language, 'full');
 
 function provenanceNote(region: ConsultationRegionContext, language: Language): string {
   const flags = [

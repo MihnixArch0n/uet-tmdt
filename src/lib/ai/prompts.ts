@@ -1,4 +1,5 @@
 import type { Language } from '@/lib/i18n/translations';
+import { formatMetricOrMissing, noDataLabel } from '@/lib/ai/format';
 import type {
   AnalyzeMode,
   BusinessScenario,
@@ -7,9 +8,8 @@ import type {
   SiteEvaluationPayload,
 } from '@/types/ai-consultant';
 
-function missingLabel(language: Language): string {
-  return language === 'vi' ? 'Chưa có dữ liệu' : 'No data';
-}
+const missingLabel = noDataLabel;
+const formatNumberOrMissing = formatMetricOrMissing;
 
 function provenanceLabel(provenance: DataProvenance, language: Language): string {
   if (language === 'vi') {
@@ -20,17 +20,6 @@ function provenanceLabel(provenance: DataProvenance, language: Language): string
   if (provenance === 'official') return 'Official published figure';
   if (provenance === 'estimated') return 'Estimated/interpolated from sample regions';
   return 'Missing data';
-}
-
-function formatNumberOrMissing(
-  value: number | null,
-  language: Language,
-  suffix = ''
-): string {
-  if (value === null || value === undefined || Number.isNaN(value)) {
-    return missingLabel(language);
-  }
-  return `${value.toLocaleString('en-US')}${suffix}`;
 }
 
 function serializeContextBlock(

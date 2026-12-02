@@ -1,27 +1,14 @@
 import * as turf from '@turf/turf';
-import type { SiteEvaluationContext } from '@/types/ai-consultant';
-import type { RegionProperties, SiteAnalysisResult } from '@/types/market';
-
-let cachedBoundaryGeoJson: GeoJSON.FeatureCollection | null = null;
-let boundaryFetchPromise: Promise<GeoJSON.FeatureCollection | null> | null = null;
+import { createCachedJsonLoader } from '@/lib/ai/format';
+import type { RegionProperties } from '@/types/market';
 
 /**
  * Fetches and caches provincial boundary GeoJSON for client-side containment checks.
  */
-export async function loadCachedBoundaryGeoJson(): Promise<GeoJSON.FeatureCollection | null> {
-  if (typeof window === 'undefined') return null;
-  if (cachedBoundaryGeoJson) return cachedBoundaryGeoJson;
-  if (!boundaryFetchPromise) {
-    boundaryFetchPromise = fetch('/data/boundaries/provinces_sample.geojson')
-      .then((res) => (res.ok ? (res.json() as Promise<GeoJSON.FeatureCollection>) : null))
-      .then((data) => {
-        cachedBoundaryGeoJson = data;
-        return data;
-      })
-      .catch(() => null);
-  }
-  return boundaryFetchPromise;
-}
+export const loadCachedBoundaryGeoJson =
+  createCachedJsonLoader<GeoJSON.FeatureCollection>(
+    '/data/boundaries/provinces_sample.geojson'
+  );
 
 /**
  * Pure spatial containment check using @turf/turf booleanPointInPolygon with distance fallback.
@@ -64,44 +51,4 @@ export function isSitePointWithinRegion(
   }
 
   return false;
-}
-
-/**
- * Builds the SiteEvaluationContext with auto-attach/detach defaults based on region containment
- * and manual toggle override.
- */
-export async function evaluateSiteRegionAttachment(
-  siteAnalysis: SiteAnalysisResult | null,
-  selectedRegion: RegionProperties | null,
-  manualOverride?: boolean | null
-): Promise<SiteEvaluationContext | null> {
-  if (!siteAnalysis) return null;
-
-  const boundaryCollection = await loadCachedBoundaryGeoJson();
-  const isWithinSelectedRegion = isSitePointWithinRegion(
-    siteAnalysis.center,
-    selectedRegion,
-    boundaryCollection
-  );
-
-  const isExclusionTriggered =
-    siteAnalysis.estimatedPopulation < 5000 ||
-    siteAnalysis.suitabilityScore === 0;
-
-  const attached =
-    typeof manualOverride === 'boolean'
-      ? manualOverride
-      : isWithinSelectedRegion;
-
-  return {
-    center: siteAnalysis.center,
-    radiusKm: siteAnalysis.radiusKm,
-    estimatedPopulation: siteAnalysis.estimatedPopulation,
-    competitorCount: siteAnalysis.competitorCount,
-    logisticsHubCount: siteAnalysis.logisticsHubCount,
-    suitabilityScore: siteAnalysis.suitabilityScore,
-    isExclusionTriggered,
-    isWithinSelectedRegion,
-    attached,
-  };
 }
