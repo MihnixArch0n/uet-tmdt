@@ -374,4 +374,71 @@ describe('probeAndLockModelStream', () => {
     assert.equal(attempted.length, 4);
     assert.equal(result.attempts.length, 4);
   });
+
+  it('fails over when a model emits start/finish parts without any text or reasoning deltas', async () => {
+    const tracker = createModelCooldownTracker(60_000);
+    const attempted: string[] = [];
+
+    const result = await probeAndLockModelStream({
+      candidates: DEFAULT_GEMINI_MODELS,
+      cooldownTracker: tracker,
+      createAttemptStream: ({ candidate }) => {
+        attempted.push(candidate.id);
+        if (candidate.id === 'gemini-4-hydrogen') {
+          return createPartStream([
+            { type: 'start' },
+            { type: 'start-step', request: {}, warnings: [] },
+            {
+              type: 'finish-step',
+              finishReason: 'stop',
+              rawFinishReason: 'STOP',
+              usage: {
+                inputTokens: 0,
+                outputTokens: 0,
+                totalTokens: 0,
+                inputTokenDetails: {
+                  noCacheTokens: 0,
+                  cacheReadTokens: 0,
+                  cacheWriteTokens: 0,
+                },
+                outputTokenDetails: {
+                  textTokens: 0,
+                  reasoningTokens: 0,
+                },
+              },
+            } as TextStreamPart<ToolSet>,
+            {
+              type: 'finish',
+              finishReason: 'stop',
+              rawFinishReason: 'STOP',
+              totalUsage: {
+                inputTokens: 0,
+                outputTokens: 0,
+                totalTokens: 0,
+                inputTokenDetails: {
+                  noCacheTokens: 0,
+                  cacheReadTokens: 0,
+                  cacheWriteTokens: 0,
+                },
+                outputTokenDetails: {
+                  textTokens: 0,
+                  reasoningTokens: 0,
+                },
+              },
+            },
+          ]);
+        }
+        return createPartStream([
+          { type: 'start' },
+          { type: 'text-start', id: 't-ok' },
+          { type: 'text-delta', id: 't-ok', text: 'Recovered content' },
+        ]);
+      },
+    });
+
+    assert.equal(result.ok, true);
+    if (!result.ok) return;
+    assert.deepEqual(attempted, ['gemini-4-hydrogen', 'gemini-3.8-flash']);
+    assert.equal(result.metadata.modelId, 'gemini-3.8-flash');
+  });
 });
