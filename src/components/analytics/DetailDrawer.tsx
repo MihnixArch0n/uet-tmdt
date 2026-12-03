@@ -18,10 +18,14 @@ export function DetailDrawer() {
   if (!selectedRegion) return null;
 
   const displayLevel =
-    selectedRegion.level === 'district'
+    selectedRegion.level === 'country'
+      ? t.drawer.levelCountry
+      : selectedRegion.level === 'district'
       ? t.drawer.levelDistrict
       : selectedRegion.level === 'province'
       ? t.drawer.levelProvince
+      : selectedRegion.level === 'ward'
+      ? t.drawer.levelWard
       : selectedRegion.level;
 
   return (
@@ -55,10 +59,15 @@ export function DetailDrawer() {
               <span>{t.drawer.population}</span>
             </div>
             <div className="text-base font-bold text-zinc-900 dark:text-zinc-100">
-              {selectedDemographics?.population.toLocaleString() || '---'}
+              {selectedDemographics?.population != null
+                ? selectedDemographics.population.toLocaleString()
+                : t.aiDialog.noData}
             </div>
             <div className="text-[10px] text-zinc-400 dark:text-zinc-500">
-              {t.drawer.density}: {selectedDemographics?.density?.toLocaleString() ?? '---'} {t.drawer.densityUnit}
+              {t.drawer.density}:{' '}
+              {selectedDemographics?.density != null
+                ? `${selectedDemographics.density.toLocaleString()} ${t.drawer.densityUnit}`
+                : t.aiDialog.noData}
             </div>
           </div>
 
@@ -71,8 +80,9 @@ export function DetailDrawer() {
               {formatMetricValue(selectedEcommerce?.ebiScore, 'ebiScore', language)}
             </div>
             <div className="text-[10px] text-zinc-400 dark:text-zinc-500">
-              {selectedEcommerce?.monthlyOnlineOrders ?? '---'}{' '}
-              {language === 'vi' ? 'đơn/người/tháng' : 'orders/user/mo'}
+              {selectedEcommerce?.monthlyOnlineOrders != null
+                ? `${selectedEcommerce.monthlyOnlineOrders} ${language === 'vi' ? 'đơn/người/tháng' : 'orders/user/mo'}`
+                : t.aiDialog.noData}
             </div>
           </div>
 

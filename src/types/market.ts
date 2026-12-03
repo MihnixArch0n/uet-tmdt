@@ -46,8 +46,8 @@ export interface HotCategory {
 
 export interface EcommerceMetric {
   code: string;                  // Foreign key referencing RegionProperties.code
-  ebiScore: number | null;       // Vietnam E-business Index score (scale 0-100), null if unavailable
-  avgMonthlyIncome: number | null; // Average monthly income per capita (VND/month), null if unavailable
+  ebiScore: number;              // Vietnam E-business Index score (scale 0-100)
+  avgMonthlyIncome: number;      // Average monthly income per capita (VND/month)
   totalRetailSales?: number | null; // Total retail sales of goods and services (Billion VND), null if unavailable
   monthlyOnlineOrders: number;   // Average monthly orders per consumer
   avgOrderValue: number;         // Average Order Value (AOV in VND)

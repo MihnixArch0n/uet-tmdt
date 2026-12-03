@@ -4,7 +4,7 @@ import React, { useEffect } from 'react';
 import { SearchBar } from '../search/SearchBar';
 import { MarketFilterPanel } from '../filters/MarketFilterPanel';
 import { SiteSelectionTool } from '../decision/SiteSelectionTool';
-import { Map, Sparkles, SunMedium, Moon, Globe, GitCompare } from 'lucide-react';
+import { Map, Sparkles, SunMedium, Moon, GitCompare } from 'lucide-react';
 import { useMapStore } from '@/store/useMapStore';
 import { useTranslation } from '@/lib/i18n/useTranslation';
 
