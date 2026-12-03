@@ -110,9 +110,9 @@ export function MarketFilterPanel() {
   };
 
   const minIncomeMillions =
-    filters.minIncome !== undefined ? Math.round(filters.minIncome / 1_000_000) : '';
+    filters.minIncome !== undefined ? filters.minIncome / 1_000_000 : '';
   const maxIncomeMillions =
-    filters.maxIncome !== undefined ? Math.round(filters.maxIncome / 1_000_000) : '';
+    filters.maxIncome !== undefined ? filters.maxIncome / 1_000_000 : '';
 
   return (
     <div className="relative">
@@ -191,7 +191,7 @@ export function MarketFilterPanel() {
               <input
                 type="number"
                 min={0}
-                step={1}
+                step="any"
                 placeholder={t.filters.minIncome}
                 value={minIncomeMillions}
                 onChange={(e) => {
@@ -205,7 +205,7 @@ export function MarketFilterPanel() {
               <input
                 type="number"
                 min={0}
-                step={1}
+                step="any"
                 placeholder={t.filters.maxIncome}
                 value={maxIncomeMillions}
                 onChange={(e) => {

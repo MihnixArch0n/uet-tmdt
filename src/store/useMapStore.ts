@@ -195,10 +195,11 @@ export const useMapStore = create<MapStore>((set) => ({
   setCompareRegion: (region) => set({ compareRegion: region }),
   isCompareMode: false,
   setCompareMode: (enabled) =>
-    set({
+    set((state) => ({
       isCompareMode: enabled,
       compareFeedback: null,
-    }),
+      layers: enabled ? { ...state.layers, ecommerce: true } : state.layers,
+    })),
   compareRegions: [null, null],
   compareSlotRegions: [null, null],
   activeCompareSlot: 0,

@@ -80,7 +80,13 @@ export function EcommerceLayer() {
         const metric = recordsByCode[code];
         const activeValue = getMetricValue(metric, activeEcommerceMetric);
         const isMatched = matchedSet ? matchedSet.has(code) : true;
-        const compareSlot = code === slotACode ? 'A' : code === slotBCode ? 'B' : '';
+        const compareSlot = isCompareMode
+          ? code === slotACode
+            ? 'A'
+            : code === slotBCode
+            ? 'B'
+            : ''
+          : '';
 
         return {
           ...feature,
@@ -94,7 +100,7 @@ export function EcommerceLayer() {
         };
       }),
     };
-  }, [boundaryGeo, recordsByCode, activeEcommerceMetric, matchedRegionCodes, compareRegions]);
+  }, [boundaryGeo, recordsByCode, activeEcommerceMetric, matchedRegionCodes, compareRegions, isCompareMode]);
 
   useEffect(() => {
     if (!mapRef) return;

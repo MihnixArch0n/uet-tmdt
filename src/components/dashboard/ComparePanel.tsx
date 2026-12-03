@@ -238,20 +238,40 @@ export function ComparePanel() {
                 <span className="text-xs font-semibold text-zinc-700 dark:text-zinc-200">
                   {row.label}
                 </span>
-                {delta.leader !== 'na' && (
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-300">
-                    <Award className="w-3 h-3" />
-                    {delta.leader === 'tie'
-                      ? t.compare.tieLabel
-                      : `${delta.leader} ${t.compare.leaderBadge}`}
-                    {delta.pctDiff !== null && delta.leader !== 'tie' && (
-                      <span>
-                        ({delta.pctDiff > 0 ? '+' : ''}
-                        {delta.pctDiff.toFixed(1)}%)
-                      </span>
-                    )}
-                  </span>
-                )}
+                {delta.leader !== 'na' && (() => {
+                  const absDiffVal = delta.absDiff !== null ? Math.abs(delta.absDiff) : null;
+                  const leaderPct =
+                    delta.leader === 'A'
+                      ? delta.valueB && delta.valueB !== 0 && delta.valueA !== null
+                        ? ((delta.valueA - delta.valueB) / delta.valueB) * 100
+                        : null
+                      : delta.leader === 'B'
+                      ? delta.valueA && delta.valueA !== 0 && delta.valueB !== null
+                        ? ((delta.valueB - delta.valueA) / delta.valueA) * 100
+                        : null
+                      : 0;
+                  const formattedAbs =
+                    absDiffVal !== null
+                      ? row.key === 'ebiScore'
+                        ? absDiffVal.toFixed(1)
+                        : formatMetricValue(absDiffVal, row.key, language)
+                      : null;
+
+                  return (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-300">
+                      <Award className="w-3 h-3" />
+                      {delta.leader === 'tie'
+                        ? t.compare.tieLabel
+                        : `${delta.leader} ${t.compare.leaderBadge}`}
+                      {delta.leader !== 'tie' && formattedAbs && (
+                        <span>
+                          (+{formattedAbs}
+                          {leaderPct !== null ? ` / +${leaderPct.toFixed(1)}%` : ''})
+                        </span>
+                      )}
+                    </span>
+                  );
+                })()}
               </div>
 
               <div className="grid grid-cols-2 gap-2 text-xs">
