@@ -4,12 +4,14 @@ import React, { useEffect } from 'react';
 import { SearchBar } from '../search/SearchBar';
 import { MarketFilterPanel } from '../filters/MarketFilterPanel';
 import { SiteSelectionTool } from '../decision/SiteSelectionTool';
-import { Map, Sparkles, SunMedium, Moon, Globe } from 'lucide-react';
+import { Map, Sparkles, SunMedium, Moon } from 'lucide-react';
 import { useMapStore } from '@/store/useMapStore';
 import { useTranslation } from '@/lib/i18n/useTranslation';
 
 export function Navbar() {
-  const { setAiModalOpen, theme, toggleTheme } = useMapStore();
+  const setAiModalOpen = useMapStore((state) => state.setAiModalOpen);
+  const theme = useMapStore((state) => state.theme);
+  const toggleTheme = useMapStore((state) => state.toggleTheme);
   const { t, language, setLanguage } = useTranslation();
   const hydratePreferences = useMapStore((state) => state.hydratePreferences);
 
