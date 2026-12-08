@@ -9,12 +9,20 @@ import {
   computeChoroplethScale,
   loadEcommerceIndex,
 } from '@/lib/ecommerceData';
+import {
+  POPULATION_DENSITY_GRADIENT,
+  POPULATION_DENSITY_LEGEND_TICKS,
+  POPULATION_MISSING_DATA_COLOR,
+  POPULATION_TOTAL_GRADIENT,
+  POPULATION_TOTAL_LEGEND_TICKS,
+} from '@/components/layers/populationConstants';
 
 export function MapLegend() {
   const showEcommerce = useMapStore((s) => s.layers.ecommerce);
   const showPois = useMapStore((s) => s.layers.pois);
   const activeEcommerceMetric = useMapStore((s) => s.activeEcommerceMetric);
-  const { t } = useTranslation();
+  const populationMetricMode = useMapStore((s) => s.populationMetricMode);
+  const { t, language } = useTranslation();
 
   const [records, setRecords] = useState<EcommerceMetric[]>([]);
 
@@ -36,9 +44,29 @@ export function MapLegend() {
     [records, activeEcommerceMetric]
   );
 
+  const isPopulationTotal = populationMetricMode === 'population';
   const metricTitle = showEcommerce
     ? t.ecommerceMetrics[activeEcommerceMetric]
+    : isPopulationTotal
+    ? language === 'vi'
+      ? 'Quy mô Dân số'
+      : 'Total Population'
     : t.legend.titleDemographics;
+
+  const metricUnit = showEcommerce
+    ? scale.unit
+    : isPopulationTotal
+    ? language === 'vi'
+      ? 'người'
+      : 'ppl'
+    : t.drawer.densityUnit;
+
+  const populationGradient = isPopulationTotal
+    ? POPULATION_TOTAL_GRADIENT
+    : POPULATION_DENSITY_GRADIENT;
+  const populationTicks = isPopulationTotal
+    ? POPULATION_TOTAL_LEGEND_TICKS
+    : POPULATION_DENSITY_LEGEND_TICKS;
 
   return (
     <div className="bg-white/95 dark:bg-zinc-900/95 backdrop-blur-md rounded-xl p-3 shadow-xl border border-zinc-200 dark:border-zinc-800 text-xs w-60 transition-colors">
@@ -46,9 +74,9 @@ export function MapLegend() {
         <span className="font-semibold text-zinc-900 dark:text-zinc-100 truncate">
           {metricTitle}
         </span>
-        {showEcommerce && (
+        {metricUnit && (
           <span className="text-[10px] text-zinc-500 dark:text-zinc-400 shrink-0">
-            {scale.unit}
+            {metricUnit}
           </span>
         )}
       </div>
@@ -81,11 +109,21 @@ export function MapLegend() {
         </div>
       ) : (
         <div className="space-y-1.5">
-          <div className="h-2 w-full rounded-full bg-gradient-to-r from-emerald-100 via-yellow-200 to-rose-500" />
+          <div
+            className="h-2.5 w-full rounded-full border border-zinc-200/60 dark:border-zinc-700/60"
+            style={{ background: populationGradient }}
+          />
           <div className="flex justify-between text-[10px] text-zinc-500 dark:text-zinc-400">
-            <span>{t.legend.low}</span>
-            <span>{t.legend.medium}</span>
-            <span>{t.legend.high}</span>
+            {populationTicks.map((tick) => (
+              <span key={tick}>{tick}</span>
+            ))}
+          </div>
+          <div className="flex items-center gap-1.5 pt-1 text-[10px] text-zinc-500 dark:text-zinc-400">
+            <span
+              className="w-3 h-2.5 rounded-sm border border-zinc-300 dark:border-zinc-600 inline-block shrink-0"
+              style={{ backgroundColor: POPULATION_MISSING_DATA_COLOR }}
+            />
+            <span>{t.aiDialog.noData}</span>
           </div>
         </div>
       )}

@@ -51,6 +51,12 @@ interface MapStore {
     ecom?: EcommerceMetric | null
   ) => void;
 
+  // Layer 2 Population Display Modes (Member 3)
+  populationRenderMode: '2d' | '3d';
+  setPopulationRenderMode: (mode: '2d' | '3d') => void;
+  populationMetricMode: 'density' | 'population';
+  setPopulationMetricMode: (mode: 'density' | 'population') => void;
+
   // Region Comparison Mode (Member 4)
   compareRegion: RegionProperties | null;
   setCompareRegion: (region: RegionProperties | null) => void;
@@ -190,6 +196,11 @@ export const useMapStore = create<MapStore>((set) => ({
       selectedDemographics: demo,
       selectedEcommerce: ecom,
     }),
+
+  populationRenderMode: '2d',
+  setPopulationRenderMode: (mode) => set({ populationRenderMode: mode }),
+  populationMetricMode: 'density',
+  setPopulationMetricMode: (mode) => set({ populationMetricMode: mode }),
 
   compareRegion: null,
   setCompareRegion: (region) => set({ compareRegion: region }),
