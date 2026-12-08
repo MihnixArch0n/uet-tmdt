@@ -22,6 +22,20 @@
       "skillPath": "skills/cartography-geoviz/SKILL.md",
       "computedHash": "e83b55242eea57aaca684b5a8666ba247d16b2c277aba9191ee58266bc6216c6"
     },
+    "caveman-review": {
+      "source": "JuliusBrussee/caveman",
+      "commit": "41d4d9afb04a62a4ced3285326998b44895493b1",
+      "sourceType": "github",
+      "skillPath": "skills/caveman-review/SKILL.md",
+      "computedHash": "c55908f8ee0dca0e59690e939dfd4a877bd9361897ae5fced096274a77509154"
+    },
+    "code-review-and-quality": {
+      "source": "addyosmani/agent-skills",
+      "commit": "e997ac5b9a74eab332d5e9793bb38a38c8cfdd74",
+      "sourceType": "github",
+      "skillPath": "skills/code-review-and-quality/SKILL.md",
+      "computedHash": "c04b5cb0f38ea3aec41b0219478124a9b38d467c3cecd82cdf0ad694d9403628"
+    },
     "commit-smart": {
       "source": "davila7/claude-code-templates",
       "commit": "03c316de3528b639d37c426314cf5b91b4e65e01",
