@@ -5,6 +5,7 @@ import {
   Building2,
   CircleAlert,
   Info,
+  ShoppingBag,
   Sparkles,
   TrendingUp,
   UserCheck,
@@ -14,6 +15,7 @@ import {
 } from 'lucide-react';
 import { useMapStore } from '@/store/useMapStore';
 import { useTranslation } from '@/lib/i18n/useTranslation';
+import { formatMetricValue } from '@/lib/ecommerceData';
 import { DemographicCharts } from './DemographicCharts';
 import {
   asDemographicRecord,
@@ -65,8 +67,10 @@ function ProvenancePill({
 
 /**
  * =============================================================================
- * SIDE DRAWER: Region Demographic & Market Inspector (Right 420px)
- * OWNED BY: MEMBER 3 (Đàm Hồng Quân)
+ * SIDE DRAWER: Region Demographic & Market Inspector (Left Drawer)
+ * OWNED BY: MEMBER 3 (Đàm Hồng Quân) — Integrated with Layer 3 KPIs (PR #1)
+ * Positioned on left-4 (z-20) and hidden while Compare Mode is active so it
+ * never overlaps LayerControl (top-right) or ComparePanel (right-4 z-30).
  * =============================================================================
  */
 export function DetailDrawer() {
@@ -74,28 +78,27 @@ export function DetailDrawer() {
   const selectedRegion = useMapStore((state) => state.selectedRegion);
   const selectedDemographics = useMapStore((state) => state.selectedDemographics);
   const selectedEcommerce = useMapStore((state) => state.selectedEcommerce);
+  const isCompareMode = useMapStore((state) => state.isCompareMode);
   const setSelectedRegion = useMapStore((state) => state.setSelectedRegion);
   const setAiModalOpen = useMapStore((state) => state.setAiModalOpen);
 
   const { t, language } = useTranslation();
 
-  if (!selectedRegion) return null;
+  if (!selectedRegion || isCompareMode) return null;
 
   const demoRecord = asDemographicRecord(selectedDemographics);
   const missingLabel = getMissingDataLabel(language);
 
   const displayLevel =
-    selectedRegion.level === 'district'
+    selectedRegion.level === 'country'
+      ? t.drawer.levelCountry
+      : selectedRegion.level === 'district'
       ? t.drawer.levelDistrict
       : selectedRegion.level === 'province'
       ? t.drawer.levelProvince
       : selectedRegion.level === 'ward'
-      ? language === 'vi'
-        ? 'Phường / Xã'
-        : 'Ward / Commune'
-      : language === 'vi'
-      ? 'Quốc gia'
-      : 'Country';
+      ? t.drawer.levelWard
+      : selectedRegion.level;
 
   const demoProvenance = resolveDemographicProvenance(demoRecord, selectedRegion.level);
   const ecomProvenance = resolveEcommerceProvenance(selectedEcommerce, selectedRegion.level);
@@ -106,11 +109,10 @@ export function DetailDrawer() {
   const hasUrbanization = isFiniteNumber(demoRecord?.urbanizationRate);
   const hasEbi = isFiniteNumber(selectedEcommerce?.ebiScore);
   const hasOrders = isFiniteNumber(selectedEcommerce?.monthlyOnlineOrders);
-  const hasIncome = isFiniteNumber(selectedEcommerce?.avgMonthlyIncome);
   const hasAov = isFiniteNumber(selectedEcommerce?.avgOrderValue);
 
   return (
-    <aside className="absolute top-4 bottom-4 right-4 w-[420px] max-w-[calc(100vw-2rem)] bg-white/95 dark:bg-zinc-900/95 backdrop-blur-md rounded-2xl shadow-2xl border border-zinc-200 dark:border-zinc-800 p-5 z-30 flex flex-col overflow-hidden transition-colors">
+    <aside className="absolute top-4 bottom-4 left-4 w-[400px] max-w-[calc(100vw-2rem)] bg-white/95 dark:bg-zinc-900/95 backdrop-blur-md rounded-2xl shadow-2xl border border-zinc-200 dark:border-zinc-800 p-5 z-20 flex flex-col overflow-hidden transition-colors">
       {/* Header */}
       <div className="flex items-start justify-between gap-3 pb-3 border-b border-zinc-200 dark:border-zinc-800">
         <div className="min-w-0">
@@ -170,7 +172,7 @@ export function DetailDrawer() {
           )}
         </div>
 
-        {/* 2x2 Primary KPI Cards */}
+        {/* Primary KPI Grid (Layer 2 + Layer 3 KPIs including totalRetailSales) */}
         <div className="grid grid-cols-2 gap-2.5">
           {/* Population & Density */}
           <div className="bg-zinc-50 dark:bg-zinc-800/60 p-3 rounded-xl border border-zinc-100 dark:border-zinc-800">
@@ -208,7 +210,7 @@ export function DetailDrawer() {
                   : 'text-xs text-zinc-400 italic'
               }`}
             >
-              {hasEbi ? `${selectedEcommerce!.ebiScore}/100` : missingLabel}
+              {formatMetricValue(selectedEcommerce?.ebiScore, 'ebiScore', language)}
             </div>
             <div className="text-[10px] text-zinc-500 dark:text-zinc-400 mt-0.5">
               {hasOrders
@@ -273,25 +275,61 @@ export function DetailDrawer() {
               <div className="text-[10px] text-zinc-400 mt-0.5">{missingLabel}</div>
             )}
           </div>
+
+          {/* Average Monthly Income (PR #1 KPI) */}
+          <div className="bg-zinc-50 dark:bg-zinc-800/60 p-3 rounded-xl border border-zinc-100 dark:border-zinc-800">
+            <div className="flex items-center gap-1.5 text-zinc-500 dark:text-zinc-400 text-xs mb-1">
+              <Wallet className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
+              <span className="truncate">{t.drawer.avgIncome}</span>
+            </div>
+            <div className="text-sm font-bold text-zinc-900 dark:text-zinc-100">
+              {formatMetricValue(selectedEcommerce?.avgMonthlyIncome, 'avgMonthlyIncome', language)}
+            </div>
+            <div className="text-[10px] text-zinc-500 dark:text-zinc-400 mt-0.5">
+              AOV:{' '}
+              {hasAov
+                ? formatCurrencyVnd(selectedEcommerce!.avgOrderValue, language)
+                : missingLabel}
+            </div>
+          </div>
+
+          {/* Total Retail Sales (PR #1 KPI) */}
+          <div className="bg-zinc-50 dark:bg-zinc-800/60 p-3 rounded-xl border border-zinc-100 dark:border-zinc-800">
+            <div className="flex items-center gap-1.5 text-zinc-500 dark:text-zinc-400 text-xs mb-1">
+              <ShoppingBag className="w-3.5 h-3.5 text-rose-500 shrink-0" />
+              <span className="truncate">{t.ecommerceMetrics.totalRetailSales}</span>
+            </div>
+            <div className="text-sm font-bold text-zinc-900 dark:text-zinc-100">
+              {formatMetricValue(
+                selectedEcommerce?.totalRetailSales,
+                'totalRetailSales',
+                language
+              )}
+            </div>
+          </div>
         </div>
 
-        {/* Purchasing Power Summary Strip */}
-        <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-amber-50/70 dark:bg-amber-950/25 border border-amber-200/70 dark:border-amber-900/40 text-xs">
-          <div className="flex items-center gap-1.5 text-amber-800 dark:text-amber-300 min-w-0">
-            <Wallet className="w-3.5 h-3.5 shrink-0" />
-            <span className="truncate">
-              {t.drawer.avgIncome}:{' '}
-              <strong className="font-semibold">
-                {hasIncome
-                  ? formatCurrencyVnd(selectedEcommerce!.avgMonthlyIncome, language)
-                  : missingLabel}
-              </strong>
-            </span>
+        {/* Top Online Categories Quick Tags (Preserved from PR #1) */}
+        {selectedEcommerce?.topCategories && selectedEcommerce.topCategories.length > 0 && (
+          <div className="bg-zinc-50 dark:bg-zinc-800/40 p-3 rounded-xl border border-zinc-100 dark:border-zinc-800 space-y-2">
+            <div className="text-xs font-semibold text-zinc-700 dark:text-zinc-300">
+              {t.compare.topCategories}
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {selectedEcommerce.topCategories.map((cat) => (
+                <span
+                  key={cat.category}
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-medium bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 text-zinc-700 dark:text-zinc-200"
+                >
+                  <span>{cat.category}</span>
+                  <span className="text-indigo-600 dark:text-indigo-400 font-semibold">
+                    {cat.marketShare}%
+                  </span>
+                </span>
+              ))}
+            </div>
           </div>
-          <span className="text-[11px] font-medium text-amber-700 dark:text-amber-400 shrink-0">
-            AOV: {hasAov ? formatCurrencyVnd(selectedEcommerce!.avgOrderValue, language) : missingLabel}
-          </span>
-        </div>
+        )}
 
         {/* AI Strategic Consultation trigger button */}
         <button
