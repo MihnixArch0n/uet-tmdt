@@ -18,6 +18,10 @@ import {
   evaluateMarketFilters,
   hasActiveMarketFilters,
 } from '@/lib/ecommerceFilter';
+import {
+  loadAllRegionProperties,
+  resolveDrillStateForRegion,
+} from '@/lib/boundaries';
 
 const CATEGORY_OPTIONS: ProductCategoryKey[] = ['F&B', 'Fashion', 'Tech', 'FMCG'];
 
@@ -32,6 +36,7 @@ export function MarketFilterPanel() {
   const setMatchedRegionCodes = useMapStore((s) => s.setMatchedRegionCodes);
   const flyToRegion = useMapStore((s) => s.flyToRegion);
   const setSelectedRegion = useMapStore((s) => s.setSelectedRegion);
+  const drillDownTo = useMapStore((s) => s.drillDownTo);
   const setLayer = useMapStore((s) => s.setLayer);
 
   const { t, language } = useTranslation();
@@ -44,24 +49,9 @@ export function MarketFilterPanel() {
       })
       .catch(() => {});
 
-    fetch('/data/boundaries/provinces_sample.geojson')
-      .then((res) => res.json())
-      .then((geo: GeoJSON.FeatureCollection) => {
-        if (!mounted) return;
-        const map: Record<string, RegionProperties> = {};
-        for (const f of geo.features ?? []) {
-          const props = (f.properties ?? {}) as Partial<RegionProperties>;
-          if (props.code && props.name && Array.isArray(props.center)) {
-            map[props.code] = {
-              code: props.code,
-              name: props.name,
-              level: props.level ?? inferAdminLevelFromCode(props.code),
-              parentCode: props.parentCode,
-              center: props.center as [number, number],
-            };
-          }
-        }
-        setRegionsByCode(map);
+    loadAllRegionProperties()
+      .then((map) => {
+        if (mounted) setRegionsByCode(map);
       })
       .catch(() => {});
 
@@ -103,8 +93,10 @@ export function MarketFilterPanel() {
       level: inferAdminLevelFromCode(metric.code),
       center: [106.0, 16.0],
     };
+    const { nextLevel, trail, zoom } = resolveDrillStateForRegion(regionProps, regionsByCode);
+    drillDownTo(regionProps, nextLevel, zoom, trail);
     if (regionsByCode[metric.code]?.center) {
-      flyToRegion(regionsByCode[metric.code].center, regionProps.level === 'province' ? 7.5 : 11);
+      flyToRegion(regionsByCode[metric.code].center, zoom);
     }
     setSelectedRegion(regionProps, null, metric);
   };

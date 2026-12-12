@@ -2,6 +2,7 @@
 
 import dynamic from 'next/dynamic';
 import { Navbar } from '@/components/layout/Navbar';
+import { AdminBreadcrumb } from '@/components/layout/AdminBreadcrumb';
 import { DetailDrawer } from '@/components/analytics/DetailDrawer';
 import { ComparePanel } from '@/components/dashboard/ComparePanel';
 import { AiConsultantDialog } from '@/components/decision/AiConsultantDialog';
@@ -28,6 +29,9 @@ export default function Home() {
       <main className="relative flex-1 w-full h-[calc(100vh-4rem)] overflow-hidden">
         {/* MapLibre GL Base Map */}
         <BaseMap />
+
+        {/* Administrative Drill-Down Breadcrumb (Feature 003) */}
+        <AdminBreadcrumb />
 
         {/* Region Detail Inspector Drawer (Member 3) */}
         <DetailDrawer />

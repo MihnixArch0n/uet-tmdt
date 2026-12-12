@@ -1,63 +1,268 @@
 'use client';
 
-import React, { useState } from 'react';
-import { Search, MapPin } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { MapPin, Search, Sparkles, X } from 'lucide-react';
+import type { DemographicMetric, EcommerceMetric, RegionProperties } from '@/types/market';
+import type { RegionSearchEntry } from '@/types/boundaries';
 import { useMapStore } from '@/store/useMapStore';
 import { useTranslation } from '@/lib/i18n/useTranslation';
+import { getBoundaryTranslations } from '@/lib/i18n/boundaryTranslations';
+import {
+  buildSearchIndex,
+  createRegionSearchFuse,
+  loadAllRegionProperties,
+  loadProvince63To34Mapping,
+  resolveDrillStateForRegion,
+  searchRegions,
+} from '@/lib/boundaries';
+import { loadEcommerceIndex } from '@/lib/ecommerceData';
+import { cn } from '@/lib/utils';
+
+const QUICK_ACCESS_CODES = ['VN-HN', 'VN-SG', 'VN-DN', '005', '760'];
+
+let cachedSearchDemoIndex: Record<string, DemographicMetric> | null = null;
+async function loadDemoIndex(): Promise<Record<string, DemographicMetric>> {
+  if (cachedSearchDemoIndex) return cachedSearchDemoIndex;
+  const res = await fetch('/data/demographics.json');
+  const rows = res.ok ? ((await res.json()) as DemographicMetric[]) : [];
+  const idx: Record<string, DemographicMetric> = {};
+  if (Array.isArray(rows)) {
+    for (const row of rows) {
+      if (row?.code) idx[row.code] = row;
+    }
+  }
+  cachedSearchDemoIndex = idx;
+  return idx;
+}
 
 export function SearchBar() {
   const [query, setQuery] = useState('');
-  const { flyToRegion } = useMapStore();
-  const { t } = useTranslation();
+  const [isOpen, setIsOpen] = useState(false);
+  const [activeIndex, setActiveIndex] = useState(0);
+  const [entries, setEntries] = useState<RegionSearchEntry[]>([]);
+  const [allRegions, setAllRegions] = useState<Record<string, RegionProperties>>({});
+  const [mergedNameByCode, setMergedNameByCode] = useState<Record<string, string>>({});
+  const [demoByCode, setDemoByCode] = useState<Record<string, DemographicMetric>>({});
+  const [ecomByCode, setEcomByCode] = useState<Record<string, EcommerceMetric>>({});
 
-  // Sample quick locations
-  const sampleLocations = [
-    { name: 'Hà Nội', center: [105.8342, 21.0278] as [number, number], zoom: 10 },
-    { name: 'TP. Hồ Chí Minh', center: [106.6297, 10.8231] as [number, number], zoom: 10 },
-    { name: 'Đà Nẵng', center: [108.2022, 16.0544] as [number, number], zoom: 11 },
-  ];
+  const containerRef = useRef<HTMLDivElement>(null);
 
-  const filteredLocations = query.trim()
-    ? sampleLocations.filter((loc) =>
-        loc.name.toLowerCase().includes(query.toLowerCase().trim())
-      )
-    : sampleLocations;
+  const flyToRegion = useMapStore((s) => s.flyToRegion);
+  const setSelectedRegion = useMapStore((s) => s.setSelectedRegion);
+  const drillDownTo = useMapStore((s) => s.drillDownTo);
 
-  const handleSelect = (center: [number, number], zoom: number) => {
-    flyToRegion(center, zoom);
-    setQuery('');
+  const { language } = useTranslation();
+  const bt = getBoundaryTranslations(language);
+
+  useEffect(() => {
+    let mounted = true;
+
+    Promise.all([
+      buildSearchIndex(),
+      loadAllRegionProperties(),
+      loadProvince63To34Mapping(),
+      loadDemoIndex(),
+      loadEcommerceIndex(),
+    ])
+      .then(([searchEntries, regionsMap, mapping63To34, demoIdx, ecomIdx]) => {
+        if (!mounted) return;
+        setEntries(searchEntries);
+        setAllRegions(regionsMap);
+        const mergedMap: Record<string, string> = {};
+        for (const item of mapping63To34) {
+          if (item.new34NameVi && item.new34NameVi !== item.nameVi) {
+            mergedMap[item.code] = item.new34NameVi;
+          }
+        }
+        setMergedNameByCode(mergedMap);
+        setDemoByCode(demoIdx);
+        setEcomByCode(ecomIdx);
+      })
+      .catch((err) => console.error('Failed to initialize location search index:', err));
+
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  // Close dropdown on outside click
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
+        setIsOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
+
+  const fuse = useMemo(() => createRegionSearchFuse(entries), [entries]);
+
+  const results = useMemo<RegionSearchEntry[]>(() => {
+    const trimmed = query.trim();
+    if (!trimmed) {
+      return entries.filter((e) => QUICK_ACCESS_CODES.includes(e.code));
+    }
+    return searchRegions(fuse, trimmed, 8);
+  }, [entries, fuse, query]);
+
+  const handleSelect = (entry: RegionSearchEntry) => {
+    const region: RegionProperties = allRegions[entry.code] ?? {
+      code: entry.code,
+      name: entry.name,
+      level: entry.level,
+      parentCode: entry.parentCode,
+      center: entry.center,
+    };
+
+    const { nextLevel, trail, zoom } = resolveDrillStateForRegion(region, allRegions);
+    drillDownTo(region, nextLevel, zoom, trail);
+    flyToRegion(entry.center, zoom);
+    setSelectedRegion(
+      region,
+      demoByCode[entry.code] ?? null,
+      ecomByCode[entry.code] ?? null
+    );
+
+    setQuery(entry.name);
+    setIsOpen(false);
+    setActiveIndex(0);
   };
 
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (!isOpen && (e.key === 'ArrowDown' || e.key === 'Enter')) {
+      setIsOpen(true);
+      return;
+    }
+
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      if (results.length > 0) {
+        setActiveIndex((prev) => (prev + 1) % results.length);
+      }
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (results.length > 0) {
+        setActiveIndex((prev) => (prev - 1 + results.length) % results.length);
+      }
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      const target = results[activeIndex] ?? results[0];
+      if (target) {
+        handleSelect(target);
+      }
+    } else if (e.key === 'Escape') {
+      setIsOpen(false);
+    }
+  };
+
+  const showDropdown = isOpen && (query.trim().length > 0 || results.length > 0);
+
   return (
-    <div className="relative w-80">
+    <div ref={containerRef} className="relative w-80 lg:w-96">
       <div className="relative flex items-center">
-        <Search className="w-4 h-4 absolute left-3 text-zinc-400" />
+        <Search className="w-4 h-4 absolute left-3 text-zinc-400 pointer-events-none" />
         <input
           type="text"
+          role="combobox"
+          aria-controls="region-search-listbox"
           value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder={t.search.placeholder}
-          className="w-full pl-9 pr-4 py-2 bg-zinc-100 dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 placeholder-zinc-400 rounded-xl text-sm border border-transparent focus:border-indigo-500 focus:outline-none transition-all"
+          onFocus={() => setIsOpen(true)}
+          onChange={(e) => {
+            setQuery(e.target.value);
+            setActiveIndex(0);
+            setIsOpen(true);
+          }}
+          onKeyDown={handleKeyDown}
+          placeholder={bt.search.placeholder}
+          aria-label={bt.search.placeholder}
+          aria-expanded={showDropdown}
+          aria-autocomplete="list"
+          className="w-full pl-9 pr-8 py-2 bg-zinc-100 dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 placeholder-zinc-400 rounded-xl text-sm border border-transparent focus:border-indigo-500 focus:bg-white dark:focus:bg-zinc-900 focus:outline-none transition-all"
         />
+        {query && (
+          <button
+            type="button"
+            onClick={() => {
+              setQuery('');
+              setActiveIndex(0);
+              setIsOpen(true);
+            }}
+            aria-label={bt.search.clearLabel}
+            className="absolute right-2.5 p-0.5 rounded-full text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 cursor-pointer"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        )}
       </div>
 
-      {/* Search results dropdown */}
-      {query && (
-        <div className="absolute top-full left-0 w-full mt-1 bg-white dark:bg-zinc-900 rounded-xl shadow-xl border border-zinc-200 dark:border-zinc-800 overflow-hidden z-50 text-sm">
-          {filteredLocations.length > 0 ? (
-            filteredLocations.map((loc) => (
-              <button
-                key={loc.name}
-                onClick={() => handleSelect(loc.center, loc.zoom)}
-                className="w-full px-3 py-2 text-left hover:bg-zinc-100 dark:hover:bg-zinc-800 flex items-center gap-2 text-zinc-800 dark:text-zinc-200 cursor-pointer"
-              >
-                <MapPin className="w-3.5 h-3.5 text-indigo-500" />
-                <span>{loc.name}</span>
-              </button>
-            ))
+      {showDropdown && (
+        <div
+          id="region-search-listbox"
+          role="listbox"
+          className="absolute top-full left-0 w-full mt-1.5 bg-white dark:bg-zinc-900 rounded-xl shadow-2xl border border-zinc-200 dark:border-zinc-800 overflow-hidden z-50 text-sm"
+        >
+          {entries.length === 0 ? (
+            <div className="px-3 py-3 text-zinc-400 text-xs text-center">
+              {bt.search.loading}
+            </div>
+          ) : results.length > 0 ? (
+            <>
+              <div className="max-h-72 overflow-y-auto divide-y divide-zinc-100 dark:divide-zinc-800/80">
+                {results.map((entry, idx) => {
+                  const isActive = idx === activeIndex;
+                  const mergedTarget = mergedNameByCode[entry.code];
+                  const tierLabel = bt.search.tierLabels[entry.level];
+
+                  return (
+                    <button
+                      key={entry.code}
+                      type="button"
+                      role="option"
+                      aria-selected={isActive}
+                      onMouseEnter={() => setActiveIndex(idx)}
+                      onClick={() => handleSelect(entry)}
+                      className={cn(
+                        'w-full px-3 py-2 text-left flex items-start justify-between gap-2 transition-colors cursor-pointer',
+                        isActive
+                          ? 'bg-indigo-50 dark:bg-indigo-950/60'
+                          : 'hover:bg-zinc-50 dark:hover:bg-zinc-800/70'
+                      )}
+                    >
+                      <div className="flex items-start gap-2 min-w-0">
+                        <MapPin className="w-3.5 h-3.5 text-indigo-500 mt-0.5 shrink-0" />
+                        <div className="min-w-0">
+                          <div className="font-medium text-zinc-900 dark:text-zinc-100 truncate">
+                            {entry.name}
+                          </div>
+                          <div className="flex items-center gap-1.5 flex-wrap text-[11px] text-zinc-500 dark:text-zinc-400">
+                            {entry.parentName && (
+                              <span className="truncate">{entry.parentName}</span>
+                            )}
+                            {mergedTarget && (
+                              <span className="inline-flex items-center gap-0.5 text-[10px] text-amber-700 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/50 px-1.5 py-0.2 rounded">
+                                <Sparkles className="w-2.5 h-2.5" />
+                                {bt.search.mergedLabel} {mergedTarget}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                      <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 shrink-0 mt-0.5">
+                        {tierLabel}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="px-3 py-1.5 bg-zinc-50 dark:bg-zinc-950/60 border-t border-zinc-100 dark:border-zinc-800 text-[10px] text-zinc-400 flex items-center justify-between">
+                <span>{bt.search.keyboardHint}</span>
+                <span className="font-mono">{entries.length}</span>
+              </div>
+            </>
           ) : (
-            <div className="px-3 py-2 text-zinc-400 text-xs text-center">
-              {t.search.noResults}
+            <div className="px-3 py-3 text-zinc-400 text-xs text-center">
+              {bt.search.noResults}
             </div>
           )}
         </div>

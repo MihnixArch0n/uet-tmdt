@@ -25,6 +25,7 @@ import {
   computeComparisonDelta,
   hasAdminLevelMismatch,
 } from '@/lib/ecommerceCompare';
+import { loadAllRegionProperties } from '@/lib/boundaries';
 
 export function ComparePanel() {
   const isCompareMode = useMapStore((s) => s.isCompareMode);
@@ -48,32 +49,16 @@ export function ComparePanel() {
 
     Promise.all([
       loadEcommerceIndex(),
-      fetch('/data/boundaries/provinces_sample.geojson')
-        .then((r) => r.json())
-        .catch(() => ({ features: [] })),
-    ]).then(([index, geo]) => {
+      loadAllRegionProperties().catch(() => ({} as Record<string, RegionProperties>)),
+    ]).then(([index, regionsMap]) => {
       if (!mounted) return;
       setRecordsByCode(index);
-
-      const boundaryNames = new Map<string, RegionProperties>();
-      for (const f of (geo as GeoJSON.FeatureCollection).features ?? []) {
-        const props = (f.properties ?? {}) as Partial<RegionProperties>;
-        if (props.code && props.name) {
-          boundaryNames.set(props.code, {
-            code: props.code,
-            name: props.name,
-            level: props.level ?? inferAdminLevelFromCode(props.code),
-            parentCode: props.parentCode,
-            center: Array.isArray(props.center) ? (props.center as [number, number]) : [106.0, 16.0],
-          });
-        }
-      }
 
       const list: RegionProperties[] = Object.keys(index)
         .filter((code) => code !== 'VN')
         .map(
           (code) =>
-            boundaryNames.get(code) ?? {
+            regionsMap[code] ?? {
               code,
               name: code,
               level: inferAdminLevelFromCode(code),

@@ -5,6 +5,7 @@ import { Layer, Source, useMap } from 'react-map-gl/maplibre';
 import type { MapLayerMouseEvent } from 'maplibre-gl';
 import type { DemographicMetric, EcommerceMetric, RegionProperties } from '@/types/market';
 import { useMapStore } from '@/store/useMapStore';
+import { loadFilteredBoundaries } from '@/lib/boundaries';
 import {
   DemographicRecord,
   isFiniteNumber,
@@ -51,6 +52,8 @@ export function PopulationLayer() {
   const renderMode = useMapStore((state) => state.populationRenderMode);
   const setRenderMode = useMapStore((state) => state.setPopulationRenderMode);
   const metricMode = useMapStore((state) => state.populationMetricMode);
+  const activeAdminLevel = useMapStore((state) => state.activeAdminLevel);
+  const drillParentCode = useMapStore((state) => state.drillParentCode);
 
   const [boundaries, setBoundaries] = useState<GeoJSON.FeatureCollection | null>(null);
   const [demographics, setDemographics] = useState<DemographicRecord[]>([]);
@@ -59,37 +62,50 @@ export function PopulationLayer() {
   useEffect(() => {
     let isCancelled = false;
 
-    async function loadLayerData() {
+    async function loadMetricsData() {
       try {
-        const [demoRes, ecomRes, boundaryRes] = await Promise.all([
+        const [demoRes, ecomRes] = await Promise.all([
           fetch('/data/demographics.json'),
           fetch('/data/ecommerce.json'),
-          fetch('/data/boundaries/provinces_sample.geojson'),
         ]);
 
-        const [demoData, ecomData, boundaryData] = await Promise.all([
+        const [demoData, ecomData] = await Promise.all([
           demoRes.ok ? (demoRes.json() as Promise<DemographicRecord[]>) : Promise.resolve([]),
           ecomRes.ok ? (ecomRes.json() as Promise<EcommerceMetric[]>) : Promise.resolve([]),
-          boundaryRes.ok
-            ? (boundaryRes.json() as Promise<GeoJSON.FeatureCollection>)
-            : Promise.resolve(null),
         ]);
 
         if (!isCancelled) {
           setDemographics(Array.isArray(demoData) ? demoData : []);
           setEcommerce(Array.isArray(ecomData) ? ecomData : []);
-          setBoundaries(boundaryData);
         }
       } catch (err) {
         console.error('Failed to load Layer 2 population datasets:', err);
       }
     }
 
-    loadLayerData();
+    loadMetricsData();
     return () => {
       isCancelled = true;
     };
   }, []);
+
+  useEffect(() => {
+    let isCancelled = false;
+
+    loadFilteredBoundaries(activeAdminLevel, drillParentCode)
+      .then((boundaryData) => {
+        if (!isCancelled) {
+          setBoundaries(boundaryData);
+        }
+      })
+      .catch((err) => {
+        console.error('Failed to load filtered Layer 2 boundaries:', err);
+      });
+
+    return () => {
+      isCancelled = true;
+    };
+  }, [activeAdminLevel, drillParentCode]);
 
   const demoByCode = useMemo(() => {
     const map = new Map<string, DemographicRecord>();

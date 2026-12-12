@@ -1,14 +1,11 @@
 import * as turf from '@turf/turf';
-import { createCachedJsonLoader } from '@/lib/ai/format';
+import { loadAllBoundaryFeaturesCollection } from '@/lib/boundaries';
 import type { RegionProperties } from '@/types/market';
 
 /**
- * Fetches and caches provincial boundary GeoJSON for client-side containment checks.
+ * Fetches and caches all 4-tier boundary GeoJSON features for client-side containment checks.
  */
-export const loadCachedBoundaryGeoJson =
-  createCachedJsonLoader<GeoJSON.FeatureCollection>(
-    '/data/boundaries/provinces_sample.geojson'
-  );
+export const loadCachedBoundaryGeoJson = loadAllBoundaryFeaturesCollection;
 
 /**
  * Pure spatial containment check using @turf/turf booleanPointInPolygon with distance fallback.
