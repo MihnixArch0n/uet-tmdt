@@ -12,7 +12,17 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    "playwright-report/**",
+    "test-results/**",
+    "blob-report/**",
   ]),
+  {
+    files: ["tests/playwright/**/*.ts"],
+    rules: {
+      // Playwright fixture callback parameter `use(...)` triggers false positives
+      "react-hooks/rules-of-hooks": "off",
+    },
+  },
 ]);
 
 export default eslintConfig;

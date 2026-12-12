@@ -7,7 +7,12 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "tsx --test tests/unit/**/*.test.ts"
+    "test": "tsx --test tests/unit/**/*.test.ts",
+    "test:pw": "playwright test",
+    "test:integration": "playwright test --project=integration",
+    "test:ui": "playwright test --project=ui",
+    "test:e2e": "playwright test --project=e2e",
+    "test:all": "pnpm test && pnpm test:pw"
   },
   "dependencies": {
     "@ai-sdk/google": "^4.0.128",
@@ -32,6 +37,7 @@
     "zustand": "^5.1.0"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.0",
     "@tailwindcss/turbopack": "4.3.3",
     "@types/node": "^20",
     "@types/react": "^19",
