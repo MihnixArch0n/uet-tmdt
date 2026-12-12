@@ -34,9 +34,9 @@ description: "Task list for Layer 1 Administrative Boundaries, 4-Level Drill-Dow
 
 **Purpose**: Establish Layer 1 TypeScript interfaces, isolated bilingual strings, and atomic Zustand drill-down state before building data and UI components.
 
-- [ ] T001 [P] Define `BreadcrumbItem`, `Province63To34Entry`, and `RegionSearchEntry` contracts (citing `data-model.md` `BreadcrumbItem.level`, `Province63To34Entry.code`, `Province63To34Entry.aliases`, `RegionSearchEntry.normalizedName`) in `src/types/boundaries.ts`
-- [ ] T002 [P] Create bilingual VI/EN localization dictionary for breadcrumb labels, administrative tier badges (`country`/`province`/`district`/`ward`), search hints, and alias tags in `src/lib/i18n/boundaryTranslations.ts`
-- [ ] T003 [P] Add drill-down & breadcrumb state slice (`activeAdminLevel`, `drillParentCode`, `breadcrumbTrail`, `drillDownTo`, `navigateToBreadcrumb`, `resetDrillDown`) without altering existing `001`/`002`/`004` fields in `src/store/useMapStore.ts`
+- [X] T001 [P] Define `BreadcrumbItem`, `Province63To34Entry`, and `RegionSearchEntry` contracts (citing `data-model.md` `BreadcrumbItem.level`, `Province63To34Entry.code`, `Province63To34Entry.aliases`, `RegionSearchEntry.normalizedName`) in `src/types/boundaries.ts`
+- [X] T002 [P] Create bilingual VI/EN localization dictionary for breadcrumb labels, administrative tier badges (`country`/`province`/`district`/`ward`), search hints, and alias tags in `src/lib/i18n/boundaryTranslations.ts`
+- [X] T003 [P] Add drill-down & breadcrumb state slice (`activeAdminLevel`, `drillParentCode`, `breadcrumbTrail`, `drillDownTo`, `navigateToBreadcrumb`, `resetDrillDown`) without altering existing `001`/`002`/`004` fields in `src/store/useMapStore.ts`
 
 ---
 
@@ -44,9 +44,9 @@ description: "Task list for Layer 1 Administrative Boundaries, 4-Level Drill-Dow
 
 **Purpose**: Build the local-only GeoJSON extraction/simplification script and unified client-side boundary loader. **CRITICAL**: Blocks all user stories.
 
-- [ ] T004 Implement reproducible extraction & simplification script reading `/home/hplab/nocow/proj_clones/web/data/layer1` (`Free-GIS-Data/.../Provinces_included_Paracel_SpratlyIslands.geojson`, `gadm41_VNM_2.json.zip`, `ThuDucCity_boundary.json`, `gadm41_VNM_3.json.zip`, `vietnamese-provinces-database` `v2.0.0` CSV, and Post-2025 `Provinces.geojson` `SapNhap` metadata) via `@turf/turf` (`simplify`, `centerOfMass`, `bbox`) and 5-decimal coordinate rounding to output `public/data/boundaries/{country,provinces,districts,wards}.geojson` and `public/data/boundaries/mapping_63_to_34.json` conforming to `data-model.md` `RegionProperties.code`, `RegionProperties.name`, `RegionProperties.level`, `RegionProperties.parentCode`, `RegionProperties.center`, `Province63To34Entry.code`, and `Province63To34Entry.aliases` in `scripts/build-boundaries.mjs`
-- [ ] T005 Execute `node scripts/build-boundaries.mjs` and verify output artifacts exist in `public/data/boundaries/` (`country.geojson`, `provinces.geojson`, `districts.geojson`, `wards.geojson`, `mapping_63_to_34.json`) with all 113 codes (`1 + 63 + 29 + 20`), Hoàng Sa & Trường Sa geometries included, and every file `< 2,097,152` bytes
-- [ ] T006 Implement module-cached static boundary loader (`loadBoundaryCollection`, `loadFilteredBoundaries`, `loadAllRegionProperties`, `loadProvince63To34Mapping`, `buildSearchIndex`, `normalizeVietnameseText`, `hasSubordinateBoundaries`, `getRecommendedZoom`) per `contracts/layer1-contracts.md` in `src/lib/boundaries.ts`
+- [X] T004 Implement reproducible extraction & simplification script reading `/home/hplab/nocow/proj_clones/web/data/layer1` (`Free-GIS-Data/.../Provinces_included_Paracel_SpratlyIslands.geojson`, `gadm41_VNM_2.json.zip`, `ThuDucCity_boundary.json`, `gadm41_VNM_3.json.zip`, `vietnamese-provinces-database` `v2.0.0` CSV, and Post-2025 `Provinces.geojson` `SapNhap` metadata) via `@turf/turf` (`simplify`, `centerOfMass`, `bbox`) and 5-decimal coordinate rounding to output `public/data/boundaries/{country,provinces,districts,wards}.geojson` and `public/data/boundaries/mapping_63_to_34.json` conforming to `data-model.md` `RegionProperties.code`, `RegionProperties.name`, `RegionProperties.level`, `RegionProperties.parentCode`, `RegionProperties.center`, `Province63To34Entry.code`, and `Province63To34Entry.aliases` in `scripts/build-boundaries.mjs`
+- [X] T005 Execute `node scripts/build-boundaries.mjs` and verify output artifacts exist in `public/data/boundaries/` (`country.geojson`, `provinces.geojson`, `districts.geojson`, `wards.geojson`, `mapping_63_to_34.json`) with all 113 codes (`1 + 63 + 29 + 20`), Hoàng Sa & Trường Sa geometries included, and every file `< 2,097,152` bytes
+- [X] T006 Implement module-cached static boundary loader (`loadBoundaryCollection`, `loadFilteredBoundaries`, `loadAllRegionProperties`, `loadProvince63To34Mapping`, `buildSearchIndex`, `normalizeVietnameseText`, `hasSubordinateBoundaries`, `getRecommendedZoom`) per `contracts/layer1-contracts.md` in `src/lib/boundaries.ts`
 
 **Checkpoint**: Static 113-code boundary assets are generated (`< 2 MB/file`) and cached client loader is ready.
 
@@ -60,14 +60,14 @@ description: "Task list for Layer 1 Administrative Boundaries, 4-Level Drill-Dow
 
 ### Tests for User Story 1
 
-- [ ] T007 [P] [US1] Create boundary verification test suite checking 100% 113-code parity against `public/data/demographics.json` and `public/data/ecommerce.json`, `< 2 MB` size limit per file, `RegionProperties` (`code`, `name`, `level`, `parentCode`, `center`) validity, and Hoàng Sa/Trường Sa coordinate presence in `tests/unit/boundaries/boundariesData.test.ts`
-- [ ] T008 [P] [US1] Update boundary path validation from `provinces_sample.geojson` to `provinces.geojson` + full 113-code coverage check in `tests/unit/demographics/demographicsData.test.ts`
+- [X] T007 [P] [US1] Create boundary verification test suite checking 100% 113-code parity against `public/data/demographics.json` and `public/data/ecommerce.json`, `< 2 MB` size limit per file, `RegionProperties` (`code`, `name`, `level`, `parentCode`, `center`) validity, and Hoàng Sa/Trường Sa coordinate presence in `tests/unit/boundaries/boundariesData.test.ts`
+- [X] T008 [P] [US1] Update boundary path validation from `provinces_sample.geojson` to `provinces.geojson` + full 113-code coverage check in `tests/unit/demographics/demographicsData.test.ts`
 
 ### Implementation for User Story 1
 
-- [ ] T009 [P] [US1] Wire `PopulationLayer` to `loadFilteredBoundaries(activeAdminLevel, drillParentCode)` using atomic `useMapStore` selectors so all 63 provinces and drilled-down districts/wards render 2D/3D population metrics in `src/components/layers/PopulationLayer.tsx`
-- [ ] T010 [P] [US1] Wire `EcommerceLayer` to `loadFilteredBoundaries(activeAdminLevel, drillParentCode)` using atomic `useMapStore` selectors so all 63 provinces and drilled-down districts/wards render EBI/Income/Retail choropleths in `src/components/layers/EcommerceLayer.tsx`
-- [ ] T011 [P] [US1] Update `MarketFilterPanel`, `ComparePanel`, and `siteAttachment` boundary lookups from `provinces_sample.geojson` to `loadAllRegionProperties()` / `loadBoundaryCollection()` in `src/components/search/MarketFilterPanel.tsx`, `src/components/dashboard/ComparePanel.tsx`, and `src/lib/ai/siteAttachment.ts`
+- [X] T009 [P] [US1] Wire `PopulationLayer` to `loadFilteredBoundaries(activeAdminLevel, drillParentCode)` using atomic `useMapStore` selectors so all 63 provinces and drilled-down districts/wards render 2D/3D population metrics in `src/components/layers/PopulationLayer.tsx`
+- [X] T010 [P] [US1] Wire `EcommerceLayer` to `loadFilteredBoundaries(activeAdminLevel, drillParentCode)` using atomic `useMapStore` selectors so all 63 provinces and drilled-down districts/wards render EBI/Income/Retail choropleths in `src/components/layers/EcommerceLayer.tsx`
+- [X] T011 [P] [US1] Update `MarketFilterPanel`, `ComparePanel`, and `siteAttachment` boundary lookups from `provinces_sample.geojson` to `loadAllRegionProperties()` / `loadBoundaryCollection()` in `src/components/search/MarketFilterPanel.tsx`, `src/components/dashboard/ComparePanel.tsx`, and `src/lib/ai/siteAttachment.ts`
 
 **Checkpoint**: User Story 1 (MVP) delivers complete 63-province + Hoàng Sa/Trường Sa + 29-district + 20-ward coverage across all thematic layers and panels.
 
@@ -81,9 +81,9 @@ description: "Task list for Layer 1 Administrative Boundaries, 4-Level Drill-Dow
 
 ### Implementation for User Story 2
 
-- [ ] T012 [US2] Upgrade `BoundaryLayer` with MapLibre hover feature-state/highlights, active selection outline, subordinate-aware 4-level drill-down (`country` -> `province` -> `district` -> `ward`), `flyToRegion` transitions, and mode guards (`!isCompareMode && !isSiteSelectionActive`) using atomic `useMapStore` selectors in `src/components/layers/BoundaryLayer.tsx`
-- [ ] T013 [P] [US2] Build floating responsive `AdminBreadcrumb` component displaying `breadcrumbTrail` (`BreadcrumbItem.level`, `BreadcrumbItem.name`) with one-click ascent via `navigateToBreadcrumb()` and bilingual labels from `boundaryTranslations.ts` in `src/components/layout/AdminBreadcrumb.tsx`
-- [ ] T014 [US2] Mount `<AdminBreadcrumb />` cleanly on the map canvas overlay without overlapping `DetailDrawer` or `LayerControl` in `src/app/page.tsx`
+- [X] T012 [US2] Upgrade `BoundaryLayer` with MapLibre hover feature-state/highlights, active selection outline, subordinate-aware 4-level drill-down (`country` -> `province` -> `district` -> `ward`), `flyToRegion` transitions, and mode guards (`!isCompareMode && !isSiteSelectionActive`) using atomic `useMapStore` selectors in `src/components/layers/BoundaryLayer.tsx`
+- [X] T013 [P] [US2] Build floating responsive `AdminBreadcrumb` component displaying `breadcrumbTrail` (`BreadcrumbItem.level`, `BreadcrumbItem.name`) with one-click ascent via `navigateToBreadcrumb()` and bilingual labels from `boundaryTranslations.ts` in `src/components/layout/AdminBreadcrumb.tsx`
+- [X] T014 [US2] Mount `<AdminBreadcrumb />` cleanly on the map canvas overlay without overlapping `DetailDrawer` or `LayerControl` in `src/app/page.tsx`
 
 **Checkpoint**: User Stories 1 and 2 work seamlessly together across all 4 administrative tiers.
 
@@ -97,11 +97,11 @@ description: "Task list for Layer 1 Administrative Boundaries, 4-Level Drill-Dow
 
 ### Tests for User Story 3
 
-- [ ] T015 [P] [US3] Add unit tests for `normalizeVietnameseText()` and `Fuse.js` / `RegionSearchEntry` matching covering accented, unaccented, abbreviation, and `63 <-> 34` province alias queries in `tests/unit/boundaries/boundariesData.test.ts`
+- [X] T015 [P] [US3] Add unit tests for `normalizeVietnameseText()` and `Fuse.js` / `RegionSearchEntry` matching covering accented, unaccented, abbreviation, and `63 <-> 34` province alias queries in `tests/unit/boundaries/boundariesData.test.ts`
 
 ### Implementation for User Story 3
 
-- [ ] T016 [US3] Upgrade `SearchBar` using `Fuse.js` over `buildSearchIndex()` (`RegionSearchEntry.normalizedName`, `RegionSearchEntry.normalizedAliases`), tier & alias badges, keyboard navigation (`ArrowUp`/`ArrowDown`/`Enter`/`Escape`), and synchronized `setSelectedRegion` + `drillDownTo` + `flyToRegion` in `src/components/search/SearchBar.tsx`
+- [X] T016 [US3] Upgrade `SearchBar` using `Fuse.js` over `buildSearchIndex()` (`RegionSearchEntry.normalizedName`, `RegionSearchEntry.normalizedAliases`), tier & alias badges, keyboard navigation (`ArrowUp`/`ArrowDown`/`Enter`/`Escape`), and synchronized `setSelectedRegion` + `drillDownTo` + `flyToRegion` in `src/components/search/SearchBar.tsx`
 
 **Checkpoint**: All 3 user stories are complete and independently testable.
 
@@ -109,8 +109,8 @@ description: "Task list for Layer 1 Administrative Boundaries, 4-Level Drill-Dow
 
 ## Phase 6: Polish & Verification
 
-- [ ] T017 Run `pnpm test`, `pnpm run lint`, and `pnpm run build` to confirm zero TypeScript, ESLint, or test failures
-- [ ] T018 Execute `specs/003-admin-boundaries-search/quickstart.md` E2E verification scenarios on desktop and mobile viewports and confirm `git status` shows no modifications to `004`-owned files (`BaseMap.tsx`, `PoiLayer.tsx`, `spatial.ts`, `SiteSelectionTool.tsx`, `market.ts`, `translations.ts`) or `tmp/`
+- [X] T017 Run `pnpm test`, `pnpm run lint`, and `pnpm run build` to confirm zero TypeScript, ESLint, or test failures
+- [X] T018 Execute `specs/003-admin-boundaries-search/quickstart.md` E2E verification scenarios on desktop and mobile viewports and confirm `git status` shows no modifications to `004`-owned files (`BaseMap.tsx`, `PoiLayer.tsx`, `spatial.ts`, `SiteSelectionTool.tsx`, `market.ts`, `translations.ts`) or `tmp/`
 
 ---
 

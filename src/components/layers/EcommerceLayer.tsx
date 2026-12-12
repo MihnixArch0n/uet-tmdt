@@ -3,9 +3,10 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Layer, Popup, Source, useMap } from 'react-map-gl/maplibre';
 import type { MapLayerMouseEvent } from 'maplibre-gl';
-import { EcommerceMetric, RegionProperties } from '@/types/market';
+import { DemographicMetric, EcommerceMetric, RegionProperties } from '@/types/market';
 import { useMapStore } from '@/store/useMapStore';
 import { useTranslation } from '@/lib/i18n/useTranslation';
+import { loadFilteredBoundaries } from '@/lib/boundaries';
 import {
   computeChoroplethScale,
   formatMetricValue,
@@ -29,16 +30,20 @@ interface HoveredRegion {
  */
 export function EcommerceLayer() {
   const [recordsByCode, setRecordsByCode] = useState<Record<string, EcommerceMetric>>({});
+  const [demoByCode, setDemoByCode] = useState<Record<string, DemographicMetric>>({});
   const [boundaryGeo, setBoundaryGeo] = useState<GeoJSON.FeatureCollection | null>(null);
   const [hovered, setHovered] = useState<HoveredRegion | null>(null);
 
   const activeEcommerceMetric = useMapStore((s) => s.activeEcommerceMetric);
   const matchedRegionCodes = useMapStore((s) => s.matchedRegionCodes);
   const isCompareMode = useMapStore((s) => s.isCompareMode);
+  const isSiteSelectionActive = useMapStore((s) => s.isSiteSelectionActive);
   const compareRegions = useMapStore((s) => s.compareRegions);
   const theme = useMapStore((s) => s.theme);
   const setSelectedRegion = useMapStore((s) => s.setSelectedRegion);
   const assignCompareRegion = useMapStore((s) => s.assignCompareRegion);
+  const activeAdminLevel = useMapStore((s) => s.activeAdminLevel);
+  const drillParentCode = useMapStore((s) => s.drillParentCode);
 
   const { language } = useTranslation();
   const { current: mapRef } = useMap();
@@ -51,9 +56,27 @@ export function EcommerceLayer() {
       })
       .catch((err) => console.error('Failed to load ecommerce metrics:', err));
 
-    fetch('/data/boundaries/provinces_sample.geojson')
-      .then((res) => res.json())
-      .then((data: GeoJSON.FeatureCollection) => {
+    fetch('/data/demographics.json')
+      .then((res) => (res.ok ? (res.json() as Promise<DemographicMetric[]>) : []))
+      .then((rows) => {
+        if (!mounted || !Array.isArray(rows)) return;
+        const idx: Record<string, DemographicMetric> = {};
+        for (const row of rows) {
+          if (row?.code) idx[row.code] = row;
+        }
+        setDemoByCode(idx);
+      })
+      .catch(() => {});
+
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    let mounted = true;
+    loadFilteredBoundaries(activeAdminLevel, drillParentCode)
+      .then((data) => {
         if (mounted) setBoundaryGeo(data);
       })
       .catch((err) => console.error('Failed to load boundary GeoJSON for Layer 3:', err));
@@ -61,7 +84,7 @@ export function EcommerceLayer() {
     return () => {
       mounted = false;
     };
-  }, []);
+  }, [activeAdminLevel, drillParentCode]);
 
   const scale = useMemo(() => {
     return computeChoroplethScale(Object.values(recordsByCode), activeEcommerceMetric);
@@ -134,6 +157,7 @@ export function EcommerceLayer() {
     };
 
     const handleClick = (e: MapLayerMouseEvent) => {
+      if (isSiteSelectionActive) return;
       const feature = e.features?.[0];
       if (!feature) return;
       const props = (feature.properties ?? {}) as Partial<RegionProperties>;
@@ -162,7 +186,8 @@ export function EcommerceLayer() {
         assignCompareRegion(region);
       } else {
         const ecomMetric = recordsByCode[region.code] ?? null;
-        setSelectedRegion(region, null, ecomMetric);
+        const demoMetric = demoByCode[region.code] ?? null;
+        setSelectedRegion(region, demoMetric, ecomMetric);
       }
     };
 
@@ -175,7 +200,7 @@ export function EcommerceLayer() {
       map.off('mouseleave', layerId, handleMouseLeave);
       map.off('click', layerId, handleClick);
     };
-  }, [mapRef, recordsByCode, activeEcommerceMetric, language, isCompareMode, assignCompareRegion, setSelectedRegion]);
+  }, [mapRef, recordsByCode, demoByCode, activeEcommerceMetric, language, isCompareMode, isSiteSelectionActive, assignCompareRegion, setSelectedRegion]);
 
   if (!enrichedGeoJson) return null;
 

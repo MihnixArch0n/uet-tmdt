@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import {
+  AdminLevel,
   LayerVisibilityState,
   FilterCriteria,
   RegionProperties,
@@ -9,6 +10,7 @@ import {
   CompareSelection,
   SiteAnalysisResult 
 } from '@/types/market';
+import type { BreadcrumbItem } from '@/types/boundaries';
 import { Language } from '@/lib/i18n/translations';
 
 export type ThemeMode = 'light' | 'dark';
@@ -93,6 +95,20 @@ interface MapStore {
   // AI Consultant Modal
   isAiModalOpen: boolean;
   setAiModalOpen: (open: boolean) => void;
+
+  // Layer 1 Administrative Drill-Down & Breadcrumb State (Feature 003)
+  activeAdminLevel: AdminLevel;
+  drillParentCode: string | null;
+  breadcrumbTrail: BreadcrumbItem[];
+  drillDownTo: (
+    region: RegionProperties,
+    nextLevel: AdminLevel,
+    zoom?: number,
+    trailOverride?: BreadcrumbItem[]
+  ) => void;
+  navigateToBreadcrumb: (index: number) => void;
+  resetDrillDown: () => void;
+  setActiveAdminLevelView: (level: AdminLevel) => void;
 }
 
 // Default Viewport centered on Vietnam
@@ -102,6 +118,14 @@ const DEFAULT_VIEW_STATE: ViewState = {
   zoom: 5.5,
   pitch: 0,
   bearing: 0,
+};
+
+const ROOT_BREADCRUMB: BreadcrumbItem = {
+  code: 'VN',
+  name: 'Việt Nam',
+  level: 'country',
+  center: [106.0, 16.0],
+  zoom: 5.5,
 };
 
 export const useMapStore = create<MapStore>((set) => ({
@@ -302,4 +326,128 @@ export const useMapStore = create<MapStore>((set) => ({
 
   isAiModalOpen: false,
   setAiModalOpen: (open) => set({ isAiModalOpen: open }),
+
+  // Layer 1 Administrative Drill-Down & Breadcrumb State (Feature 003)
+  activeAdminLevel: 'province',
+  drillParentCode: null,
+  breadcrumbTrail: [ROOT_BREADCRUMB],
+  drillDownTo: (region, nextLevel, zoom, trailOverride) =>
+    set((state) => {
+      const resolvedZoom =
+        zoom ??
+        (nextLevel === 'country'
+          ? 5.5
+          : nextLevel === 'province'
+          ? 5.5
+          : nextLevel === 'district'
+          ? 10.5
+          : 13.2);
+
+      let nextTrail: BreadcrumbItem[];
+      if (trailOverride && trailOverride.length > 0) {
+        nextTrail = trailOverride;
+      } else if (nextLevel === 'country' || nextLevel === 'province') {
+        nextTrail = [ROOT_BREADCRUMB];
+      } else {
+        const existingIdx = state.breadcrumbTrail.findIndex((b) => b.code === region.code);
+        const entry: BreadcrumbItem = {
+          code: region.code,
+          name: region.name,
+          level: region.level,
+          center: region.center,
+          zoom: resolvedZoom,
+        };
+        if (existingIdx >= 0) {
+          nextTrail = [...state.breadcrumbTrail.slice(0, existingIdx), entry];
+        } else {
+          nextTrail = [...state.breadcrumbTrail, entry];
+        }
+      }
+
+      const nextParentCode =
+        nextLevel === 'country' || nextLevel === 'province' ? null : region.code;
+
+      return {
+        activeAdminLevel: nextLevel,
+        drillParentCode: nextParentCode,
+        breadcrumbTrail: nextTrail,
+        viewState: {
+          ...state.viewState,
+          longitude: region.center[0],
+          latitude: region.center[1],
+          zoom: resolvedZoom,
+        },
+      };
+    }),
+  navigateToBreadcrumb: (index) =>
+    set((state) => {
+      const clampedIndex = Math.max(0, Math.min(index, state.breadcrumbTrail.length - 1));
+      const target = state.breadcrumbTrail[clampedIndex] ?? ROOT_BREADCRUMB;
+
+      if (clampedIndex === 0) {
+        // If already at provincial overview, toggle to unified country view; otherwise ascend to 63-province view
+        const nextLevel: AdminLevel =
+          state.activeAdminLevel === 'province' && state.drillParentCode === null
+            ? 'country'
+            : 'province';
+        return {
+          activeAdminLevel: nextLevel,
+          drillParentCode: null,
+          breadcrumbTrail: [ROOT_BREADCRUMB],
+          viewState: {
+            ...state.viewState,
+            longitude: ROOT_BREADCRUMB.center[0],
+            latitude: ROOT_BREADCRUMB.center[1],
+            zoom: ROOT_BREADCRUMB.zoom,
+          },
+        };
+      }
+
+      const nextLevel: AdminLevel =
+        target.level === 'province'
+          ? 'district'
+          : target.level === 'district'
+          ? 'ward'
+          : 'province';
+
+      return {
+        activeAdminLevel: nextLevel,
+        drillParentCode: target.code,
+        breadcrumbTrail: state.breadcrumbTrail.slice(0, clampedIndex + 1),
+        viewState: {
+          ...state.viewState,
+          longitude: target.center[0],
+          latitude: target.center[1],
+          zoom: target.zoom,
+        },
+      };
+    }),
+  resetDrillDown: () =>
+    set((state) => ({
+      activeAdminLevel: 'province',
+      drillParentCode: null,
+      breadcrumbTrail: [ROOT_BREADCRUMB],
+      viewState: {
+        ...state.viewState,
+        longitude: ROOT_BREADCRUMB.center[0],
+        latitude: ROOT_BREADCRUMB.center[1],
+        zoom: ROOT_BREADCRUMB.zoom,
+      },
+    })),
+  setActiveAdminLevelView: (level) =>
+    set((state) => ({
+      activeAdminLevel: level,
+      drillParentCode: level === 'country' || level === 'province' ? null : state.drillParentCode,
+      breadcrumbTrail:
+        level === 'country' || level === 'province' ? [ROOT_BREADCRUMB] : state.breadcrumbTrail,
+      viewState:
+        level === 'country' || level === 'province'
+          ? {
+              ...state.viewState,
+              longitude: ROOT_BREADCRUMB.center[0],
+              latitude: ROOT_BREADCRUMB.center[1],
+              zoom: ROOT_BREADCRUMB.zoom,
+            }
+          : state.viewState,
+    })),
 }));

@@ -8,13 +8,7 @@ import type { EcommerceMetric } from '@/types/market';
 const ROOT_DIR = process.cwd();
 const DEMOGRAPHICS_PATH = path.join(ROOT_DIR, 'public', 'data', 'demographics.json');
 const ECOMMERCE_PATH = path.join(ROOT_DIR, 'public', 'data', 'ecommerce.json');
-const BOUNDARIES_PATH = path.join(
-  ROOT_DIR,
-  'public',
-  'data',
-  'boundaries',
-  'provinces_sample.geojson'
-);
+const BOUNDARIES_DIR = path.join(ROOT_DIR, 'public', 'data', 'boundaries');
 
 const demographics = JSON.parse(
   fs.readFileSync(DEMOGRAPHICS_PATH, 'utf8')
@@ -22,9 +16,13 @@ const demographics = JSON.parse(
 const ecommerce = JSON.parse(
   fs.readFileSync(ECOMMERCE_PATH, 'utf8')
 ) as EcommerceMetric[];
-const boundaries = JSON.parse(
-  fs.readFileSync(BOUNDARIES_PATH, 'utf8')
-) as GeoJSON.FeatureCollection;
+const boundaryFiles = ['country.geojson', 'provinces.geojson', 'districts.geojson', 'wards.geojson'];
+const boundariesFeatures = boundaryFiles.flatMap((file) => {
+  const fc = JSON.parse(
+    fs.readFileSync(path.join(BOUNDARIES_DIR, file), 'utf8')
+  ) as GeoJSON.FeatureCollection;
+  return fc.features;
+});
 
 describe('public/data/demographics.json — schema & cross-layer integrity', () => {
   it('contains 113 unique records including explicit national record VN', () => {
@@ -58,9 +56,17 @@ describe('public/data/demographics.json — schema & cross-layer integrity', () 
     assert.deepEqual(missingInDemo, [], `codes missing in demographics.json: ${missingInDemo.join(', ')}`);
     assert.deepEqual(extraInDemo, [], `unexpected extra codes in demographics.json: ${extraInDemo.join(', ')}`);
 
-    for (const feature of boundaries.features) {
+    assert.equal(boundariesFeatures.length, 113, 'Layer 1 boundaries must cover all 113 codes');
+    const boundaryCodes = new Set(
+      boundariesFeatures.map((feature) => String(feature.properties?.code ?? ''))
+    );
+
+    for (const feature of boundariesFeatures) {
       const code = String(feature.properties?.code ?? '');
       assert.ok(demoCodes.has(code), `boundary code ${code} missing in demographics.json`);
+    }
+    for (const code of demoCodes) {
+      assert.ok(boundaryCodes.has(code), `demographics code ${code} missing in Layer 1 boundaries`);
     }
   });
 
