@@ -1,9 +1,11 @@
 'use client';
 
-import React, { useRef } from 'react';
+import React, { useEffect, useRef } from 'react';
 import Map, { MapRef } from 'react-map-gl/maplibre';
 import 'maplibre-gl/dist/maplibre-gl.css';
+import { setWorkerUrl } from 'maplibre-gl';
 import { useMapStore } from '@/store/useMapStore';
+import { useSiteScoringStore } from '@/store/useSiteScoringStore';
 import { useTranslation } from '@/lib/i18n/useTranslation';
 import { LayerControl } from './LayerControl';
 import { MapLegend } from './MapLegend';
@@ -11,38 +13,66 @@ import { BoundaryLayer } from '../layers/BoundaryLayer';
 import { PopulationLayer } from '../layers/PopulationLayer';
 import { EcommerceLayer } from '../layers/EcommerceLayer';
 import { PoiLayer } from '../layers/PoiLayer';
+import { SiteBufferLayer } from '../layers/SiteBufferLayer';
 import { analyzeSiteBuffer } from '@/lib/spatial';
-import { setWorkerUrl } from "maplibre-gl";
+import { loadSiteScoringDatasets } from '@/lib/siteDataCache';
+import { SITE_EVALUATION_RADIUS_KM } from '@/types/site-selection';
 
-const MAP_STYLE_LIGHT = 'https://basemaps.cartocdn.com/gl/positron-gl-style/style.json';
-const MAP_STYLE_DARK = 'https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json';
+const MAP_STYLE_LIGHT =
+  'https://basemaps.cartocdn.com/gl/positron-gl-style/style.json';
+const MAP_STYLE_DARK =
+  'https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json';
 
-if (typeof window !== "undefined") {
+if (typeof window !== 'undefined') {
   setWorkerUrl(
-    new URL("maplibre-gl/dist/maplibre-gl-worker.mjs", import.meta.url).toString()
+    new URL('maplibre-gl/dist/maplibre-gl-worker.mjs', import.meta.url).toString()
   );
 }
 
 export default function BaseMap() {
   const mapRef = useRef<MapRef>(null);
-  const {
-    viewState,
-    setViewState,
-    layers,
-    theme,
-    isSiteSelectionActive,
-    siteRadiusKm,
-    setLastSiteAnalysis,
-    setSiteSelectionActive
-  } = useMapStore();
-  const { t } = useTranslation();
 
-  const handleMapClick = (e: { lngLat: { lng: number; lat: number } }) => {
+  // Atomic Zustand selectors (prevents unnecessary re-renders during pan/zoom)
+  const viewState = useMapStore((s) => s.viewState);
+  const setViewState = useMapStore((s) => s.setViewState);
+  const showBoundary = useMapStore((s) => s.layers.boundary);
+  const showDemographics = useMapStore((s) => s.layers.demographics);
+  const showEcommerce = useMapStore((s) => s.layers.ecommerce);
+  const showPois = useMapStore((s) => s.layers.pois);
+  const theme = useMapStore((s) => s.theme);
+  const isSiteSelectionActive = useMapStore((s) => s.isSiteSelectionActive);
+  const setSiteSelectionActive = useMapStore((s) => s.setSiteSelectionActive);
+
+  const { t, language } = useTranslation();
+
+  // Warm cached scoring datasets as soon as Site Selection Mode is activated
+  useEffect(() => {
     if (isSiteSelectionActive) {
-      const { lng, lat } = e.lngLat;
-      const result = analyzeSiteBuffer([lng, lat], siteRadiusKm);
-      setLastSiteAnalysis(result);
+      void loadSiteScoringDatasets();
     }
+  }, [isSiteSelectionActive]);
+
+  const handleMapClick = async (e: { lngLat: { lng: number; lat: number } }) => {
+    if (!isSiteSelectionActive) return;
+
+    const { lng, lat } = e.lngLat;
+    const datasets = await loadSiteScoringDatasets();
+    const weights = useSiteScoringStore.getState().weights;
+
+    const result = analyzeSiteBuffer(
+      [lng, lat],
+      SITE_EVALUATION_RADIUS_KM,
+      datasets.poisGeoJson,
+      {
+        demographics: datasets.demographics,
+        ecommerce: datasets.ecommerce,
+        boundaries: datasets.boundaries,
+        weights,
+        locale: language,
+      }
+    );
+
+    useSiteScoringStore.getState().setDetailedResult(result);
   };
 
   const currentMapStyle = theme === 'dark' ? MAP_STYLE_DARK : MAP_STYLE_LIGHT;
@@ -55,19 +85,25 @@ export default function BaseMap() {
         onMove={(evt) => setViewState(evt.viewState)}
         mapStyle={currentMapStyle}
         style={{ width: '100%', height: '100%' }}
-        onClick={handleMapClick}
+        cursor={isSiteSelectionActive ? 'crosshair' : undefined}
+        onClick={(e) => {
+          void handleMapClick(e);
+        }}
       >
         {/* Layer 1: Administrative Boundaries (Member 2) */}
-        {layers.boundary && <BoundaryLayer />}
+        {showBoundary && <BoundaryLayer />}
 
         {/* Layer 2: Population & Demographics (Member 3) */}
-        {layers.demographics && <PopulationLayer />}
+        {showDemographics && <PopulationLayer />}
 
         {/* Layer 3: Purchasing Power & EBI (Member 4) */}
-        {layers.ecommerce && <EcommerceLayer />}
+        {showEcommerce && <EcommerceLayer />}
 
         {/* Layer 4: Logistics POIs & Retail Hubs (Member 5) */}
-        {layers.pois && <PoiLayer />}
+        {showPois && <PoiLayer />}
+
+        {/* 3-Concentric-Ring Site Evaluation Overlay */}
+        <SiteBufferLayer />
       </Map>
 
       {/* Floating Layer Control on Top-Right */}
@@ -82,9 +118,10 @@ export default function BaseMap() {
 
       {/* Active Site Selection Banner */}
       {isSiteSelectionActive && (
-        <div className="absolute top-4 left-1/2 -translate-x-1/2 z-20 bg-amber-500 text-white px-4 py-2 rounded-full shadow-lg text-sm font-medium flex items-center gap-3 animate-pulse">
+        <div className="absolute top-4 left-1/2 -translate-x-1/2 z-20 bg-amber-500 text-white px-4 py-2 rounded-full shadow-lg text-sm font-medium flex items-center gap-3">
           <span>{t.siteSelection.clickPrompt}</span>
           <button
+            type="button"
             onClick={() => setSiteSelectionActive(false)}
             className="bg-black/20 hover:bg-black/40 px-2 py-0.5 rounded-full text-xs cursor-pointer"
           >
