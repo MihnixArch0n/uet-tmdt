@@ -11,7 +11,6 @@ import {
   buildSearchIndex,
   createRegionSearchFuse,
   loadAllRegionProperties,
-  loadProvince63To34Mapping,
   resolveDrillStateForRegion,
   searchRegions,
 } from '@/lib/boundaries';
@@ -19,7 +18,7 @@ import { loadEcommerceIndex } from '@/lib/ecommerceData';
 import { loadDemographicsIndex } from '@/lib/siteDataCache';
 import { cn } from '@/lib/utils';
 
-const QUICK_ACCESS_CODES = ['VN-HN', 'VN-SG', 'VN-DN', '005', '760'];
+const QUICK_ACCESS_CODES = ['01', '79', '48', '31', '92'];
 
 export function SearchBar() {
   const [query, setQuery] = useState('');
@@ -27,7 +26,6 @@ export function SearchBar() {
   const [activeIndex, setActiveIndex] = useState(0);
   const [entries, setEntries] = useState<RegionSearchEntry[]>([]);
   const [allRegions, setAllRegions] = useState<Record<string, RegionProperties>>({});
-  const [mergedNameByCode, setMergedNameByCode] = useState<Record<string, string>>({});
   const [demoByCode, setDemoByCode] = useState<Record<string, DemographicMetric>>({});
   const [ecomByCode, setEcomByCode] = useState<Record<string, EcommerceMetric>>({});
 
@@ -46,21 +44,13 @@ export function SearchBar() {
     Promise.all([
       buildSearchIndex(),
       loadAllRegionProperties().catch(() => ({} as Record<string, RegionProperties>)),
-      loadProvince63To34Mapping().catch(() => []),
       loadDemographicsIndex().catch(() => ({} as Record<string, DemographicMetric>)),
       loadEcommerceIndex().catch(() => ({} as Record<string, EcommerceMetric>)),
     ])
-      .then(([searchEntries, regionsMap, mapping63To34, demoIdx, ecomIdx]) => {
+      .then(([searchEntries, regionsMap, demoIdx, ecomIdx]) => {
         if (!mounted) return;
         setEntries(searchEntries);
         setAllRegions(regionsMap);
-        const mergedMap: Record<string, string> = {};
-        for (const item of mapping63To34) {
-          if (item.new34NameVi && item.new34NameVi !== item.nameVi) {
-            mergedMap[item.code] = item.new34NameVi;
-          }
-        }
-        setMergedNameByCode(mergedMap);
         setDemoByCode(demoIdx);
         setEcomByCode(ecomIdx);
       })
@@ -87,7 +77,10 @@ export function SearchBar() {
   const results = useMemo<RegionSearchEntry[]>(() => {
     const trimmed = query.trim();
     if (!trimmed) {
-      return entries.filter((e) => QUICK_ACCESS_CODES.includes(e.code));
+      const byCode = new Map(entries.map((e) => [e.code, e]));
+      return QUICK_ACCESS_CODES.map((code) => byCode.get(code)).filter(
+        (e): e is RegionSearchEntry => Boolean(e)
+      );
     }
     return searchRegions(fuse, trimmed, 8);
   }, [entries, fuse, query]);
@@ -102,6 +95,8 @@ export function SearchBar() {
       level: entry.level,
       parentCode: entry.parentCode,
       center: entry.center,
+      ...(entry.unitType ? { unitType: entry.unitType } : {}),
+      ...(entry.areaKm2 !== undefined ? { areaKm2: entry.areaKm2 } : {}),
     };
 
     const { nextLevel, trail, zoom } = resolveDrillStateForRegion(region, allRegions);
@@ -109,8 +104,8 @@ export function SearchBar() {
     flyToRegion(entry.center, zoom);
     setSelectedRegion(
       region,
-      demoByCode[entry.code] ?? null,
-      ecomByCode[entry.code] ?? null
+      entry.level === 'ward' ? null : demoByCode[entry.code] ?? null,
+      entry.level === 'ward' ? null : ecomByCode[entry.code] ?? null
     );
 
     setQuery(entry.name);
@@ -205,8 +200,8 @@ export function SearchBar() {
               <div className="max-h-72 overflow-y-auto divide-y divide-zinc-100 dark:divide-zinc-800/80">
                 {results.map((entry, idx) => {
                   const isActive = idx === clampedActiveIndex;
-                  const mergedTarget = mergedNameByCode[entry.code];
-                  const tierLabel = bt.search.tierLabels[entry.level];
+                  const mergedFromList = entry.mergedFrom ?? [];
+                  const tierLabel = entry.unitType ?? bt.search.tierLabels[entry.level];
 
                   return (
                     <button
@@ -234,10 +229,20 @@ export function SearchBar() {
                             {entry.parentName && (
                               <span className="truncate">{entry.parentName}</span>
                             )}
-                            {mergedTarget && (
-                              <span className="inline-flex items-center gap-0.5 text-[10px] text-amber-700 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/50 px-1.5 py-0.2 rounded">
-                                <Sparkles className="w-2.5 h-2.5" />
-                                {bt.search.mergedLabel} {mergedTarget}
+                            {entry.level === 'ward' &&
+                              typeof entry.areaKm2 === 'number' &&
+                              Number.isFinite(entry.areaKm2) && (
+                                <span className="text-[10px] font-mono text-zinc-400 dark:text-zinc-500">
+                                  • {entry.areaKm2.toFixed(2)} km²
+                                </span>
+                              )}
+                            {mergedFromList.length > 0 && (
+                              <span className="inline-flex items-center gap-0.5 text-[10px] text-amber-700 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/50 px-1.5 py-0.2 rounded max-w-full">
+                                <Sparkles className="w-2.5 h-2.5 shrink-0" />
+                                <span className="truncate">
+                                  {language === 'vi' ? 'Sáp nhập từ:' : 'Merged from:'}{' '}
+                                  {mergedFromList.join(', ')}
+                                </span>
                               </span>
                             )}
                           </div>

@@ -16,7 +16,7 @@ This document serves as the master instruction set for all AI agents and develop
 This application is a **Digital Map GIS Platform** designed for analyzing the Vietnamese e-commerce market, customer demographics, purchasing power, logistics readiness, and spatial retail decisions.
 
 ### Key Capabilities:
-1. **Interactive Digital Mapping (GIS):** Multi-scale administrative boundary visualization (Country $\rightarrow$ Province $\rightarrow$ District $\rightarrow$ Ward) powered by WebGL.
+1. **Interactive Digital Mapping (GIS):** Multi-scale administrative boundary visualization (Country $\rightarrow$ 34 Provinces/Cities $\rightarrow$ 3,321 Wards/Communes/Special Zones) powered by WebGL.
 2. **Multi-layer Data Visualization:** 2D Choropleth and 3D Extrusion maps for population density and Vietnam E-business Index (EBI) scores.
 3. **Spatial Decision Support:** Buffer radius analysis (1km–10km) using Turf.js to estimate reachable population and evaluate competitive retail/logistics presence.
 4. **AI Strategic Consultant:** Automated market potential evaluation powered by Google Gemini API via Vercel AI SDK (`/api/analyze`).
@@ -34,15 +34,17 @@ This application is a **Digital Map GIS Platform** designed for analyzing the Vi
 ## 3. Four Core Data Layers
 All data structures conform to `src/types/market.ts`:
 
-1. **Layer 1: Administrative Boundaries (`public/data/boundaries/*.geojson`)**
-   - 4 hierarchical tiers: Country, 63 Provinces, Urban Districts, Wards/Communes.
-   - Bound to attributes via unique administrative code `code`.
+1. **Layer 1: Administrative Boundaries (`public/data/boundaries/`)**
+   - 3 hierarchical tiers: Country (`"VN"`), 34 Provinces/Cities (`"01"`–`"96"`), and 3,321 Wards/Communes/Special Zones (lazy-loaded per province via `wards/{provinceCode}.geojson`), plus `search_index.json` (3,356 entries) and `mapping_63_to_34.json`.
+   - Bound to attributes via unique official GSO administrative `code`.
 2. **Layer 2: Demographics & Population (`public/data/demographics.json`)**
-   - Total population, density ($\text{people/km}^2$), gender ratios, and age demographics (Gen Z, working age, etc.).
+   - 35 records (`"VN"` + 34 Provinces/Cities; zero fabricated ward records).
+   - Official GSO 2025 `areaKm2`, total population, density ($\text{people/km}^2$), gender ratios, urbanization rate, and `63→34` population-weighted age demographics (`estimatedFields`).
 3. **Layer 3: Sức mua & E-Commerce Readiness (`public/data/ecommerce.json`)**
-   - Vietnam E-business Index (EBI), average monthly income per capita, average order values (AOV), and top product categories.
+   - 35 records (`"VN"` + 34 Provinces/Cities; zero fabricated ward records).
+   - Official VECOM EBI 2026 (`ebiScore`, `ebiRank`, `ebiSubIndices`), official GSO 2025 `avgMonthlyIncome` and `totalRetailSales`, plus `63→34` weighted order values and top product categories (`estimatedFields`).
 4. **Layer 4: Logistics Infrastructure & Retail POIs (`public/data/pois.geojson`)**
-   - Point locations for fulfillment hubs, post offices (GHTK, ViettelPost, VNPost, Shopee Express), malls, and supermarkets.
+   - Point locations for fulfillment hubs, post offices (GHTK, ViettelPost, VNPost, Shopee Express), malls, and supermarkets, mapped to 2-digit GSO `regionCode` (`"01"`–`"96"`).
 
 ---
 

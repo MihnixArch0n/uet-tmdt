@@ -56,12 +56,27 @@ function serializeContextBlock(
 
   const safeCode = sanitizePromptField(region.code);
   const safeName = sanitizePromptField(region.name);
+  const areaValue = region.areaKm2 ?? demo.areaKm2 ?? null;
+  const subIndicesText = ecom.ebiSubIndices
+    ? `Infra & HR: ${formatNumberOrMissing(ecom.ebiSubIndices.humanResourcesInfra, language, '/100')}, B2C: ${formatNumberOrMissing(ecom.ebiSubIndices.b2c, language, '/100')}, B2B: ${formatNumberOrMissing(ecom.ebiSubIndices.b2b, language, '/100')}`
+    : noData;
 
   const lines = [
     `[ACTIVE REGION CONTEXT]`,
     `- Region Code: ${safeCode}`,
     `- Region Name: ${safeName}`,
-    `- Administrative Tier: ${region.level}`,
+    `- Administrative Tier: ${region.level}${region.unitType ? ` (${sanitizePromptField(region.unitType)})` : ''}`,
+    ...(region.parentProvinceName || region.parentCode
+      ? [
+          `- Parent Province: ${sanitizePromptField(region.parentProvinceName ?? region.parentCode ?? '')}${region.parentCode ? ` (${sanitizePromptField(region.parentCode)})` : ''}`,
+        ]
+      : []),
+    ...(region.isWardParentReference
+      ? [
+          `- Ward Statistical Policy: Official GSO 2025 & VECOM EBI 2026 metrics below are PARENT-PROVINCE REFERENCE indicators (not fabricated ward-level statistics). Only ward area and local OSM POIs reflect the ward directly.`,
+        ]
+      : []),
+    `- Area (km2): ${formatNumberOrMissing(areaValue, language, ' km2')}`,
     `- National Fallback Overview: ${region.isNationalFallback ? 'YES' : 'NO'}`,
     ``,
     `[LAYER 2 — DEMOGRAPHICS (${provenanceLabel(demo.provenance, language)})]`,
@@ -70,13 +85,21 @@ function serializeContextBlock(
     `- Gender Ratio: ${genderText}`,
     `- Age Groups: ${ageText}`,
     `- Urbanization Rate: ${formatNumberOrMissing(demo.urbanizationRate, language, '%')}`,
+    ...(demo.estimatedFields && demo.estimatedFields.length > 0
+      ? [`- Weighted 63->34 Estimated Fields: ${demo.estimatedFields.map(sanitizePromptField).join(', ')}`]
+      : []),
     ``,
     `[LAYER 3 — PURCHASING POWER & E-COMMERCE (${provenanceLabel(ecom.provenance, language)})]`,
-    `- Vietnam E-business Index (EBI): ${ecom.ebiScore !== null ? `${ecom.ebiScore}/100` : noData}`,
+    `- Vietnam E-business Index (EBI): ${ecom.ebiScore !== null ? `${ecom.ebiScore}/100` : noData}${typeof ecom.ebiRank === 'number' ? ` (Rank #${ecom.ebiRank}/34)` : ''}`,
+    `- EBI 2026 Sub-Indices: ${subIndicesText}`,
     `- Avg Monthly Income/Capita: ${formatNumberOrMissing(ecom.avgMonthlyIncome, language, ' VND/month')}`,
+    `- Total Retail Sales (GSO 2025): ${formatNumberOrMissing(ecom.totalRetailSales ?? null, language, ' Billion VND')}`,
     `- Monthly Online Orders/Consumer: ${formatNumberOrMissing(ecom.monthlyOnlineOrders, language, ' orders/month')}`,
     `- Average Order Value (AOV): ${formatNumberOrMissing(ecom.avgOrderValue, language, ' VND')}`,
     `- Top Product Categories: ${categoriesText}`,
+    ...(ecom.estimatedFields && ecom.estimatedFields.length > 0
+      ? [`- Weighted 63->34 Estimated Fields: ${ecom.estimatedFields.map(sanitizePromptField).join(', ')}`]
+      : []),
     ``,
     `[LAYER 4 — LOGISTICS & RETAIL POIs (${provenanceLabel(poi.provenance, language)})]`,
     `- Has Demo POI Coverage: ${poi.hasPoiCoverage ? 'YES' : 'NO'}`,
@@ -145,7 +168,7 @@ export function buildConsultantInstructions(params: {
           `QUY TẮC BẮT BUỘC VỀ DỮ LIỆU & MINH BẠCH:`,
           `1. CHỈ sử dụng số liệu định lượng có trong [ACTIVE REGION CONTEXT], [LAYER 2-4] và [3-CONCENTRIC-RING SITE EVALUATION] bên dưới. Tuyệt đối KHÔNG tự bịa số liệu, KHÔNG suy diễn giá trị thiếu thành số 0.`,
           `2. Mọi chỉ số có giá trị "${noData}" phải được nêu rõ là "${noData}" và giải thích giới hạn độ tin cậy tương ứng.`,
-          `3. Phân biệt rõ số liệu chính thức và số liệu ước tính/tổng hợp (nếu provenance là ước tính hoặc đang ở chế độ Tổng quan Toàn quốc).`,
+          `3. Phân biệt rõ số liệu công bố chính thức (GSO 2025, VECOM EBI 2026) và các trường ước lượng theo tỷ trọng dân số 63→34 (listed in Weighted 63->34 Estimated Fields). Nếu đang xem cấp Phường/Xã/Đặc khu (Ward Statistical Policy), KHÔNG trình bày số liệu cấp Tỉnh chủ quản như số liệu riêng của Phường/Xã.`,
           `4. Luôn xem Dân số & Mật độ (Lớp 2) và EBI/Thu nhập/AOV (Lớp 3) là các chỉ báo đại diện (demand proxies) cho sức cầu trực tuyến — KHÔNG đồng nhất quy mô dân số thô với sức mua TMĐT thực tế.`,
           `5. Ngôn ngữ đầu ra: 100% Tiếng Việt chuyên nghiệp, súc tích, dễ quét (heading Markdown và gạch đầu dòng).`,
         ]
@@ -154,7 +177,7 @@ export function buildConsultantInstructions(params: {
           `MANDATORY GROUNDING & TRANSPARENCY RULES:`,
           `1. ONLY cite quantitative metrics present in [ACTIVE REGION CONTEXT], [LAYER 2-4], and [3-CONCENTRIC-RING SITE EVALUATION] below. NEVER fabricate numbers and NEVER coerce "${noData}" to 0.`,
           `2. Any metric marked "${noData}" MUST be explicitly reported as "${noData}" along with its confidence limitation.`,
-          `3. Clearly distinguish official published figures from estimated/interpolated figures (including when provenance is estimated or in National overview mode).`,
+          `3. Clearly distinguish official published figures (GSO 2025, VECOM EBI 2026) from 63->34 population-weighted estimated fields. When inspecting a Ward/Commune/Special Zone, NEVER present parent-province reference indicators as ward-level statistics.`,
           `4. Treat Layer 2 demographics and Layer 3 EBI/income/AOV strictly as demand proxies for online purchasing power — NEVER equate raw population size with actual e-commerce demand.`,
           `5. Output language: 100% crisp, professional English formatted in scannable Markdown headings and bullet points.`,
         ];

@@ -70,7 +70,11 @@ export function buildMockReasoning(params: {
   const label = scenarioLabel(scenario, language);
   const ebi =
     regionContext.ecommerce.ebiScore !== null
-      ? `${regionContext.ecommerce.ebiScore}/100`
+      ? `${regionContext.ecommerce.ebiScore}/100${
+          typeof regionContext.ecommerce.ebiRank === 'number'
+            ? ` (#${regionContext.ecommerce.ebiRank}/34)`
+            : ''
+        }`
       : noData(language);
   const pop = fmtMetric(regionContext.demographics.population, language);
 
@@ -151,8 +155,17 @@ export function buildMockFollowUpText(params: {
   );
   const ebi =
     regionContext.ecommerce.ebiScore !== null
-      ? `${regionContext.ecommerce.ebiScore}/100`
+      ? `${regionContext.ecommerce.ebiScore}/100${
+          typeof regionContext.ecommerce.ebiRank === 'number'
+            ? ` (#${regionContext.ecommerce.ebiRank}/34)`
+            : ''
+        }`
       : noData(language);
+  const retailSales = fmtMetric(
+    regionContext.ecommerce.totalRetailSales ?? null,
+    language,
+    language === 'vi' ? ' tỷ VND' : ' B VND'
+  );
   const income = fmtMetric(
     regionContext.ecommerce.avgMonthlyIncome,
     language,
@@ -173,7 +186,7 @@ export function buildMockFollowUpText(params: {
     return [
       `Dựa trên dữ liệu của **${regionContext.name}** cho kịch bản **${label}**${question ? ` (câu hỏi: *"${question}"*)` : ''}:`,
       ``,
-      `- **Sức cầu & Hành vi**: Chỉ số EBI đạt **${ebi}**, thu nhập bình quân **${income}**, giá trị đơn trung bình (AOV) **${aov}**, ngành hàng nổi bật: **${topCategory}**.`,
+      `- **Sức cầu & Hành vi**: Chỉ số EBI đạt **${ebi}**, tổng mức bán lẻ **${retailSales}**, thu nhập bình quân **${income}**, giá trị đơn trung bình (AOV) **${aov}**, ngành hàng nổi bật: **${topCategory}**.`,
       `- **Nhân khẩu & Hạ tầng**: Quy mô dân số **${pop}**, tỷ trọng Gen Z **${genZ}**, có **${logistics}** điểm logistics và **${retail}** điểm bán lẻ cạnh tranh.`,
       siteLine,
       `- **Khuyến nghị Mock AI**: Ưu tiên thử nghiệm quy mô gọn theo phân khúc giá phù hợp với AOV (**${aov}**) và kiểm chứng thực địa lưu lượng giao nhận quanh các cụm dân cư mật độ cao trước khi mở rộng cố định.`,
@@ -187,7 +200,7 @@ export function buildMockFollowUpText(params: {
   return [
     `Based on **${regionContext.name}** metrics for **${label}**${question ? ` (regarding: *"${question}"*)` : ''}:`,
     ``,
-    `- **Demand & Behavior**: EBI score **${ebi}**, average monthly income **${income}**, AOV **${aov}**, leading category: **${topCategory}**.`,
+    `- **Demand & Behavior**: EBI score **${ebi}**, total retail sales **${retailSales}**, average monthly income **${income}**, AOV **${aov}**, leading category: **${topCategory}**.`,
     `- **Demographics & Infrastructure**: Population **${pop}**, Gen Z share **${genZ}**, **${logistics}** logistics hubs and **${retail}** retail competitors.`,
     siteLine,
     `- **Mock AI Recommendation**: Pilot a lean footprint calibrated to the local AOV (**${aov}**) and validate courier staging and footfall along high-density corridors prior to long-term lease commitment.`,

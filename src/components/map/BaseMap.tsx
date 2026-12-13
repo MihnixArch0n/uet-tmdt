@@ -14,7 +14,8 @@ import { PopulationLayer } from '../layers/PopulationLayer';
 import { EcommerceLayer } from '../layers/EcommerceLayer';
 import { PoiLayer } from '../layers/PoiLayer';
 import { SiteBufferLayer } from '../layers/SiteBufferLayer';
-import { analyzeSiteBuffer } from '@/lib/spatial';
+import { analyzeSiteBuffer, resolveLocationMarketMetrics } from '@/lib/spatial';
+import { loadWardsForProvince } from '@/lib/boundaries';
 import { loadSiteScoringDatasets } from '@/lib/siteDataCache';
 import { SITE_EVALUATION_RADIUS_KM } from '@/types/site-selection';
 
@@ -75,6 +76,24 @@ export default function BaseMap() {
       if (!isMountedRef.current || requestId !== clickSeqRef.current) return;
       if (!useMapStore.getState().isSiteSelectionActive) return;
 
+      const provinceMatch = resolveLocationMarketMetrics(
+        [lng, lat],
+        [],
+        [],
+        datasets.boundaries
+      );
+      let boundariesForScoring = datasets.boundaries;
+      if (provinceMatch.regionCode && /^\d{2}$/.test(provinceMatch.regionCode)) {
+        const provinceWards = await loadWardsForProvince(provinceMatch.regionCode).catch(
+          () => null
+        );
+        if (!isMountedRef.current || requestId !== clickSeqRef.current) return;
+        if (!useMapStore.getState().isSiteSelectionActive) return;
+        if (provinceWards && provinceWards.features.length > 0) {
+          boundariesForScoring = [provinceWards, ...datasets.boundaries];
+        }
+      }
+
       const weights = useSiteScoringStore.getState().weights;
       const locale = useMapStore.getState().language;
 
@@ -85,7 +104,7 @@ export default function BaseMap() {
         {
           demographics: datasets.demographics,
           ecommerce: datasets.ecommerce,
-          boundaries: datasets.boundaries,
+          boundaries: boundariesForScoring,
           weights,
           locale,
         }

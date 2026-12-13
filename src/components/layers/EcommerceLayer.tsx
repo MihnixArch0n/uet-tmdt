@@ -65,6 +65,10 @@ export function EcommerceLayer() {
   }, []);
 
   useEffect(() => {
+    if (activeAdminLevel === 'ward') {
+      return;
+    }
+
     let mounted = true;
     loadFilteredBoundaries(activeAdminLevel, drillParentCode)
       .then((data) => {
@@ -77,12 +81,22 @@ export function EcommerceLayer() {
     };
   }, [activeAdminLevel, drillParentCode]);
 
+  const scopedScaleRecords = useMemo(() => {
+    if (!boundaryGeo || activeAdminLevel === 'ward') return [];
+    const renderedCodes = new Set(
+      boundaryGeo.features
+        .map((f) => String(f.properties?.code ?? ''))
+        .filter(Boolean)
+    );
+    return Object.values(recordsByCode).filter((rec) => renderedCodes.has(rec.code));
+  }, [boundaryGeo, recordsByCode, activeAdminLevel]);
+
   const scale = useMemo(() => {
-    return computeChoroplethScale(Object.values(recordsByCode), activeEcommerceMetric);
-  }, [recordsByCode, activeEcommerceMetric]);
+    return computeChoroplethScale(scopedScaleRecords, activeEcommerceMetric);
+  }, [scopedScaleRecords, activeEcommerceMetric]);
 
   const enrichedGeoJson = useMemo<GeoJSON.FeatureCollection | null>(() => {
-    if (!boundaryGeo) return null;
+    if (!boundaryGeo || activeAdminLevel === 'ward') return null;
     const matchedSet = matchedRegionCodes ? new Set(matchedRegionCodes) : null;
     const [slotACode, slotBCode] = compareRegions;
 
@@ -114,10 +128,10 @@ export function EcommerceLayer() {
         };
       }),
     };
-  }, [boundaryGeo, recordsByCode, activeEcommerceMetric, matchedRegionCodes, compareRegions, isCompareMode]);
+  }, [boundaryGeo, recordsByCode, activeEcommerceMetric, matchedRegionCodes, compareRegions, isCompareMode, activeAdminLevel]);
 
   useEffect(() => {
-    if (!mapRef) return;
+    if (!mapRef || activeAdminLevel === 'ward') return;
     const map = mapRef.getMap();
     const layerId = 'ecommerce-choropleth-fill';
 
@@ -166,8 +180,8 @@ export function EcommerceLayer() {
       if (isCompareMode) {
         assignCompareRegion(region);
       } else {
-        const ecomMetric = recordsByCode[region.code] ?? null;
-        const demoMetric = demoByCode[region.code] ?? null;
+        const ecomMetric = region.level === 'ward' ? null : recordsByCode[region.code] ?? null;
+        const demoMetric = region.level === 'ward' ? null : demoByCode[region.code] ?? null;
         setSelectedRegion(region, demoMetric, ecomMetric);
       }
     };
@@ -186,7 +200,7 @@ export function EcommerceLayer() {
     };
   }, [mapRef, recordsByCode, demoByCode, activeAdminLevel, activeEcommerceMetric, language, isCompareMode, isSiteSelectionActive, assignCompareRegion, setSelectedRegion]);
 
-  if (!enrichedGeoJson) return null;
+  if (activeAdminLevel === 'ward' || !enrichedGeoJson) return null;
 
   const noDataColor = theme === 'dark' ? NO_DATA_COLOR_DARK : NO_DATA_COLOR_LIGHT;
 

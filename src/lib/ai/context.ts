@@ -1,3 +1,4 @@
+import * as turf from '@turf/turf';
 import type { Language } from '@/lib/i18n/translations';
 import { createCachedJsonLoader } from '@/lib/ai/format';
 import type {
@@ -48,7 +49,11 @@ export const loadCachedEcommerce =
 export function aggregatePoiSummary(
   regionCode: string,
   isNationalFallback: boolean,
-  poisGeoJson: GeoJSON.FeatureCollection | null
+  poisGeoJson: GeoJSON.FeatureCollection | null,
+  options?: {
+    wardFeature?: GeoJSON.Feature<GeoJSON.Polygon | GeoJSON.MultiPolygon> | null;
+    parentProvinceCode?: string;
+  }
 ): ConsultationPoiSummary {
   if (!poisGeoJson || !Array.isArray(poisGeoJson.features) || poisGeoJson.features.length === 0) {
     return {
@@ -59,7 +64,7 @@ export function aggregatePoiSummary(
     };
   }
 
-  if (isNationalFallback) {
+  if (isNationalFallback || regionCode === 'VN') {
     let logisticsCount = 0;
     let retailCount = 0;
 
@@ -73,12 +78,55 @@ export function aggregatePoiSummary(
       logisticsCount,
       retailCount,
       hasPoiCoverage: true,
-      provenance: 'estimated',
+      provenance: isNationalFallback ? 'estimated' : 'official',
     };
   }
 
+  if (options?.wardFeature) {
+    const bbox = options.wardFeature.properties?.bbox as
+      | [number, number, number, number]
+      | undefined;
+    let logisticsCount = 0;
+    let retailCount = 0;
+
+    for (const feature of poisGeoJson.features) {
+      if (feature.geometry?.type !== 'Point') continue;
+      const coords = feature.geometry.coordinates;
+      if (!Array.isArray(coords) || coords.length < 2) continue;
+      const [lng, lat] = coords;
+      if (!Number.isFinite(lng) || !Number.isFinite(lat)) continue;
+
+      if (Array.isArray(bbox) && bbox.length >= 4) {
+        if (lng < bbox[0] || lng > bbox[2] || lat < bbox[1] || lat > bbox[3]) {
+          continue;
+        }
+      }
+
+      let inside = false;
+      try {
+        inside = turf.booleanPointInPolygon(turf.point([lng, lat]), options.wardFeature);
+      } catch {
+        inside = false;
+      }
+      if (!inside) continue;
+
+      const cat = feature.properties?.category as PoiCategory | undefined;
+      if (cat && LOGISTICS_CATEGORIES.has(cat)) logisticsCount += 1;
+      if (cat && RETAIL_CATEGORIES.has(cat)) retailCount += 1;
+    }
+
+    return {
+      logisticsCount,
+      retailCount,
+      hasPoiCoverage: true,
+      provenance: 'official',
+    };
+  }
+
+  const targetCode = options?.parentProvinceCode ?? regionCode;
+  const isParentFallback = Boolean(options?.parentProvinceCode && options.parentProvinceCode !== regionCode);
   const matching = poisGeoJson.features.filter(
-    (feature) => feature.properties?.regionCode === regionCode
+    (feature) => feature.properties?.regionCode === targetCode
   );
 
   if (matching.length === 0) {
@@ -102,12 +150,12 @@ export function aggregatePoiSummary(
     logisticsCount,
     retailCount,
     hasPoiCoverage: true,
-    provenance: 'official',
+    provenance: isParentFallback ? 'estimated' : 'official',
   };
 }
 
 function selectNationalSourceRows<T extends { code: string }>(rows: T[]): T[] {
-  const provinceRows = rows.filter((item) => item.code.startsWith('VN-'));
+  const provinceRows = rows.filter((item) => /^\d{2}$/.test(item.code));
   return provinceRows.length > 0 ? provinceRows : rows;
 }
 
@@ -117,6 +165,7 @@ function normalizeDemographics(
 ): ConsultationDemographics {
   if (!raw) {
     return {
+      areaKm2: null,
       population: null,
       density: null,
       genderRatio: null,
@@ -126,6 +175,7 @@ function normalizeDemographics(
     };
   }
   return {
+    ...(raw.areaKm2 !== undefined ? { areaKm2: raw.areaKm2 } : {}),
     population: raw.population ?? null,
     density: raw.density ?? null,
     genderRatio: raw.genderRatio
@@ -144,6 +194,9 @@ function normalizeDemographics(
       : null,
     urbanizationRate: raw.urbanizationRate ?? null,
     provenance,
+    ...(Array.isArray(raw.estimatedFields) && raw.estimatedFields.length > 0
+      ? { estimatedFields: raw.estimatedFields }
+      : {}),
   };
 }
 
@@ -155,7 +208,10 @@ function normalizeEcommerce(
   if (!raw) {
     return {
       ebiScore: null,
+      ebiRank: null,
+      ebiSubIndices: null,
       avgMonthlyIncome: null,
+      totalRetailSales: null,
       monthlyOnlineOrders: null,
       avgOrderValue: null,
       topCategories: null,
@@ -166,7 +222,10 @@ function normalizeEcommerce(
     Array.isArray(raw.topCategories) && raw.topCategories.length > 0;
   return {
     ebiScore: raw.ebiScore ?? null,
+    ...(raw.ebiRank !== undefined ? { ebiRank: raw.ebiRank } : {}),
+    ...(raw.ebiSubIndices !== undefined ? { ebiSubIndices: raw.ebiSubIndices } : {}),
     avgMonthlyIncome: raw.avgMonthlyIncome ?? null,
+    ...(raw.totalRetailSales !== undefined ? { totalRetailSales: raw.totalRetailSales } : {}),
     monthlyOnlineOrders: raw.monthlyOnlineOrders ?? null,
     avgOrderValue: raw.avgOrderValue ?? null,
     topCategories: hasCategories
@@ -175,6 +234,9 @@ function normalizeEcommerce(
         : raw.topCategories
       : null,
     provenance,
+    ...(Array.isArray(raw.estimatedFields) && raw.estimatedFields.length > 0
+      ? { estimatedFields: raw.estimatedFields }
+      : {}),
   };
 }
 
@@ -304,6 +366,14 @@ function buildNationalEcommerce(
   const avgIncome = avgFinite((x) => x.avgMonthlyIncome);
   const avgOrders = avgFinite((x) => x.monthlyOnlineOrders);
   const avgAov = avgFinite((x) => x.avgOrderValue);
+  const totalRetailSales = rows.reduce(
+    (sum, x) =>
+      sum +
+      (typeof x.totalRetailSales === 'number' && Number.isFinite(x.totalRetailSales)
+        ? x.totalRetailSales
+        : 0),
+    0
+  );
 
   const firstCategories = rows.find(
     (item) => Array.isArray(item.topCategories) && item.topCategories.length > 0
@@ -311,7 +381,10 @@ function buildNationalEcommerce(
 
   return {
     ebiScore: avgEbi !== null ? Number(avgEbi.toFixed(1)) : null,
+    ebiRank: null,
+    ebiSubIndices: null,
     avgMonthlyIncome: avgIncome !== null ? Math.round(avgIncome) : null,
+    totalRetailSales: totalRetailSales > 0 ? Math.round(totalRetailSales) : null,
     monthlyOnlineOrders: avgOrders !== null ? Number(avgOrders.toFixed(1)) : null,
     avgOrderValue: avgAov !== null ? Math.round(avgAov) : null,
     topCategories: firstCategories ? firstCategories.slice(0, 4) : null,
@@ -330,6 +403,10 @@ export function buildConsultationRegionContext(params: {
   language: Language;
   nationalDemographicsList?: DemographicMetric[] | null;
   nationalEcommerceList?: EcommerceMetric[] | null;
+  parentProvinceRegion?: RegionProperties | null;
+  parentProvinceDemographics?: DemographicMetric | null;
+  parentProvinceEcommerce?: EcommerceMetric | null;
+  wardFeature?: GeoJSON.Feature<GeoJSON.Polygon | GeoJSON.MultiPolygon> | null;
 }): ConsultationRegionContext {
   const {
     selectedRegion,
@@ -339,6 +416,10 @@ export function buildConsultationRegionContext(params: {
     language,
     nationalDemographicsList = null,
     nationalEcommerceList = null,
+    parentProvinceRegion = null,
+    parentProvinceDemographics = null,
+    parentProvinceEcommerce = null,
+    wardFeature = null,
   } = params;
 
   if (!selectedRegion) {
@@ -353,15 +434,43 @@ export function buildConsultationRegionContext(params: {
     };
   }
 
-  const layerProvenance = selectedRegion.level === 'ward' ? 'estimated' : 'official';
+  if (selectedRegion.level === 'ward') {
+    const effectiveDemo = selectedDemographics ?? parentProvinceDemographics ?? null;
+    const effectiveEcom = selectedEcommerce ?? parentProvinceEcommerce ?? null;
+    const hasParentReference = Boolean(effectiveDemo || effectiveEcom);
+    const wardProvenance: ConsultationDemographics['provenance'] = hasParentReference
+      ? 'estimated'
+      : 'missing';
+
+    return {
+      code: selectedRegion.code,
+      name: selectedRegion.name,
+      level: 'ward',
+      ...(selectedRegion.parentCode ? { parentCode: selectedRegion.parentCode } : {}),
+      ...(parentProvinceRegion?.name ? { parentProvinceName: parentProvinceRegion.name } : {}),
+      ...(selectedRegion.areaKm2 !== undefined ? { areaKm2: selectedRegion.areaKm2 } : {}),
+      ...(selectedRegion.unitType ? { unitType: selectedRegion.unitType } : {}),
+      isWardParentReference: hasParentReference,
+      isNationalFallback: false,
+      demographics: normalizeDemographics(effectiveDemo, wardProvenance),
+      ecommerce: normalizeEcommerce(effectiveEcom, wardProvenance),
+      poiSummary: aggregatePoiSummary(selectedRegion.code, false, poisGeoJson, {
+        wardFeature,
+        parentProvinceCode: selectedRegion.parentCode,
+      }),
+    };
+  }
+
+  const areaKm2 = selectedRegion.areaKm2 ?? selectedDemographics?.areaKm2;
 
   return {
     code: selectedRegion.code,
     name: selectedRegion.name,
     level: selectedRegion.level,
+    ...(areaKm2 !== undefined ? { areaKm2 } : {}),
     isNationalFallback: false,
-    demographics: normalizeDemographics(selectedDemographics, layerProvenance),
-    ecommerce: normalizeEcommerce(selectedEcommerce, layerProvenance),
+    demographics: normalizeDemographics(selectedDemographics, 'official'),
+    ecommerce: normalizeEcommerce(selectedEcommerce, 'official'),
     poiSummary: aggregatePoiSummary(selectedRegion.code, false, poisGeoJson),
   };
 }

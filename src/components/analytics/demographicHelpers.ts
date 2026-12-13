@@ -10,6 +10,7 @@ export type DataProvenance = 'official' | 'estimated' | 'missing';
  */
 export interface DemographicRecord {
   code: string;
+  areaKm2?: number | null;
   population: number | null;
   density: number | null;
   genderRatio: {
@@ -26,6 +27,7 @@ export interface DemographicRecord {
   dataSource?: 'official' | 'estimated';
   sourceLabel?: string;
   referenceYear?: number;
+  estimatedFields?: string[];
 }
 
 export interface AgeChartDatum {
@@ -69,6 +71,15 @@ export function formatCount(value: number | null | undefined, language: Language
   if (!isFiniteNumber(value)) return getMissingDataLabel(language);
   const locale = language === 'vi' ? 'vi-VN' : 'en-US';
   return new Intl.NumberFormat(locale).format(Math.round(value));
+}
+
+export function formatAreaKm2(value: number | null | undefined, language: Language): string {
+  if (!isFiniteNumber(value)) return getMissingDataLabel(language);
+  const locale = language === 'vi' ? 'vi-VN' : 'en-US';
+  return `${new Intl.NumberFormat(locale, {
+    minimumFractionDigits: value < 100 ? 2 : 0,
+    maximumFractionDigits: 2,
+  }).format(value)} km²`;
 }
 
 export function formatPercent(

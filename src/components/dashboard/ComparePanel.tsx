@@ -56,13 +56,14 @@ export function ComparePanel() {
         setRecordsByCode(index);
 
         const list: RegionProperties[] = Object.keys(index)
-          .filter((code) => code !== 'VN')
+          .filter((code) => inferAdminLevelFromCode(code) === 'province')
+          .sort((a, b) => a.localeCompare(b))
           .map(
             (code) =>
               regionsMap[code] ?? {
                 code,
                 name: code,
-                level: inferAdminLevelFromCode(code),
+                level: 'province',
                 center: [106.0, 16.0],
               }
           );
@@ -94,6 +95,54 @@ export function ComparePanel() {
       { key: 'totalRetailSales', label: t.ecommerceMetrics.totalRetailSales },
     ],
     [t]
+  );
+
+  const subIndexRows = useMemo(
+    () => [
+      {
+        key: 'humanResourcesInfra' as const,
+        label: t.drawer.ebiSubHumanResourcesInfra,
+        valA:
+          typeof metricA?.ebiSubIndices?.humanResourcesInfra === 'number' &&
+          Number.isFinite(metricA.ebiSubIndices.humanResourcesInfra)
+            ? metricA.ebiSubIndices.humanResourcesInfra
+            : null,
+        valB:
+          typeof metricB?.ebiSubIndices?.humanResourcesInfra === 'number' &&
+          Number.isFinite(metricB.ebiSubIndices.humanResourcesInfra)
+            ? metricB.ebiSubIndices.humanResourcesInfra
+            : null,
+      },
+      {
+        key: 'b2c' as const,
+        label: t.drawer.ebiSubB2c,
+        valA:
+          typeof metricA?.ebiSubIndices?.b2c === 'number' &&
+          Number.isFinite(metricA.ebiSubIndices.b2c)
+            ? metricA.ebiSubIndices.b2c
+            : null,
+        valB:
+          typeof metricB?.ebiSubIndices?.b2c === 'number' &&
+          Number.isFinite(metricB.ebiSubIndices.b2c)
+            ? metricB.ebiSubIndices.b2c
+            : null,
+      },
+      {
+        key: 'b2b' as const,
+        label: t.drawer.ebiSubB2b,
+        valA:
+          typeof metricA?.ebiSubIndices?.b2b === 'number' &&
+          Number.isFinite(metricA.ebiSubIndices.b2b)
+            ? metricA.ebiSubIndices.b2b
+            : null,
+        valB:
+          typeof metricB?.ebiSubIndices?.b2b === 'number' &&
+          Number.isFinite(metricB.ebiSubIndices.b2b)
+            ? metricB.ebiSubIndices.b2b
+            : null,
+      },
+    ],
+    [t, metricA, metricB]
   );
 
   if (!isCompareMode) return null;
@@ -272,10 +321,19 @@ export function ComparePanel() {
 
               <div className="grid grid-cols-2 gap-2 text-xs">
                 <div>
-                  <div className="font-bold text-indigo-600 dark:text-indigo-400">
-                    {codeA
-                      ? formatMetricValue(delta.valueA, row.key, language)
-                      : '---'}
+                  <div className="font-bold text-indigo-600 dark:text-indigo-400 flex items-center gap-1.5 flex-wrap">
+                    <span>
+                      {codeA
+                        ? formatMetricValue(delta.valueA, row.key, language)
+                        : '---'}
+                    </span>
+                    {row.key === 'ebiScore' &&
+                      typeof metricA?.ebiRank === 'number' &&
+                      Number.isFinite(metricA.ebiRank) && (
+                        <span className="text-[10px] font-semibold px-1.5 py-0.2 rounded bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300">
+                          #{metricA.ebiRank}/34
+                        </span>
+                      )}
                   </div>
                   <div className="h-1.5 w-full bg-zinc-200 dark:bg-zinc-700 rounded-full mt-1 overflow-hidden">
                     <div
@@ -285,10 +343,19 @@ export function ComparePanel() {
                   </div>
                 </div>
                 <div>
-                  <div className="font-bold text-amber-600 dark:text-amber-400">
-                    {codeB
-                      ? formatMetricValue(delta.valueB, row.key, language)
-                      : '---'}
+                  <div className="font-bold text-amber-600 dark:text-amber-400 flex items-center gap-1.5 flex-wrap">
+                    <span>
+                      {codeB
+                        ? formatMetricValue(delta.valueB, row.key, language)
+                        : '---'}
+                    </span>
+                    {row.key === 'ebiScore' &&
+                      typeof metricB?.ebiRank === 'number' &&
+                      Number.isFinite(metricB.ebiRank) && (
+                        <span className="text-[10px] font-semibold px-1.5 py-0.2 rounded bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300">
+                          #{metricB.ebiRank}/34
+                        </span>
+                      )}
                   </div>
                   <div className="h-1.5 w-full bg-zinc-200 dark:bg-zinc-700 rounded-full mt-1 overflow-hidden">
                     <div
@@ -301,6 +368,71 @@ export function ComparePanel() {
             </div>
           );
         })}
+
+        {/* EBI 2026 Sub-Indices Comparison */}
+        {(metricA?.ebiSubIndices || metricB?.ebiSubIndices) && (
+          <div className="p-3 rounded-xl bg-zinc-50 dark:bg-zinc-800/50 border border-zinc-100 dark:border-zinc-800 space-y-2.5">
+            <div className="text-xs font-semibold text-zinc-700 dark:text-zinc-200">
+              {t.drawer.ebiSubIndicesTitle}
+            </div>
+            {subIndexRows.map((sub) => {
+              const hasBoth = sub.valA !== null && sub.valB !== null;
+              const leader = !hasBoth
+                ? 'na'
+                : sub.valA! > sub.valB!
+                ? 'A'
+                : sub.valB! > sub.valA!
+                ? 'B'
+                : 'tie';
+              const absDiff = hasBoth ? Math.abs(sub.valA! - sub.valB!) : null;
+              const barA = sub.valA !== null ? Math.min(100, Math.max(0, sub.valA)) : 0;
+              const barB = sub.valB !== null ? Math.min(100, Math.max(0, sub.valB)) : 0;
+
+              return (
+                <div key={sub.key} className="space-y-1">
+                  <div className="flex items-center justify-between gap-2 text-[11px]">
+                    <span className="font-medium text-zinc-600 dark:text-zinc-300">
+                      {sub.label}
+                    </span>
+                    {leader !== 'na' && (
+                      <span className="text-[10px] font-semibold text-indigo-600 dark:text-indigo-400">
+                        {leader === 'tie'
+                          ? t.compare.tieLabel
+                          : `${leader} ${t.compare.leaderBadge}${
+                              absDiff !== null ? ` (+${absDiff.toFixed(1)})` : ''
+                            }`}
+                      </span>
+                    )}
+                  </div>
+                  <div className="grid grid-cols-2 gap-2 text-[11px]">
+                    <div>
+                      <div className="font-bold text-indigo-600 dark:text-indigo-400 tabular-nums">
+                        {codeA ? (sub.valA !== null ? sub.valA.toFixed(1) : '---') : '---'}
+                      </div>
+                      <div className="h-1 w-full bg-zinc-200 dark:bg-zinc-700 rounded-full mt-0.5 overflow-hidden">
+                        <div
+                          className="h-full bg-indigo-500 rounded-full transition-all"
+                          style={{ width: `${barA}%` }}
+                        />
+                      </div>
+                    </div>
+                    <div>
+                      <div className="font-bold text-amber-600 dark:text-amber-400 tabular-nums">
+                        {codeB ? (sub.valB !== null ? sub.valB.toFixed(1) : '---') : '---'}
+                      </div>
+                      <div className="h-1 w-full bg-zinc-200 dark:bg-zinc-700 rounded-full mt-0.5 overflow-hidden">
+                        <div
+                          className="h-full bg-amber-500 rounded-full transition-all"
+                          style={{ width: `${barB}%` }}
+                        />
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
 
         {/* Top Online Categories Side-by-Side */}
         {(metricA || metricB) && (
