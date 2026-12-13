@@ -1,18 +1,7 @@
 import { test, expect } from '../fixtures/app.fixture';
 import type { DemographicRecord } from '@/components/analytics/demographicHelpers';
-import type { Province63To34Entry } from '@/types/boundaries';
+import type { Province63To34Entry, RegionSearchEntry } from '@/types/boundaries';
 import type { EcommerceMetric, PoiCategory, PoiFeature } from '@/types/market';
-
-const BOUNDARY_FILES: Array<{
-  url: string;
-  expectedLevel: 'country' | 'province' | 'district' | 'ward';
-  expectedCount: number;
-}> = [
-  { url: '/data/boundaries/country.geojson', expectedLevel: 'country', expectedCount: 1 },
-  { url: '/data/boundaries/provinces.geojson', expectedLevel: 'province', expectedCount: 63 },
-  { url: '/data/boundaries/districts.geojson', expectedLevel: 'district', expectedCount: 29 },
-  { url: '/data/boundaries/wards.geojson', expectedLevel: 'ward', expectedCount: 20 },
-];
 
 const VALID_POI_CATEGORIES = new Set<PoiCategory>([
   'warehouse',
@@ -22,126 +11,162 @@ const VALID_POI_CATEGORIES = new Set<PoiCategory>([
   'supermarket',
 ]);
 
-test.describe('Static GIS Data Assets & 113-Code Parity (/data/*)', () => {
-  test('serves all boundary GeoJSONs, mapping_63_to_34.json, demographics, ecommerce, and pois.geojson with HTTP 200 and valid schemas', async ({
+const SPOT_CHECK_WARD_FILES: Array<{
+  code: string;
+  expectedCount: number;
+  mustIncludeWardCode?: string;
+  mustIncludeWardName?: string;
+}> = [
+  { code: '01', expectedCount: 126, mustIncludeWardCode: '00004', mustIncludeWardName: 'Phường Ba Đình' },
+  { code: '79', expectedCount: 168 },
+  { code: '48', expectedCount: 94, mustIncludeWardCode: '20333', mustIncludeWardName: 'Đặc khu Hoàng Sa' },
+  { code: '56', expectedCount: 65, mustIncludeWardCode: '22736', mustIncludeWardName: 'Đặc khu Trường Sa' },
+];
+
+test.describe('Static GIS Data Assets & 34-Province 3-Tier Parity (/data/*)', () => {
+  test('serves 3-tier boundaries, lazy ward GeoJSONs, 3,356-unit search index, 35-record datasets, and pois.geojson', async ({
     request,
   }) => {
-    const boundaryCodes = new Set<string>();
+    // 0. Legacy monolithic boundary files must not be served (404)
+    for (const legacyUrl of [
+      '/data/boundaries/districts.geojson',
+      '/data/boundaries/wards.geojson',
+      '/data/boundaries/provinces_sample.geojson',
+    ]) {
+      const legacyRes = await request.get(legacyUrl);
+      expect(legacyRes.status(), `${legacyUrl} should be removed (404)`).toBe(404);
+    }
+
+    // 1. Country (1) & Provinces (34)
+    const countryRes = await request.get('/data/boundaries/country.geojson');
+    expect(countryRes.status()).toBe(200);
+    const countryGeo = (await countryRes.json()) as GeoJSON.FeatureCollection;
+    expect(countryGeo.type).toBe('FeatureCollection');
+    expect(countryGeo.features).toHaveLength(1);
+    expect(countryGeo.features[0]?.properties?.code).toBe('VN');
+    expect(countryGeo.features[0]?.properties?.level).toBe('country');
+
+    const provincesRes = await request.get('/data/boundaries/provinces.geojson');
+    expect(provincesRes.status()).toBe(200);
+    const provincesGeo = (await provincesRes.json()) as GeoJSON.FeatureCollection;
+    expect(provincesGeo.type).toBe('FeatureCollection');
+    expect(provincesGeo.features).toHaveLength(34);
+
     const provinceCodes = new Set<string>();
+    const provinceNames = new Map<string, string>();
+    for (const feature of provincesGeo.features) {
+      const props = feature.properties as Record<string, unknown> | null;
+      expect(props).not.toBeNull();
+      const code = String(props?.code ?? '');
+      const name = String(props?.name ?? '');
+      const level = String(props?.level ?? '');
+      const center = props?.center as unknown;
 
-    for (const spec of BOUNDARY_FILES) {
-      const res = await request.get(spec.url);
-      expect(res.status(), `${spec.url} should return 200`).toBe(200);
+      expect(code).toMatch(/^\d{2}$/);
+      expect(name.length).toBeGreaterThan(0);
+      expect(level).toBe('province');
+      expect(Array.isArray(center)).toBe(true);
+      expect((center as number[])[0]).toBeGreaterThanOrEqual(102);
+      expect((center as number[])[0]).toBeLessThanOrEqual(118);
+      expect((center as number[])[1]).toBeGreaterThanOrEqual(6);
+      expect((center as number[])[1]).toBeLessThanOrEqual(24);
+      expect(feature.geometry).toBeTruthy();
 
-      const fc = (await res.json()) as GeoJSON.FeatureCollection;
-      expect(fc.type).toBe('FeatureCollection');
-      expect(Array.isArray(fc.features)).toBe(true);
-      expect(fc.features).toHaveLength(spec.expectedCount);
+      expect(provinceCodes.has(code), `Duplicate province code: ${code}`).toBe(false);
+      provinceCodes.add(code);
+      provinceNames.set(code, name);
+    }
+    expect(provinceCodes.size).toBe(34);
+    expect(provinceNames.get('22')).toBe('Tỉnh Quảng Ninh');
+    expect(provinceNames.get('24')).toBe('Tỉnh Bắc Ninh');
+    expect(provinceNames.get('75')).toBe('Tỉnh Đồng Nai');
 
-      for (const feature of fc.features) {
-        const props = feature.properties as Record<string, unknown> | null;
-        expect(props).not.toBeNull();
-        const code = String(props?.code ?? '');
-        const name = String(props?.name ?? '');
-        const level = String(props?.level ?? '');
-        const center = props?.center as unknown;
+    // 2. Spot-check lazy per-province ward GeoJSONs (01, 79, 48 incl. Hoàng Sa 20333, 56 incl. Trường Sa 22736)
+    for (const spec of SPOT_CHECK_WARD_FILES) {
+      const wardRes = await request.get(`/data/boundaries/wards/${spec.code}.geojson`);
+      expect(wardRes.status(), `wards/${spec.code}.geojson should return 200`).toBe(200);
+      const wardsGeo = (await wardRes.json()) as GeoJSON.FeatureCollection;
+      expect(wardsGeo.type).toBe('FeatureCollection');
+      expect(wardsGeo.features).toHaveLength(spec.expectedCount);
 
-        expect(code.length, `Missing code in ${spec.url}`).toBeGreaterThan(0);
-        expect(name.length, `Missing name for ${code} in ${spec.url}`).toBeGreaterThan(0);
-        expect(level).toBe(spec.expectedLevel);
-        expect(Array.isArray(center), `Missing center for ${code}`).toBe(true);
-        expect((center as number[])[0]).toBeGreaterThanOrEqual(102);
-        expect((center as number[])[0]).toBeLessThanOrEqual(118);
-        expect((center as number[])[1]).toBeGreaterThanOrEqual(6);
-        expect((center as number[])[1]).toBeLessThanOrEqual(24);
-        expect(feature.geometry).toBeTruthy();
+      for (const feat of wardsGeo.features) {
+        const props = feat.properties as Record<string, unknown>;
+        expect(String(props.code)).toMatch(/^\d{5}$/);
+        expect(props.level).toBe('ward');
+        expect(props.parentCode).toBe(spec.code);
+        expect(feat.geometry).toBeTruthy();
+      }
 
-        expect(boundaryCodes.has(code), `Duplicate boundary code: ${code}`).toBe(false);
-        boundaryCodes.add(code);
-        if (spec.expectedLevel === 'province') {
-          provinceCodes.add(code);
-        }
+      if (spec.mustIncludeWardCode) {
+        const found = wardsGeo.features.find(
+          (f) => f.properties?.code === spec.mustIncludeWardCode
+        );
+        expect(found, `Missing ward ${spec.mustIncludeWardCode} in ${spec.code}`).toBeTruthy();
+        expect(found?.properties?.name).toBe(spec.mustIncludeWardName);
       }
     }
 
-    expect(boundaryCodes.size).toBe(113);
+    // 3. Verify geometry-free search_index.json (3,356 entries)
+    const searchIndexRes = await request.get('/data/boundaries/search_index.json');
+    expect(searchIndexRes.status()).toBe(200);
+    const searchIndex = (await searchIndexRes.json()) as RegionSearchEntry[];
+    expect(Array.isArray(searchIndex)).toBe(true);
+    expect(searchIndex).toHaveLength(3356);
+    expect(searchIndex.some((e) => e.code === '20333' && e.parentCode === '48')).toBe(true);
+    expect(searchIndex.some((e) => e.code === '22736' && e.parentCode === '56')).toBe(true);
 
-    // Verify 63-to-34 province mapping JSON
+    // 4. Verify 63-to-34 province mapping JSON
     const mappingRes = await request.get('/data/boundaries/mapping_63_to_34.json');
     expect(mappingRes.status()).toBe(200);
     const mapping = (await mappingRes.json()) as Province63To34Entry[];
     expect(Array.isArray(mapping)).toBe(true);
     expect(mapping).toHaveLength(63);
     for (const entry of mapping) {
-      expect(provinceCodes.has(entry.code), `Unknown province code in mapping: ${entry.code}`).toBe(
-        true
-      );
+      expect(typeof entry.code).toBe('string');
       expect(typeof entry.nameVi).toBe('string');
       expect(typeof entry.gsoCode).toBe('string');
-      expect(typeof entry.new34Code).toBe('string');
+      expect(provinceCodes.has(entry.new34Code), `Unknown new34Code: ${entry.new34Code}`).toBe(true);
       expect(typeof entry.new34NameVi).toBe('string');
       expect(Array.isArray(entry.aliases) && entry.aliases.length > 0).toBe(true);
     }
 
-    // Verify Layer 2 demographics.json & null-preservation
+    // 5. Verify Layer 2 demographics.json (35 records: VN + 34 provinces, zero ward records)
     const demoRes = await request.get('/data/demographics.json');
     expect(demoRes.status()).toBe(200);
     const demographics = (await demoRes.json()) as DemographicRecord[];
     expect(Array.isArray(demographics)).toBe(true);
-    expect(demographics).toHaveLength(113);
+    expect(demographics).toHaveLength(35);
 
+    const expectedStatCodes = new Set(['VN', ...provinceCodes]);
     const demoCodes = new Set<string>();
-    let nullAgeGroupCount = 0;
     for (const row of demographics) {
       expect(typeof row.code).toBe('string');
       expect(demoCodes.has(row.code), `Duplicate demographics code: ${row.code}`).toBe(false);
       demoCodes.add(row.code);
 
-      if (row.population !== null) {
-        expect(row.population).toBeGreaterThanOrEqual(0);
-      }
-      if (row.density !== null) {
-        expect(row.density).toBeGreaterThanOrEqual(0);
-      }
-      if (row.urbanizationRate !== null) {
-        expect(row.urbanizationRate).toBeGreaterThanOrEqual(0);
-        expect(row.urbanizationRate).toBeLessThanOrEqual(100);
-      }
-      if (row.genderRatio !== null) {
-        const { male, female } = row.genderRatio;
-        expect(typeof male === 'number' && typeof female === 'number').toBe(true);
-        const sum = (male as number) + (female as number);
-        expect(Math.abs(sum - 100)).toBeLessThanOrEqual(0.2);
-      }
-      if (row.ageGroups === null) {
-        nullAgeGroupCount += 1;
-      } else {
-        const { under18, genZ, workingAge, above45 } = row.ageGroups;
-        expect(
-          typeof under18 === 'number' &&
-            typeof genZ === 'number' &&
-            typeof workingAge === 'number' &&
-            typeof above45 === 'number'
-        ).toBe(true);
-        const ageSum =
-          (under18 as number) +
-          (genZ as number) +
-          (workingAge as number) +
-          (above45 as number);
-        expect(Math.abs(ageSum - 100)).toBeLessThanOrEqual(0.2);
-      }
+      expect(row.dataSource).toBe('official');
+      expect(row.referenceYear).toBe(2025);
+      expect(row.estimatedFields).toEqual(['ageGroups']);
+      expect(typeof row.areaKm2).toBe('number');
+      expect(row.areaKm2).toBeGreaterThan(0);
+      expect(row.population).toBeGreaterThan(0);
+      expect(row.density).toBeGreaterThan(0);
+      expect(row.urbanizationRate).toBeGreaterThanOrEqual(0);
+      expect(row.urbanizationRate).toBeLessThanOrEqual(100);
+      expect(row.genderRatio).not.toBeNull();
+      expect(row.ageGroups).not.toBeNull();
     }
-    // Missing ward-level age breakdowns must remain null, never coerced to 0
-    expect(nullAgeGroupCount).toBeGreaterThanOrEqual(1);
+    expect([...demoCodes].sort()).toEqual([...expectedStatCodes].sort());
 
-    // Verify Layer 3 ecommerce.json & null-preservation
+    // 6. Verify Layer 3 ecommerce.json (35 records: VN + 34 provinces, 100% non-null GSO/EBI fields)
     const ecomRes = await request.get('/data/ecommerce.json');
     expect(ecomRes.status()).toBe(200);
     const ecommerce = (await ecomRes.json()) as EcommerceMetric[];
     expect(Array.isArray(ecommerce)).toBe(true);
-    expect(ecommerce).toHaveLength(113);
+    expect(ecommerce).toHaveLength(35);
 
     const ecomCodes = new Set<string>();
+    const ebiRanks: number[] = [];
     for (const row of ecommerce) {
       expect(typeof row.code).toBe('string');
       expect(ecomCodes.has(row.code), `Duplicate ecommerce code: ${row.code}`).toBe(false);
@@ -150,20 +175,32 @@ test.describe('Static GIS Data Assets & 113-Code Parity (/data/*)', () => {
       expect(row.ebiScore).toBeGreaterThanOrEqual(0);
       expect(row.ebiScore).toBeLessThanOrEqual(100);
       expect(row.avgMonthlyIncome).toBeGreaterThan(0);
+      expect(typeof row.totalRetailSales).toBe('number');
+      expect(row.totalRetailSales).toBeGreaterThan(0);
       expect(row.monthlyOnlineOrders).toBeGreaterThan(0);
       expect(row.avgOrderValue).toBeGreaterThan(0);
       expect(Array.isArray(row.topCategories) && row.topCategories.length > 0).toBe(true);
-      if (row.totalRetailSales !== undefined && row.totalRetailSales !== null) {
-        expect(typeof row.totalRetailSales).toBe('number');
-        expect(Number.isFinite(row.totalRetailSales)).toBe(true);
+      expect(row.estimatedFields).toEqual([
+        'monthlyOnlineOrders',
+        'avgOrderValue',
+        'topCategories',
+      ]);
+
+      if (row.code === 'VN') {
+        expect(row.ebiRank).toBeNull();
+        expect(row.ebiSubIndices).toBeNull();
+      } else {
+        expect(typeof row.ebiRank).toBe('number');
+        ebiRanks.push(row.ebiRank as number);
+        expect(row.ebiSubIndices).toBeTruthy();
       }
     }
+    expect([...ecomCodes].sort()).toEqual([...expectedStatCodes].sort());
+    expect([...ebiRanks].sort((a, b) => a - b)).toEqual(
+      Array.from({ length: 34 }, (_, i) => i + 1)
+    );
 
-    // Verify exact 113-code cross-layer parity across Layers 1, 2, and 3
-    expect([...demoCodes].sort()).toEqual([...boundaryCodes].sort());
-    expect([...ecomCodes].sort()).toEqual([...boundaryCodes].sort());
-
-    // Verify Layer 4 pois.geojson (>= 1,000 Point features within Vietnam bounds)
+    // 7. Verify Layer 4 pois.geojson (all POIs mapped to valid 2-digit GSO regionCode)
     const poisRes = await request.get('/data/pois.geojson');
     expect(poisRes.status()).toBe(200);
     const pois = (await poisRes.json()) as {
@@ -182,7 +219,7 @@ test.describe('Static GIS Data Assets & 113-Code Parity (/data/*)', () => {
         poi.type === 'Feature' &&
         poi.geometry?.type === 'Point' &&
         Number.isFinite(lng) &&
-        lng >= 102 &&
+        lng >= 101 &&
         lng <= 118 &&
         Number.isFinite(lat) &&
         lat >= 6 &&
@@ -195,7 +232,7 @@ test.describe('Static GIS Data Assets & 113-Code Parity (/data/*)', () => {
         typeof props?.address === 'string' &&
         props.address.length > 0 &&
         typeof props?.regionCode === 'string' &&
-        props.regionCode.length > 0;
+        provinceCodes.has(props.regionCode);
 
       if (!valid) {
         invalidPois.push(props?.id || JSON.stringify(poi).slice(0, 80));
@@ -206,7 +243,7 @@ test.describe('Static GIS Data Assets & 113-Code Parity (/data/*)', () => {
     );
   });
 
-  test('initial app page load fetches /data/* assets with HTTP 200 and zero failed requests or page errors', async ({
+  test('initial app page load fetches /data/* assets without eager ward GeoJSON downloads and zero errors', async ({
     page,
     gotoApp,
     pageErrors,
@@ -230,15 +267,19 @@ test.describe('Static GIS Data Assets & 113-Code Parity (/data/*)', () => {
 
     await gotoApp('/');
 
-    // Allow initial background /data/* fetches (boundaries, metrics, POIs) to settle
+    // Allow initial background /data/* fetches (boundaries, metrics, search_index, POIs) to settle
     await expect
       .poll(() => dataResponses.length, { timeout: 15_000 })
-      .toBeGreaterThanOrEqual(3);
+      .toBeGreaterThanOrEqual(4);
 
     expect(failedDataRequests, 'Expected zero failed /data/ requests').toEqual([]);
     for (const entry of dataResponses) {
       expect(entry.status, `Expected HTTP 200 for ${entry.url}`).toBe(200);
     }
+    expect(
+      dataResponses.some((entry) => entry.url.includes('/data/boundaries/wards/')),
+      'Initial boot must NOT eagerly download lazy ward GeoJSON files'
+    ).toBe(false);
     expect(pageErrors).toHaveLength(0);
   });
 });

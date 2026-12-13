@@ -50,7 +50,7 @@ test.describe('Map Layer Controls & MapLegend Synchronization', () => {
     await dashboard.setPopulationMetricMode('population');
     await expect(dashboard.mapLegend).toContainText('Quy mô Dân số');
     await expect(dashboard.mapLegend).toContainText('người');
-    for (const tick of ['0', '1.5M', '6M', '9.5M+']) {
+    for (const tick of ['0', '1.5M', '6M', '14M+']) {
       await expect(dashboard.mapLegend).toContainText(tick);
     }
 
@@ -98,10 +98,12 @@ test.describe('Map Layer Controls & MapLegend Synchronization', () => {
     await expect(dashboard.mapLegend).toContainText('Thu nhập TB/người/tháng');
     await expect(dashboard.mapLegend).toContainText('M VND/mo');
 
-    // Select totalRetailSales
+    // Select totalRetailSales -> verify real formatted legend stops (B VND + T stops, not fallback Low/Med/High)
     await retailButton.click();
     await expect(dashboard.mapLegend).toContainText('Tổng mức bán lẻ HH & DV');
     await expect(dashboard.mapLegend).toContainText('B VND');
+    await expect(dashboard.mapLegend).toContainText('1585.7T');
+    await expect(dashboard.mapLegend).not.toContainText('Thấp');
 
     // Switch back to ebiScore
     await ebiButton.click();

@@ -7,6 +7,7 @@ import {
   computeCoreShoppers,
   computeSexRatioPer100Female,
   DemographicRecord,
+  formatAreaKm2,
   formatCount,
   formatCurrencyVnd,
   formatPercent,
@@ -26,15 +27,17 @@ import {
 import type { EcommerceMetric } from '@/types/market';
 
 const FULL_PROVINCE: DemographicRecord = {
-  code: 'VN-HN',
-  population: 8587100,
-  density: 2556,
+  code: '01',
+  areaKm2: 3359.84,
+  population: 8857530,
+  density: 2636.3,
   genderRatio: { male: 49.6, female: 50.4 },
   ageGroups: { under18: 22.5, genZ: 18.2, workingAge: 44.8, above45: 14.5 },
   urbanizationRate: 49.2,
   dataSource: 'official',
-  sourceLabel: 'Tổng cục Thống kê (Niên giám Thống kê 2024)',
-  referenceYear: 2024,
+  sourceLabel: 'Cục Thống kê / GSO (Niên giám 2025)',
+  referenceYear: 2025,
+  estimatedFields: ['ageGroups'],
 };
 
 describe('demographicHelpers — null safety & formatting', () => {
@@ -68,6 +71,11 @@ describe('demographicHelpers — null safety & formatting', () => {
     assert.equal(formatCurrencyVnd(8374000, 'en'), '8.4 M VND');
     assert.equal(formatCurrencyVnd(310000, 'vi'), '310 k VNĐ');
     assert.equal(formatCurrencyVnd(310000, 'en'), '310 k VND');
+
+    assert.equal(formatAreaKm2(null, 'vi'), 'Chưa có dữ liệu');
+    assert.equal(formatAreaKm2(undefined, 'en'), 'No data');
+    assert.equal(formatAreaKm2(2.97, 'en'), '2.97 km²');
+    assert.equal(formatAreaKm2(3359.84, 'en'), '3,359.84 km²');
   });
 });
 
@@ -92,9 +100,9 @@ describe('demographicHelpers — resolveDemographicProvenance & provenance label
     assert.equal(resolveDemographicProvenance(estimatedProvince, 'province'), 'estimated');
   });
 
-  it('infers official for country/province and estimated for district/ward when dataSource is omitted', () => {
+  it('infers official for country/province and estimated for ward when dataSource is omitted', () => {
     const noSource: DemographicRecord = {
-      code: 'VN-01',
+      code: '00004',
       population: 500000,
       density: 60,
       genderRatio: { male: 50, female: 50 },
@@ -104,16 +112,16 @@ describe('demographicHelpers — resolveDemographicProvenance & provenance label
 
     assert.equal(resolveDemographicProvenance(noSource, 'country'), 'official');
     assert.equal(resolveDemographicProvenance(noSource, 'province'), 'official');
-    assert.equal(resolveDemographicProvenance(noSource, 'district'), 'estimated');
     assert.equal(resolveDemographicProvenance(noSource, 'ward'), 'estimated');
     assert.equal(resolveDemographicProvenance(noSource, undefined), 'estimated');
   });
 
   it('resolves ecommerce provenance and localized provenance labels', () => {
     const sampleEcom: EcommerceMetric = {
-      code: 'VN-HN',
+      code: '01',
       ebiScore: 87.5,
-      avgMonthlyIncome: 8374000,
+      avgMonthlyIncome: 8374250,
+      totalRetailSales: 780610.2,
       monthlyOnlineOrders: 4.9,
       avgOrderValue: 310000,
       topCategories: [],
@@ -135,7 +143,7 @@ describe('demographicHelpers — computeCoreShoppers & buildAgeChartData', () =>
   it('computes core 18-45 cohort percentage and headcount when complete', () => {
     const result = computeCoreShoppers(FULL_PROVINCE);
     assert.equal(result.pct, 63);
-    assert.equal(result.count, Math.round((8587100 * 63) / 100));
+    assert.equal(result.count, Math.round((8857530 * 63) / 100));
   });
 
   it('returns null coreShoppers when ageGroups is null or partially missing genZ/workingAge', () => {
@@ -243,6 +251,8 @@ describe('populationConstants — shared scales & geometry helpers', () => {
     for (let i = 1; i < POPULATION_TOTAL_STOPS.length; i++) {
       assert.ok(POPULATION_TOTAL_STOPS[i].value > POPULATION_TOTAL_STOPS[i - 1].value);
     }
+    assert.equal(POPULATION_TOTAL_STOPS[POPULATION_TOTAL_STOPS.length - 1]?.value, 14_000_000);
+    assert.equal(POPULATION_TOTAL_STOPS[POPULATION_TOTAL_STOPS.length - 1]?.label, '14M+');
     const gradient = buildLinearGradientCss(POPULATION_DENSITY_STOPS);
     assert.ok(gradient.startsWith('linear-gradient(to right, '));
     assert.ok(gradient.includes('#c2410c'));

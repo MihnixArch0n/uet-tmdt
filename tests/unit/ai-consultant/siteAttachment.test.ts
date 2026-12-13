@@ -8,7 +8,7 @@ const sampleBoundary: GeoJSON.FeatureCollection = {
   features: [
     {
       type: 'Feature',
-      properties: { code: 'VN-HN', name: 'Hà Nội', level: 'province' },
+      properties: { code: '01', name: 'Thành phố Hà Nội', level: 'province' },
       geometry: {
         type: 'Polygon',
         coordinates: [
@@ -26,8 +26,8 @@ const sampleBoundary: GeoJSON.FeatureCollection = {
 };
 
 const hanoiRegion: RegionProperties = {
-  code: 'VN-HN',
-  name: 'Hà Nội',
+  code: '01',
+  name: 'Thành phố Hà Nội',
   level: 'province',
   center: [105.8, 21.02],
 };
@@ -58,15 +58,16 @@ describe('isSitePointWithinRegion', () => {
 
   it('falls back to radius distance check when boundary polygon is unavailable', () => {
     const wardRegion: RegionProperties = {
-      code: '00001',
-      name: 'Phường Dịch Vọng',
+      code: '00004',
+      name: 'Phường Ba Đình',
       level: 'ward',
-      center: [105.79, 21.03],
+      parentCode: '01',
+      center: [105.838, 21.038],
     };
 
     // ~2km away from ward center (within 10km ward fallback radius)
     assert.equal(
-      isSitePointWithinRegion([105.8, 21.04], wardRegion, null),
+      isSitePointWithinRegion([105.84, 21.04], wardRegion, null),
       true
     );
     // ~1,100km away (outside 10km ward fallback radius)

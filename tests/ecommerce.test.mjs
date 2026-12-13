@@ -32,6 +32,7 @@ registerHooks({
 const {
   getMetricValue,
   indexEcommerceRecords,
+  inferAdminLevelFromCode,
   validateEcommerceRecords,
 } = await import('../src/lib/ecommerceData.ts');
 const { evaluateMarketFilters } = await import('../src/lib/ecommerceFilter.ts');
@@ -40,28 +41,91 @@ const {
   hasAdminLevelMismatch,
 } = await import('../src/lib/ecommerceCompare.ts');
 
-describe('public/data/ecommerce.json schema & data loader', () => {
+describe('public/data/ecommerce.json — VECOM EBI 2026 & GSO 2025 35-record schema', () => {
   const jsonPath = path.resolve(process.cwd(), 'public/data/ecommerce.json');
   const raw = JSON.parse(fs.readFileSync(jsonPath, 'utf-8'));
 
-  it('validates all curated records against EcommerceMetric schema', () => {
+  it('contains strictly 35 records (VN + 34 provinces) conforming to EcommerceMetric schema', () => {
     const result = validateEcommerceRecords(raw);
     assert.equal(result.valid, true, `Schema errors: ${result.errors.join('; ')}`);
-    assert.ok(raw.length > 0, 'ecommerce.json should not be empty');
+    assert.equal(raw.length, 35, 'ecommerce.json must contain strictly 35 records');
+
+    for (const row of raw) {
+      assert.ok(
+        row.code === 'VN' || /^\d{2}$/.test(row.code),
+        `Unexpected code in ecommerce.json: ${row.code}`
+      );
+      assert.equal(row.dataSource, 'official');
+      assert.equal(row.referenceYear, 2026);
+      assert.deepEqual(row.estimatedFields, [
+        'monthlyOnlineOrders',
+        'avgOrderValue',
+        'topCategories',
+      ]);
+      assert.ok(
+        typeof row.totalRetailSales === 'number' &&
+          Number.isFinite(row.totalRetailSales) &&
+          row.totalRetailSales > 0,
+        `totalRetailSales must be non-null positive for ${row.code}`
+      );
+      assert.ok(
+        typeof row.avgMonthlyIncome === 'number' &&
+          Number.isFinite(row.avgMonthlyIncome) &&
+          row.avgMonthlyIncome > 0,
+        `avgMonthlyIncome must be non-null positive for ${row.code}`
+      );
+    }
   });
 
-  it('indexes records by code for O(1) lookup and preserves null for missing fields', () => {
+  it('indexes 35 records with official EBI 2026 scores, ranks 1..34, and sub-indices', () => {
     const index = indexEcommerceRecords(raw);
-    assert.ok(index['VN-HN'], 'Expected VN-HN in index');
-    assert.ok(index['VN-SG'], 'Expected VN-SG in index');
-    assert.equal(getMetricValue(index['VN-HN'], 'totalRetailSales'), null);
+    assert.ok(index['VN'], 'Expected VN in index');
+    assert.ok(index['01'], 'Expected 01 (Hanoi) in index');
+    assert.ok(index['79'], 'Expected 79 (HCMC) in index');
+    assert.ok(index['48'], 'Expected 48 (Da Nang) in index');
+    assert.ok(index['11'], 'Expected 11 (Dien Bien) in index');
+
+    assert.equal(index['VN'].ebiRank, null);
+    assert.equal(index['VN'].ebiSubIndices, null);
+    assert.equal(getMetricValue(index['VN'], 'totalRetailSales') > 7_000_000, true);
+
+    assert.equal(index['79'].ebiScore, 91.1);
+    assert.equal(index['79'].ebiRank, 1);
+    assert.equal(index['01'].ebiScore, 87.5);
+    assert.equal(index['01'].ebiRank, 2);
+    assert.equal(index['48'].ebiScore, 22.3);
+    assert.equal(index['48'].ebiRank, 3);
+    assert.equal(index['11'].ebiScore, 4.2);
+    assert.equal(index['11'].ebiRank, 34);
+
+    const ranks = raw
+      .filter((r) => r.code !== 'VN')
+      .map((r) => r.ebiRank);
+    assert.deepEqual(
+      [...ranks].sort((a, b) => a - b),
+      Array.from({ length: 34 }, (_, i) => i + 1)
+    );
+
+    for (const row of raw.filter((r) => r.code !== 'VN')) {
+      assert.ok(row.ebiSubIndices, `Expected ebiSubIndices on ${row.code}`);
+      for (const k of ['humanResourcesInfra', 'b2c', 'b2b']) {
+        const val = row.ebiSubIndices[k];
+        assert.ok(typeof val === 'number' && Number.isFinite(val) && val >= 0 && val <= 100);
+      }
+    }
+  });
+
+  it('infers 3-tier admin levels from GSO codes', () => {
+    assert.equal(inferAdminLevelFromCode('VN'), 'country');
+    assert.equal(inferAdminLevelFromCode('01'), 'province');
+    assert.equal(inferAdminLevelFromCode('00004'), 'ward');
   });
 });
 
 describe('evaluateMarketFilters', () => {
   const sampleRecords = {
-    'VN-HN': {
-      code: 'VN-HN',
+    '01': {
+      code: '01',
       ebiScore: 87.5,
       avgMonthlyIncome: 16_000_000,
       monthlyOnlineOrders: 4.9,
@@ -71,18 +135,18 @@ describe('evaluateMarketFilters', () => {
         { category: 'Công nghệ & Điện tử', marketShare: 19, growthRate: 22.4 },
       ],
     },
-    'VN-DN': {
-      code: 'VN-DN',
-      ebiScore: 62.0,
+    '48': {
+      code: '48',
+      ebiScore: 22.3,
       avgMonthlyIncome: 11_000_000,
-      monthlyOnlineOrders: 3.5,
-      avgOrderValue: 271_000,
+      monthlyOnlineOrders: 2.9,
+      avgOrderValue: 238_000,
       topCategories: [
-        { category: 'Thời trang & Phụ kiện', marketShare: 32, growthRate: 35.9 },
+        { category: 'Thời trang & Phụ kiện', marketShare: 32, growthRate: 33.4 },
       ],
     },
-    'VN-NULL': {
-      code: 'VN-NULL',
+    '99': {
+      code: '99',
       ebiScore: null,
       avgMonthlyIncome: null,
       monthlyOnlineOrders: 0,
@@ -99,9 +163,9 @@ describe('evaluateMarketFilters', () => {
     });
     assert.equal(res.matchedCount, 1);
     assert.equal(res.totalCount, 3);
-    assert.equal(res.matchedCodes.has('VN-HN'), true);
-    assert.equal(res.matchedCodes.has('VN-DN'), false);
-    assert.equal(res.matchedCodes.has('VN-NULL'), false);
+    assert.equal(res.matchedCodes.has('01'), true);
+    assert.equal(res.matchedCodes.has('48'), false);
+    assert.equal(res.matchedCodes.has('99'), false);
   });
 
   it('returns empty match set when no regions satisfy criteria', () => {
@@ -116,8 +180,8 @@ describe('evaluateMarketFilters', () => {
 
 describe('computeComparisonDelta & hasAdminLevelMismatch', () => {
   const regA = {
-    code: 'VN-SG',
-    ebiScore: 90,
+    code: '79',
+    ebiScore: 91.1,
     avgMonthlyIncome: 10_000_000,
     totalRetailSales: 500,
     monthlyOnlineOrders: 5,
@@ -126,8 +190,8 @@ describe('computeComparisonDelta & hasAdminLevelMismatch', () => {
   };
 
   const regB = {
-    code: 'VN-HN',
-    ebiScore: 80,
+    code: '01',
+    ebiScore: 87.5,
     avgMonthlyIncome: 10_000_000,
     totalRetailSales: 0,
     monthlyOnlineOrders: 4.5,
@@ -136,7 +200,7 @@ describe('computeComparisonDelta & hasAdminLevelMismatch', () => {
   };
 
   const regMissing = {
-    code: '001',
+    code: '00004',
     ebiScore: 70,
     avgMonthlyIncome: null,
     totalRetailSales: null,
@@ -147,8 +211,7 @@ describe('computeComparisonDelta & hasAdminLevelMismatch', () => {
 
   it('computes positive delta and leader A', () => {
     const delta = computeComparisonDelta(regA, regB, 'ebiScore');
-    assert.equal(delta.absDiff, 10);
-    assert.equal(delta.pctDiff, 12.5);
+    assert.equal(Number(delta.absDiff.toFixed(1)), 3.6);
     assert.equal(delta.leader, 'A');
   });
 

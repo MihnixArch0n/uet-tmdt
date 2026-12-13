@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   formatMetricValue,
   getMetricValue,
+  inferAdminLevelFromCode,
   normalizeCategoryTag,
   validateEcommerceRecords,
 } from '@/lib/ecommerceData';
@@ -15,23 +16,31 @@ import { useMapStore } from '@/store/useMapStore';
 import type { EcommerceMetric, RegionProperties } from '@/types/market';
 
 const SAMPLE_REGION_A: RegionProperties = {
-  code: 'VN-HN',
+  code: '01',
   name: 'Thành phố Hà Nội',
   level: 'province',
   center: [105.85, 21.03],
 };
 
 const SAMPLE_REGION_B: RegionProperties = {
-  code: 'VN-SG',
+  code: '79',
   name: 'Thành phố Hồ Chí Minh',
   level: 'province',
   center: [106.7, 10.78],
 };
 
-describe('ecommerceData — finite number & category normalization guards', () => {
+describe('ecommerceData — finite number, EBI 2026 fields & 3-tier code inference', () => {
+  it('infers 3-tier administrative levels from official post-01/07/2025 GSO codes', () => {
+    assert.equal(inferAdminLevelFromCode('VN'), 'country');
+    assert.equal(inferAdminLevelFromCode('01'), 'province');
+    assert.equal(inferAdminLevelFromCode('79'), 'province');
+    assert.equal(inferAdminLevelFromCode('00004'), 'ward');
+    assert.equal(inferAdminLevelFromCode('20333'), 'ward');
+  });
+
   it('rejects NaN, Infinity, and -Infinity in getMetricValue and formatMetricValue', () => {
     const malformed = {
-      code: 'VN-TEST',
+      code: '01',
       ebiScore: Number.POSITIVE_INFINITY,
       avgMonthlyIncome: Number.NaN,
       totalRetailSales: Number.NEGATIVE_INFINITY,
@@ -49,21 +58,27 @@ describe('ecommerceData — finite number & category normalization guards', () =
     assert.equal(formatMetricValue(Number.NEGATIVE_INFINITY, 'totalRetailSales', 'en'), 'No data');
   });
 
-  it('rejects non-finite numeric fields in validateEcommerceRecords', () => {
+  it('rejects non-finite numeric fields and invalid ebiRank/ebiSubIndices in validateEcommerceRecords', () => {
     const res = validateEcommerceRecords([
       {
-        code: 'VN-BAD',
+        code: '99',
         ebiScore: Number.POSITIVE_INFINITY,
+        ebiRank: 35,
+        ebiSubIndices: { humanResourcesInfra: 120, b2c: 50, b2b: 40 },
         avgMonthlyIncome: 10000000,
         totalRetailSales: Number.POSITIVE_INFINITY,
         monthlyOnlineOrders: 3,
         avgOrderValue: 200000,
         topCategories: [],
+        estimatedFields: [''],
       },
     ]);
     assert.equal(res.valid, false);
     assert.ok(res.errors.some((e) => e.includes('ebiScore')));
     assert.ok(res.errors.some((e) => e.includes('totalRetailSales')));
+    assert.ok(res.errors.some((e) => e.includes('ebiRank')));
+    assert.ok(res.errors.some((e) => e.includes('ebiSubIndices.humanResourcesInfra')));
+    assert.ok(res.errors.some((e) => e.includes('estimatedFields')));
   });
 
   it('guards normalizeCategoryTag against non-string runtime values', () => {
@@ -76,23 +91,29 @@ describe('ecommerceData — finite number & category normalization guards', () =
 
 describe('ecommerceFilter — non-finite bounds & category matching', () => {
   const records: Record<string, EcommerceMetric> = {
-    'VN-HN': {
-      code: 'VN-HN',
+    '01': {
+      code: '01',
       ebiScore: 87.5,
-      avgMonthlyIncome: 8_374_000,
+      ebiRank: 2,
+      ebiSubIndices: { humanResourcesInfra: 92.4, b2c: 92.6, b2b: 79.9 },
+      avgMonthlyIncome: 8_374_250,
+      totalRetailSales: 780_610.2,
       monthlyOnlineOrders: 4.9,
       avgOrderValue: 310_000,
       topCategories: [
-        { category: 'Công nghệ & Điện tử', marketShare: 25, growthRate: 20 },
+        { category: 'Công nghệ & Điện tử', marketShare: 19, growthRate: 22.4 },
         { category: 'Mom & Baby', marketShare: 15, growthRate: 12 },
       ],
     },
-    'VN-DN': {
-      code: 'VN-DN',
-      ebiScore: 62.0,
-      avgMonthlyIncome: 7_200_000,
-      monthlyOnlineOrders: 3.5,
-      avgOrderValue: 270_000,
+    '48': {
+      code: '48',
+      ebiScore: 22.3,
+      ebiRank: 3,
+      ebiSubIndices: { humanResourcesInfra: 39.7, b2c: 15.9, b2b: 26.0 },
+      avgMonthlyIncome: 5_596_400,
+      totalRetailSales: 167_487.7,
+      monthlyOnlineOrders: 2.9,
+      avgOrderValue: 238_000,
       topCategories: [
         { category: 'Home Appliances', marketShare: 18, growthRate: 10 },
       ],
@@ -124,15 +145,15 @@ describe('ecommerceFilter — non-finite bounds & category matching', () => {
       selectedCategory: 'Mom & Baby',
     });
     assert.equal(res.matchedCount, 1);
-    assert.equal(res.matchedCodes.has('VN-HN'), true);
-    assert.equal(res.matchedCodes.has('VN-DN'), false);
+    assert.equal(res.matchedCodes.has('01'), true);
+    assert.equal(res.matchedCodes.has('48'), false);
   });
 });
 
 describe('ecommerceCompare — non-finite metric edge cases', () => {
   it('returns na when either region has non-finite metric values', () => {
     const a: EcommerceMetric = {
-      code: 'VN-HN',
+      code: '01',
       ebiScore: Number.POSITIVE_INFINITY,
       avgMonthlyIncome: 8_000_000,
       monthlyOnlineOrders: 4,
@@ -140,7 +161,7 @@ describe('ecommerceCompare — non-finite metric edge cases', () => {
       topCategories: [],
     };
     const b: EcommerceMetric = {
-      code: 'VN-SG',
+      code: '79',
       ebiScore: 91.1,
       avgMonthlyIncome: 8_000_000,
       monthlyOnlineOrders: 5,
@@ -154,7 +175,7 @@ describe('ecommerceCompare — non-finite metric edge cases', () => {
   });
 });
 
-describe('useMapStore — hydration safety, compare slots & breadcrumb invariants', () => {
+describe('useMapStore — hydration safety, compare slots & 3-tier breadcrumb invariants', () => {
   afterEach(() => {
     useMapStore.setState({
       language: 'vi',
@@ -192,7 +213,7 @@ describe('useMapStore — hydration safety, compare slots & breadcrumb invariant
     const store = useMapStore.getState();
     const first = store.assignCompareRegion(SAMPLE_REGION_A);
     assert.deepEqual(first, { ok: true });
-    assert.deepEqual(useMapStore.getState().compareRegions, ['VN-HN', null]);
+    assert.deepEqual(useMapStore.getState().compareRegions, ['01', null]);
 
     const dup = store.assignCompareRegion(SAMPLE_REGION_A);
     assert.deepEqual(dup, { ok: false, reason: 'duplicate' });
@@ -200,22 +221,22 @@ describe('useMapStore — hydration safety, compare slots & breadcrumb invariant
 
     const second = store.assignCompareRegion(SAMPLE_REGION_B);
     assert.deepEqual(second, { ok: true });
-    assert.deepEqual(useMapStore.getState().compareRegions, ['VN-HN', 'VN-SG']);
+    assert.deepEqual(useMapStore.getState().compareRegions, ['01', '79']);
 
     store.swapCompareRegions();
-    assert.deepEqual(useMapStore.getState().compareRegions, ['VN-SG', 'VN-HN']);
+    assert.deepEqual(useMapStore.getState().compareRegions, ['79', '01']);
 
     store.clearCompareSlot(0);
-    assert.deepEqual(useMapStore.getState().compareRegions, [null, 'VN-HN']);
+    assert.deepEqual(useMapStore.getState().compareRegions, [null, '01']);
   });
 
   it('resets safely in navigateToBreadcrumb if a non-parent level item is targeted', () => {
     useMapStore.setState({
       activeAdminLevel: 'ward',
-      drillParentCode: '00157',
+      drillParentCode: '00004',
       breadcrumbTrail: [
         { code: 'VN', name: 'Việt Nam', level: 'country', center: [106.0, 16.0], zoom: 5.5 },
-        { code: '00157', name: 'Phường Nghĩa Đô', level: 'ward', center: [105.79, 21.04], zoom: 13.5 },
+        { code: '00004', name: 'Phường Ba Đình', level: 'ward', center: [105.838, 21.038], zoom: 13.2 },
       ],
     });
 

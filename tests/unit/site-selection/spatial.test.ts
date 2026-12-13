@@ -32,7 +32,7 @@ function makeBoxPolygon(
 ): GeoJSON.Feature<GeoJSON.Polygon> {
   return {
     type: 'Feature',
-    properties: { code, name, level: parentCode ? 'district' : 'province', parentCode },
+    properties: { code, name, level: parentCode ? 'ward' : 'province', parentCode },
     geometry: {
       type: 'Polygon',
       coordinates: [
@@ -65,7 +65,7 @@ function makePoiAtDistance(
       name: `POI ${id}`,
       category,
       address: 'Hanoi',
-      regionCode: 'VN-HN',
+      regionCode: '01',
     },
   };
 }
@@ -122,10 +122,10 @@ describe('spatial.ts — 3-Concentric-Ring Site Scoring Engine', () => {
 
   it('enforces < 5,000 population exclusion rule (suitabilityScore === 0)', () => {
     // 9 * pi * 150 ≈ 4,241 < 5,000
-    const { demo, ecom } = makeMetrics('VN-RURAL', 150, 85);
+    const { demo, ecom } = makeMetrics('04', 150, 85);
     const ruralBoundary: GeoJSON.FeatureCollection = {
       type: 'FeatureCollection',
-      features: [makeBoxPolygon('VN-RURAL', 'Rural Area', 105.7, 20.95, 105.9, 21.1)],
+      features: [makeBoxPolygon('04', 'Rural Area', 105.7, 20.95, 105.9, 21.1)],
     };
 
     const result = analyzeSiteBuffer(CENTER, 3, null, {
@@ -145,10 +145,10 @@ describe('spatial.ts — 3-Concentric-Ring Site Scoring Engine', () => {
   });
 
   it('triggers exclusion cleanly (Score = 0, no NaN) for offshore points outside all polygons', () => {
-    const { demo, ecom } = makeMetrics('VN-HN', 25000, 87.5);
+    const { demo, ecom } = makeMetrics('01', 25000, 87.5);
     const hnBoundary: GeoJSON.FeatureCollection = {
       type: 'FeatureCollection',
-      features: [makeBoxPolygon('VN-HN', 'Hanoi', 105.7, 20.95, 105.9, 21.1)],
+      features: [makeBoxPolygon('01', 'Hanoi', 105.7, 20.95, 105.9, 21.1)],
     };
 
     const offshore: [number, number] = [112.0, 12.0];
@@ -166,10 +166,10 @@ describe('spatial.ts — 3-Concentric-Ring Site Scoring Engine', () => {
   });
 
   it('applies exact ring exclusivity, distance decay, and Min-Max normalization', () => {
-    const { demo, ecom } = makeMetrics('VN-HN', 10_000, 80);
+    const { demo, ecom } = makeMetrics('01', 10_000, 80);
     const hnBoundary: GeoJSON.FeatureCollection = {
       type: 'FeatureCollection',
-      features: [makeBoxPolygon('VN-HN', 'Hanoi', 105.7, 20.95, 105.9, 21.1)],
+      features: [makeBoxPolygon('01', 'Hanoi', 105.7, 20.95, 105.9, 21.1)],
     };
 
     const pois: GeoJSON.FeatureCollection = {
@@ -230,10 +230,10 @@ describe('spatial.ts — 3-Concentric-Ring Site Scoring Engine', () => {
   });
 
   it('recomputes score sensitively across presets and clamps extreme weights to [0, 100]', () => {
-    const { demo, ecom } = makeMetrics('VN-SG', 22_000, 91.1);
+    const { demo, ecom } = makeMetrics('79', 22_000, 91.1);
     const sgBoundary: GeoJSON.FeatureCollection = {
       type: 'FeatureCollection',
-      features: [makeBoxPolygon('VN-SG', 'HCMC', 105.7, 20.95, 105.9, 21.1)],
+      features: [makeBoxPolygon('79', 'HCMC', 105.7, 20.95, 105.9, 21.1)],
     };
 
     const pois: GeoJSON.FeatureCollection = {
@@ -299,10 +299,10 @@ describe('spatial.ts — 3-Concentric-Ring Site Scoring Engine', () => {
   });
 
   it('keeps excluded sites at Score = 0 across weight changes and syncs useSiteScoringStore -> useMapStore', () => {
-    const { demo, ecom } = makeMetrics('VN-LOW', 120, 95);
+    const { demo, ecom } = makeMetrics('11', 120, 95);
     const lowBoundary: GeoJSON.FeatureCollection = {
       type: 'FeatureCollection',
-      features: [makeBoxPolygon('VN-LOW', 'Low Density', 105.7, 20.95, 105.9, 21.1)],
+      features: [makeBoxPolygon('11', 'Low Density', 105.7, 20.95, 105.9, 21.1)],
     };
 
     const excluded = analyzeSiteBuffer(CENTER, 3, null, {
@@ -363,10 +363,10 @@ describe('spatial.ts — 3-Concentric-Ring Site Scoring Engine', () => {
     assert.equal(badCenterResult.suitabilityScore, 0);
     assert.deepEqual(badCenterResult.center, [0, 0]);
 
-    const { demo, ecom } = makeMetrics('VN-HN', 10_000, 80);
+    const { demo, ecom } = makeMetrics('01', 10_000, 80);
     const hnBoundary: GeoJSON.FeatureCollection = {
       type: 'FeatureCollection',
-      features: [makeBoxPolygon('VN-HN', 'Hanoi', 105.7, 20.95, 105.9, 21.1)],
+      features: [makeBoxPolygon('01', 'Hanoi', 105.7, 20.95, 105.9, 21.1)],
     };
     const dirtyPois: GeoJSON.FeatureCollection = {
       type: 'FeatureCollection',
@@ -374,7 +374,7 @@ describe('spatial.ts — 3-Concentric-Ring Site Scoring Engine', () => {
         {
           type: 'Feature',
           geometry: { type: 'Point', coordinates: [Number.NaN, 21.03] },
-          properties: { id: 'bad', name: 'Bad POI', category: 'warehouse', address: '', regionCode: 'VN-HN' },
+          properties: { id: 'bad', name: 'Bad POI', category: 'warehouse', address: '', regionCode: '01' },
         },
         makePoiAtDistance('good', 0.5, 0, 'warehouse'),
       ],
@@ -421,7 +421,7 @@ describe('spatial.ts — 3-Concentric-Ring Site Scoring Engine', () => {
         if (shouldFailDemo) {
           return new Response(null, { status: 500 });
         }
-        return new Response(JSON.stringify([{ code: 'VN-HN', population: 8500000, density: 2500 }]), {
+        return new Response(JSON.stringify([{ code: '01', population: 8857530, density: 2636.3 }]), {
           status: 200,
           headers: { 'Content-Type': 'application/json' },
         });
@@ -448,8 +448,8 @@ describe('spatial.ts — 3-Concentric-Ring Site Scoring Engine', () => {
         loadCachedPois(),
       ]);
 
-      assert.equal(idxA['VN-HN']?.population, 8500000);
-      assert.equal(idxB['VN-HN']?.population, 8500000);
+      assert.equal(idxA['01']?.population, 8857530);
+      assert.equal(idxB['01']?.population, 8857530);
       assert.equal(demoCalls, 2); // 1 failed + 1 deduped retry
       assert.equal(poiCalls, 1); // deduped concurrent calls
       assert.deepEqual(poisA?.features, []);

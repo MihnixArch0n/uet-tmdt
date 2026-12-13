@@ -70,7 +70,7 @@ test.describe('Shell Layout, i18n & Theme Persistence', () => {
 
     await expect(dashboard.searchInput).toHaveAttribute(
       'placeholder',
-      'Search province, district, ward (e.g. cau giay, HCM, Hue)...'
+      'Search province, ward, special zone (e.g. ba dinh, HCM, Hue)...'
     );
 
     const savedEn = await page.evaluate(() => localStorage.getItem('app_lang'));
@@ -85,7 +85,7 @@ test.describe('Shell Layout, i18n & Theme Persistence', () => {
     await expect(dashboard.mapLegend).toContainText('Population Density (people/km²)');
     await expect(dashboard.searchInput).toHaveAttribute(
       'placeholder',
-      'Search province, district, ward (e.g. cau giay, HCM, Hue)...'
+      'Search province, ward, special zone (e.g. ba dinh, HCM, Hue)...'
     );
 
     // Switch back to Vietnamese
@@ -106,7 +106,7 @@ test.describe('Shell Layout, i18n & Theme Persistence', () => {
     await expect(dashboard.mapLegend).toContainText('TTTM / Siêu thị');
     await expect(dashboard.searchInput).toHaveAttribute(
       'placeholder',
-      'Tìm tỉnh/thành, quận/huyện, phường/xã (VD: cau giay, HCM, Huế)...'
+      'Tìm tỉnh/thành, phường/xã, đặc khu (VD: ba dinh, HCM, Huế)...'
     );
 
     const savedVi = await page.evaluate(() => localStorage.getItem('app_lang'));

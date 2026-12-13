@@ -3,14 +3,16 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { AdminLevel, EcommerceMetric, RegionProperties } from '@/types/market';
-import type { Province63To34Entry } from '@/types/boundaries';
+import type { Province63To34Entry, RegionSearchEntry } from '@/types/boundaries';
 import type { DemographicRecord } from '@/components/analytics/demographicHelpers';
 import {
   buildSearchIndexFromCollections,
   createRegionSearchFuse,
+  enrichSearchIndexEntries,
   extractRegionProperties,
   getRecommendedZoom,
   hasSubordinateBoundaries,
+  inferAdminLevelFromCode,
   normalizeVietnameseText,
   resolveDrillStateForRegion,
   searchRegions,
@@ -18,6 +20,7 @@ import {
 
 const ROOT_DIR = process.cwd();
 const BOUNDARIES_DIR = path.join(ROOT_DIR, 'public', 'data', 'boundaries');
+const WARDS_DIR = path.join(BOUNDARIES_DIR, 'wards');
 const DEMOGRAPHICS_PATH = path.join(ROOT_DIR, 'public', 'data', 'demographics.json');
 const ECOMMERCE_PATH = path.join(ROOT_DIR, 'public', 'data', 'ecommerce.json');
 const MAX_BYTES = 2 * 1024 * 1024;
@@ -28,13 +31,23 @@ function readJson<T>(filePath: string): T {
 
 const countryGeo = readJson<GeoJSON.FeatureCollection>(path.join(BOUNDARIES_DIR, 'country.geojson'));
 const provincesGeo = readJson<GeoJSON.FeatureCollection>(path.join(BOUNDARIES_DIR, 'provinces.geojson'));
-const districtsGeo = readJson<GeoJSON.FeatureCollection>(path.join(BOUNDARIES_DIR, 'districts.geojson'));
-const wardsGeo = readJson<GeoJSON.FeatureCollection>(path.join(BOUNDARIES_DIR, 'wards.geojson'));
+const searchIndex = readJson<RegionSearchEntry[]>(path.join(BOUNDARIES_DIR, 'search_index.json'));
 const mapping63To34 = readJson<Province63To34Entry[]>(
   path.join(BOUNDARIES_DIR, 'mapping_63_to_34.json')
 );
 const demographics = readJson<DemographicRecord[]>(DEMOGRAPHICS_PATH);
 const ecommerce = readJson<EcommerceMetric[]>(ECOMMERCE_PATH);
+
+const wardFileNames = fs
+  .readdirSync(WARDS_DIR)
+  .filter((name) => name.endsWith('.geojson'))
+  .sort();
+const wardCollectionsByProvince = new Map<string, GeoJSON.FeatureCollection>(
+  wardFileNames.map((fileName) => [
+    fileName.replace(/\.geojson$/, ''),
+    readJson<GeoJSON.FeatureCollection>(path.join(WARDS_DIR, fileName)),
+  ])
+);
 
 function getAllRings(geometry: GeoJSON.Geometry): number[][][] {
   if (geometry.type === 'Polygon') return geometry.coordinates;
@@ -42,72 +55,122 @@ function getAllRings(geometry: GeoJSON.Geometry): number[][][] {
   return [];
 }
 
-describe('Layer 1 Boundaries — 113-code parity, file sizes & territorial sovereignty', () => {
-  it('keeps every boundary asset strictly under 2 MB (2,097,152 bytes)', () => {
-    const files = [
+describe('Layer 1 Boundaries — 34 provinces, 3,321 wards, lazy partitioning & sovereignty', () => {
+  it('removes legacy monolithic boundary files (districts.geojson, wards.geojson, provinces_sample.geojson)', () => {
+    for (const legacyFile of ['districts.geojson', 'wards.geojson', 'provinces_sample.geojson']) {
+      assert.equal(
+        fs.existsSync(path.join(BOUNDARIES_DIR, legacyFile)),
+        false,
+        `Legacy boundary file must not exist: ${legacyFile}`
+      );
+    }
+  });
+
+  it('keeps every boundary JSON/GeoJSON asset strictly under 2 MB (2,097,152 bytes)', () => {
+    const rootFiles = [
       'country.geojson',
       'provinces.geojson',
-      'districts.geojson',
-      'wards.geojson',
+      'search_index.json',
       'mapping_63_to_34.json',
     ];
-    for (const file of files) {
+    for (const file of rootFiles) {
       const size = fs.statSync(path.join(BOUNDARIES_DIR, file)).size;
       assert.ok(size > 0, `${file} must not be empty`);
       assert.ok(size < MAX_BYTES, `${file} (${size} bytes) must be < ${MAX_BYTES} bytes`);
     }
+
+    assert.equal(wardFileNames.length, 34, 'Expected exactly 34 lazy ward GeoJSON files');
+    for (const fileName of wardFileNames) {
+      const size = fs.statSync(path.join(WARDS_DIR, fileName)).size;
+      assert.ok(size > 0, `wards/${fileName} must not be empty`);
+      assert.ok(
+        size < MAX_BYTES,
+        `wards/${fileName} (${size} bytes) must be < ${MAX_BYTES} bytes`
+      );
+    }
   });
 
-  it('contains exact 1 + 63 + 29 + 20 = 113 unique codes matching demographics.json & ecommerce.json', () => {
+  it('contains 1 country (VN), 34 provinces (01..96), 3,321 wards, 3,356 search entries, and 63 mappings', () => {
     assert.equal(countryGeo.features.length, 1);
-    assert.equal(provincesGeo.features.length, 63);
-    assert.equal(districtsGeo.features.length, 29);
-    assert.equal(wardsGeo.features.length, 20);
+    assert.equal(countryGeo.features[0]?.properties?.code, 'VN');
+    assert.equal(provincesGeo.features.length, 34);
+    assert.equal(searchIndex.length, 3356);
     assert.equal(mapping63To34.length, 63);
 
-    const allFeatures = [
-      ...countryGeo.features,
-      ...provincesGeo.features,
-      ...districtsGeo.features,
-      ...wardsGeo.features,
-    ];
+    const provinceByCode = new Map<string, RegionProperties>();
+    for (const feat of provincesGeo.features) {
+      const props = feat.properties as RegionProperties;
+      assert.match(props.code, /^\d{2}$/, `Expected 2-digit GSO province code, got ${props.code}`);
+      assert.equal(props.level, 'province');
+      assert.equal(props.parentCode, 'VN');
+      assert.ok(!provinceByCode.has(props.code), `Duplicate province code: ${props.code}`);
+      provinceByCode.set(props.code, props);
+    }
+    assert.equal(provinceByCode.size, 34);
 
-    const boundaryCodes = new Set<string>();
-    for (const feat of allFeatures) {
-      const code = String(feat.properties?.code ?? '');
-      assert.ok(code.length > 0, 'Feature code must be non-empty');
-      assert.ok(!boundaryCodes.has(code), `Duplicate boundary code: ${code}`);
-      boundaryCodes.add(code);
+    // Normalized VPD province names for 22, 24, 75
+    assert.equal(provinceByCode.get('22')?.name, 'Tỉnh Quảng Ninh');
+    assert.equal(provinceByCode.get('24')?.name, 'Tỉnh Bắc Ninh');
+    assert.equal(provinceByCode.get('75')?.name, 'Tỉnh Đồng Nai');
+
+    // Every province has a matching lazy ward file
+    assert.deepEqual([...wardCollectionsByProvince.keys()].sort(), [...provinceByCode.keys()].sort());
+
+    const wardCodes = new Set<string>();
+    const unitCounts = { Phường: 0, Xã: 0, 'Đặc khu': 0 };
+    for (const [provCode, fc] of wardCollectionsByProvince.entries()) {
+      assert.ok(fc.features.length > 0, `Province ${provCode} must have >= 1 ward`);
+      for (const feat of fc.features) {
+        const props = feat.properties as RegionProperties;
+        assert.match(props.code, /^\d{5}$/, `Expected 5-digit ward code, got ${props.code}`);
+        assert.equal(props.level, 'ward');
+        assert.equal(props.parentCode, provCode, `Ward ${props.code} parentCode mismatch`);
+        assert.ok(!wardCodes.has(props.code), `Duplicate ward code across provinces: ${props.code}`);
+        wardCodes.add(props.code);
+
+        if (props.unitType && props.unitType in unitCounts) {
+          unitCounts[props.unitType] += 1;
+        }
+      }
     }
 
-    assert.equal(boundaryCodes.size, 113);
+    assert.equal(wardCodes.size, 3321);
+    assert.equal(unitCounts['Phường'], 709);
+    assert.equal(unitCounts['Xã'], 2599);
+    assert.equal(unitCounts['Đặc khu'], 13);
 
+    // Parity between 35-record statistical datasets and country + 34 provinces
+    const expectedStatCodes = new Set(['VN', ...provinceByCode.keys()]);
     const demoCodes = new Set(demographics.map((d) => d.code));
     const ecomCodes = new Set(ecommerce.map((e) => e.code));
 
-    assert.deepEqual(
-      [...demoCodes].filter((c) => !boundaryCodes.has(c)),
-      [],
-      'Every demographics.json code must exist in Layer 1 boundaries'
-    );
-    assert.deepEqual(
-      [...ecomCodes].filter((c) => !boundaryCodes.has(c)),
-      [],
-      'Every ecommerce.json code must exist in Layer 1 boundaries'
-    );
-    assert.deepEqual(
-      [...boundaryCodes].filter((c) => !demoCodes.has(c)),
-      [],
-      'No orphaned boundary codes outside demographics.json'
-    );
+    assert.deepEqual([...demoCodes].sort(), [...expectedStatCodes].sort());
+    assert.deepEqual([...ecomCodes].sort(), [...expectedStatCodes].sort());
+
+    // Every mapping_63_to_34 entry resolves to one of the 34 provinces
+    for (const entry of mapping63To34) {
+      assert.ok(
+        provinceByCode.has(entry.new34Code),
+        `Invalid new34Code "${entry.new34Code}" for legacy ${entry.code}`
+      );
+    }
+
+    // search_index.json covers 1 country + 34 provinces + 3,321 wards = 3,356 unique codes
+    const indexCodes = new Set(searchIndex.map((e) => e.code));
+    assert.equal(indexCodes.size, 3356);
+    assert.ok(indexCodes.has('VN'));
+    for (const c of provinceByCode.keys()) assert.ok(indexCodes.has(c));
+    for (const c of wardCodes) assert.ok(indexCodes.has(c));
   });
 
-  it('validates RegionProperties schema and [lng, lat] coordinates across all 113 features', () => {
+  it('validates RegionProperties schema, ring integrity (>= 4 coords), and [lng, lat] bounds across all 3,356 features', () => {
     const groups: Array<{ level: AdminLevel; fc: GeoJSON.FeatureCollection }> = [
       { level: 'country', fc: countryGeo },
       { level: 'province', fc: provincesGeo },
-      { level: 'district', fc: districtsGeo },
-      { level: 'ward', fc: wardsGeo },
+      ...[...wardCollectionsByProvince.values()].map((fc) => ({
+        level: 'ward' as AdminLevel,
+        fc,
+      })),
     ];
 
     for (const { level, fc } of groups) {
@@ -124,98 +187,124 @@ describe('Layer 1 Boundaries — 113-code parity, file sizes & territorial sover
         const [lng, lat] = props.center;
         assert.ok(lng >= 102 && lng <= 118, `${props.code} lng out of Vietnam bounds: ${lng}`);
         assert.ok(lat >= 6 && lat <= 24, `${props.code} lat out of Vietnam bounds: ${lat}`);
+
+        const rings = getAllRings(feat.geometry);
+        assert.ok(rings.length > 0, `${props.code} must have polygon rings`);
+        for (const ring of rings) {
+          assert.ok(ring.length >= 4, `${props.code} polygon ring collapsed (< 4 coords)`);
+        }
       }
     }
   });
 
-  it('explicitly includes Hoang Sa and Truong Sa archipelagos in country.geojson and provinces.geojson', () => {
-    const checkArchipelagos = (geom: GeoJSON.Geometry, label: string) => {
+  it('explicitly includes Hoang Sa (20333 in 48) and Truong Sa (22736 in 56) in country, provinces, and ward files', () => {
+    const checkArchipelagos = (geom: GeoJSON.Geometry) => {
       const rings = getAllRings(geom);
       const hasHoangSa = rings.some((ring) =>
         ring.some(([lng, lat]) => lng > 111 && lat >= 15.5 && lat <= 17.5)
       );
       const hasTruongSa = rings.some((ring) =>
-        ring.some(([lng, lat]) => lng > 111 && lat >= 7 && lat <= 12)
+        ring.some(([lng, lat]) => lng > 109 && lat >= 7 && lat <= 12)
       );
-      return { hasHoangSa, hasTruongSa, label };
+      return { hasHoangSa, hasTruongSa };
     };
 
-    const vnCheck = checkArchipelagos(countryGeo.features[0].geometry, 'VN');
+    const vnCheck = checkArchipelagos(countryGeo.features[0].geometry);
     assert.equal(vnCheck.hasHoangSa, true, 'country.geojson must include Hoang Sa');
     assert.equal(vnCheck.hasTruongSa, true, 'country.geojson must include Truong Sa');
 
-    const daNang = provincesGeo.features.find((f) => f.properties?.code === 'VN-DN');
-    const khanhHoa = provincesGeo.features.find((f) => f.properties?.code === 'VN-34');
-    assert.ok(daNang, 'VN-DN must exist');
-    assert.ok(khanhHoa, 'VN-34 must exist');
+    const daNang = provincesGeo.features.find((f) => f.properties?.code === '48');
+    const khanhHoa = provincesGeo.features.find((f) => f.properties?.code === '56');
+    assert.ok(daNang, 'Province 48 (Da Nang) must exist');
+    assert.ok(khanhHoa, 'Province 56 (Khanh Hoa) must exist');
 
+    assert.equal(checkArchipelagos(daNang.geometry).hasHoangSa, true, '48 must include Hoang Sa');
     assert.equal(
-      checkArchipelagos(daNang.geometry, 'VN-DN').hasHoangSa,
+      checkArchipelagos(khanhHoa.geometry).hasTruongSa,
       true,
-      'VN-DN must include Hoang Sa polygons'
+      '56 must include Truong Sa'
     );
-    assert.equal(
-      checkArchipelagos(khanhHoa.geometry, 'VN-34').hasTruongSa,
-      true,
-      'VN-34 must include Truong Sa polygons'
-    );
+
+    const wards48 = wardCollectionsByProvince.get('48');
+    const wards56 = wardCollectionsByProvince.get('56');
+    const hoangSaWard = wards48?.features.find((f) => f.properties?.code === '20333');
+    const truongSaWard = wards56?.features.find((f) => f.properties?.code === '22736');
+
+    assert.ok(hoangSaWard, 'Đặc khu Hoàng Sa (20333) must exist in wards/48.geojson');
+    assert.equal(hoangSaWard.properties?.name, 'Đặc khu Hoàng Sa');
+    assert.equal(hoangSaWard.properties?.unitType, 'Đặc khu');
+    assert.equal(hoangSaWard.properties?.parentCode, '48');
+    assert.ok(getAllRings(hoangSaWard.geometry).length > 0);
+
+    assert.ok(truongSaWard, 'Đặc khu Trường Sa (22736) must exist in wards/56.geojson');
+    assert.equal(truongSaWard.properties?.name, 'Đặc khu Trường Sa');
+    assert.equal(truongSaWard.properties?.unitType, 'Đặc khu');
+    assert.equal(truongSaWard.properties?.parentCode, '56');
+    assert.ok(getAllRings(truongSaWard.geometry).length > 0);
   });
 });
 
-describe('Vietnamese Normalization, 63<->34 Fuzzy Search & Drill-Down Resolution', () => {
+describe('Vietnamese Normalization, 63<->34 Fuzzy Search & 3-Tier Drill-Down Resolution', () => {
   it('normalizes accented, unaccented, đ/d, tone variants, and punctuation consistently', () => {
     assert.equal(normalizeVietnameseText('Thành phố Đà Nẵng'), 'thanh pho da nang');
-    assert.equal(normalizeVietnameseText('Quận Cầu Giấy'), 'quan cau giay');
-    assert.equal(normalizeVietnameseText('Tỉnh Hoà Bình'), normalizeVietnameseText('Tỉnh Hòa Bình'));
+    assert.equal(normalizeVietnameseText('Phường Ba Đình'), 'phuong ba dinh');
+    assert.equal(normalizeVietnameseText('Tỉnh Thanh Hoá'), normalizeVietnameseText('Tỉnh Thanh Hóa'));
     assert.equal(normalizeVietnameseText('Tỉnh Bà Rịa - Vũng Tàu'), 'tinh ba ria vung tau');
     assert.equal(normalizeVietnameseText('TP. Hồ Chí Minh'), 'tp ho chi minh');
   });
 
-  it('searches all 113 units with accented, unaccented, abbreviation, and 63<->34 alias queries', () => {
-    const entries = buildSearchIndexFromCollections(
-      [countryGeo, provincesGeo, districtsGeo, wardsGeo],
-      mapping63To34
-    );
-    assert.equal(entries.length, 113);
+  it('searches all 3,356 units with accented, unaccented, code, and 63->34 legacy alias queries', () => {
+    const enriched = enrichSearchIndexEntries(searchIndex, mapping63To34);
+    assert.equal(enriched.length, 3356);
 
-    const fuse = createRegionSearchFuse(entries);
+    const fuse = createRegionSearchFuse(enriched);
 
-    const dnRes = searchRegions(fuse, 'Đà Nẵng');
-    assert.equal(dnRes[0]?.code, 'VN-DN');
+    assert.equal(searchRegions(fuse, 'Đà Nẵng')[0]?.code, '48');
+    assert.equal(searchRegions(fuse, 'Phường Ba Đình')[0]?.code, '00004');
+    assert.ok(searchRegions(fuse, 'ba dinh').some((r) => r.code === '00004'));
+    assert.equal(searchRegions(fuse, 'HCM')[0]?.code, '79');
 
-    const cgRes = searchRegions(fuse, 'cau giay');
-    assert.equal(cgRes[0]?.code, '005');
+    const binhDuongRes = searchRegions(fuse, 'Bình Dương');
+    const hcmMatch = binhDuongRes.find((r) => r.code === '79');
+    assert.ok(hcmMatch, 'Bình Dương query must surface Thành phố Hồ Chí Minh (79)');
+    assert.ok(hcmMatch.mergedFrom?.includes('Tỉnh Bình Dương'));
+    assert.equal(searchRegions(fuse, 'Tỉnh Bình Dương')[0]?.code, '79');
 
-    const bnRes = searchRegions(fuse, 'ben nghe');
-    assert.equal(bnRes[0]?.code, '26740');
+    const quangNamRes = searchRegions(fuse, 'Quảng Nam');
+    assert.equal(quangNamRes[0]?.code, '48');
+    assert.ok(quangNamRes[0]?.mergedFrom?.includes('Tỉnh Quảng Nam'));
 
-    const hcmRes = searchRegions(fuse, 'HCM');
-    assert.equal(hcmRes[0]?.code, 'VN-SG');
+    const hoangSaRes = searchRegions(fuse, 'Hoang Sa');
+    assert.ok(hoangSaRes.some((r) => r.code === '20333'));
 
     const hueRes = searchRegions(fuse, 'Thành phố Huế');
-    assert.ok(
-      hueRes.some((r) => r.code === 'VN-26'),
-      'Post-2025 Thành phố Huế must match VN-26'
-    );
+    assert.ok(hueRes.some((r) => r.code === '46'));
 
-    const agRes = searchRegions(fuse, 'An Giang');
-    assert.ok(
-      agRes.some((r) => r.code === 'VN-44'),
-      'An Giang must match VN-44'
-    );
+    const anGiangRes = searchRegions(fuse, 'An Giang');
+    assert.ok(anGiangRes.some((r) => r.code === '91'));
   });
 
-  it('resolves subordinate drill-down flags, zoom levels, and full breadcrumb trails', () => {
-    assert.equal(hasSubordinateBoundaries('VN-HN', 'province'), true);
-    assert.equal(hasSubordinateBoundaries('VN-01', 'province'), false);
-    assert.equal(hasSubordinateBoundaries('005', 'district'), true);
-    assert.equal(hasSubordinateBoundaries('001', 'district'), false);
-    assert.equal(getRecommendedZoom('ward', false), 14.5);
+  it('builds search index from GeoJSON collections and resolves 3-tier drill states cleanly', () => {
+    assert.equal(inferAdminLevelFromCode('VN'), 'country');
+    assert.equal(inferAdminLevelFromCode('01'), 'province');
+    assert.equal(inferAdminLevelFromCode('00004'), 'ward');
 
+    assert.equal(hasSubordinateBoundaries('VN', 'country'), true);
+    assert.equal(hasSubordinateBoundaries('01', 'province'), true);
+    assert.equal(hasSubordinateBoundaries('00004', 'ward'), false);
+
+    assert.equal(getRecommendedZoom('country'), 5.5);
+    assert.equal(getRecommendedZoom('province', true), 9.2);
+    assert.equal(getRecommendedZoom('province', false), 8.5);
+    assert.equal(getRecommendedZoom('ward', false), 13.2);
+
+    const wards01 = wardCollectionsByProvince.get('01')!;
     const entries = buildSearchIndexFromCollections(
-      [countryGeo, provincesGeo, districtsGeo, wardsGeo],
+      [countryGeo, provincesGeo, wards01],
       mapping63To34
     );
+    assert.equal(entries.length, 1 + 34 + wards01.features.length);
+
     const regionMap: Record<string, RegionProperties> = {};
     for (const e of entries) {
       regionMap[e.code] = {
@@ -224,55 +313,70 @@ describe('Vietnamese Normalization, 63<->34 Fuzzy Search & Drill-Down Resolution
         level: e.level,
         parentCode: e.parentCode,
         center: e.center,
+        unitType: e.unitType,
+        areaKm2: e.areaKm2,
       };
     }
 
-    const wardDrill = resolveDrillStateForRegion(regionMap['00167'], regionMap);
+    const wardDrill = resolveDrillStateForRegion(regionMap['00004'], regionMap);
     assert.equal(wardDrill.nextLevel, 'ward');
+    assert.equal(wardDrill.zoom, 13.2);
     assert.deepEqual(
       wardDrill.trail.map((b) => b.code),
-      ['VN', 'VN-HN', '005']
+      ['VN', '01']
     );
 
-    const provDrill = resolveDrillStateForRegion(regionMap['VN-HN'], regionMap);
-    assert.equal(provDrill.nextLevel, 'district');
+    const provDrill = resolveDrillStateForRegion(regionMap['01'], regionMap);
+    assert.equal(provDrill.nextLevel, 'ward');
+    assert.equal(provDrill.zoom, 9.2);
     assert.deepEqual(
       provDrill.trail.map((b) => b.code),
-      ['VN', 'VN-HN']
+      ['VN', '01']
+    );
+
+    const countryDrill = resolveDrillStateForRegion(regionMap['VN'], regionMap);
+    assert.equal(countryDrill.nextLevel, 'province');
+    assert.deepEqual(
+      countryDrill.trail.map((b) => b.code),
+      ['VN']
     );
   });
 
-  it('extractRegionProperties parses serialized MapLibre centers and falls back safely on malformed inputs', () => {
+  it('extractRegionProperties parses serialized MapLibre centers and ward metadata safely', () => {
     const parsed = extractRegionProperties(
       {
-        code: '005',
-        name: 'Quận Cầu Giấy',
-        level: 'district',
-        parentCode: 'VN-HN',
-        center: '[105.79, 21.03]',
+        code: '00004',
+        name: 'Phường Ba Đình',
+        level: 'ward',
+        parentCode: '01',
+        center: '[105.83806, 21.03853]',
+        unitType: 'Phường',
+        areaKm2: 2.97,
       },
       'province',
       [106.0, 16.0]
     );
     assert.deepEqual(parsed, {
-      code: '005',
-      name: 'Quận Cầu Giấy',
-      level: 'district',
-      parentCode: 'VN-HN',
-      center: [105.79, 21.03],
+      code: '00004',
+      name: 'Phường Ba Đình',
+      level: 'ward',
+      parentCode: '01',
+      center: [105.83806, 21.03853],
+      unitType: 'Phường',
+      areaKm2: 2.97,
     });
 
     const malformedCenter = extractRegionProperties(
       {
-        code: '005',
-        name: 'Quận Cầu Giấy',
+        code: '00004',
+        name: 'Phường Ba Đình',
         level: 'invalid-tier',
         center: '[null, "bad"]',
       },
-      'district',
+      'ward',
       [105.85, 21.02]
     );
-    assert.equal(malformedCenter?.level, 'district');
+    assert.equal(malformedCenter?.level, 'ward');
     assert.deepEqual(malformedCenter?.center, [105.85, 21.02]);
 
     assert.equal(extractRegionProperties({ name: 'Missing code' }), null);
@@ -284,18 +388,18 @@ describe('Vietnamese Normalization, 63<->34 Fuzzy Search & Drill-Down Resolution
       features: [
         {
           type: 'Feature',
-          properties: { code: 'VN-HN', name: 'Thành phố Hà Nội', level: 'province', center: [105.85, 21.03] },
+          properties: { code: '01', name: 'Thành phố Hà Nội', level: 'province', center: [105.85, 21.03] },
           geometry: { type: 'Point', coordinates: [105.85, 21.03] },
         },
         {
           type: 'Feature',
-          properties: { code: 'VN-HN', name: 'Thành phố Hà Nội', level: 'province', center: [105.85, 21.03] },
+          properties: { code: '01', name: 'Thành phố Hà Nội', level: 'province', center: [105.85, 21.03] },
           geometry: { type: 'Point', coordinates: [105.85, 21.03] },
         },
       ],
     };
     const entries = buildSearchIndexFromCollections([dupCol], mapping63To34);
     assert.equal(entries.length, 1);
-    assert.equal(entries[0].code, 'VN-HN');
+    assert.equal(entries[0].code, '01');
   });
 });

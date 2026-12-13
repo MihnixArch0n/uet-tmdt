@@ -50,10 +50,10 @@ export class DashboardPage {
       name: /Việt Nam|Vietnam/i,
     });
     this.adminLevelToggleButton = this.breadcrumbNav.getByRole('button', {
-      name: /Toàn quốc|63 Tỉnh\/Thành|Country|63 Provinces/i,
+      name: /Toàn quốc|34 Tỉnh\/Thành|Country|34 Provinces/i,
     });
     this.breadcrumbResetButton = this.breadcrumbNav.getByRole('button', {
-      name: /Về toàn quốc|Reset to 63 provinces/i,
+      name: /Về toàn quốc|Reset to 34 provinces/i,
     });
 
     this.layerControlPanel = page

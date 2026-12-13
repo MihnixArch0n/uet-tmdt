@@ -4,13 +4,15 @@ import { buildFallbackReport } from '@/lib/ai/fallback';
 import type { ConsultationRegionContext } from '@/types/ai-consultant';
 
 const fullContext: ConsultationRegionContext = {
-  code: 'VN-SG',
-  name: 'TP. Hồ Chí Minh',
+  code: '79',
+  name: 'Thành phố Hồ Chí Minh',
   level: 'province',
+  areaKm2: 6772.59,
   isNationalFallback: false,
   demographics: {
-    population: 9166800,
-    density: 4375,
+    areaKm2: 6772.59,
+    population: 13803800,
+    density: 2038.19,
     genderRatio: { male: 48.7, female: 51.3 },
     ageGroups: {
       under18: 19.8,
@@ -20,16 +22,21 @@ const fullContext: ConsultationRegionContext = {
     },
     urbanizationRate: 79.5,
     provenance: 'official',
+    estimatedFields: ['ageGroups'],
   },
   ecommerce: {
     ebiScore: 91.1,
-    avgMonthlyIncome: 7898000,
-    monthlyOnlineOrders: 5.4,
-    avgOrderValue: 325000,
+    ebiRank: 1,
+    ebiSubIndices: { humanResourcesInfra: 75.9, b2c: 93.4, b2b: 92.2 },
+    avgMonthlyIncome: 8063510,
+    totalRetailSales: 1585693.1,
+    monthlyOnlineOrders: 4.9,
+    avgOrderValue: 315000,
     topCategories: [
-      { category: 'FMCG & Mỹ phẩm', marketShare: 33, growthRate: 31.4 },
+      { category: 'FMCG & Mỹ phẩm', marketShare: 33, growthRate: 32.3 },
     ],
     provenance: 'official',
+    estimatedFields: ['monthlyOnlineOrders', 'avgOrderValue', 'topCategories'],
   },
   poiSummary: {
     logisticsCount: 1,
@@ -60,14 +67,37 @@ describe('buildFallbackReport', () => {
       assert.match(reportEn, /## 3\. Priority Segments/);
       assert.match(reportEn, /## 4\. Logistics Infrastructure/);
       assert.match(reportEn, /## 5\. Actionable Recommendations/);
-      assert.match(reportEn, /9,166,800/);
+      assert.match(reportEn, /13,803,800/);
       assert.match(reportEn, /91\.1\/100/);
+      assert.match(reportEn, /#1\/34/);
+      assert.match(reportEn, /63→34/);
     }
+  });
+
+  it('highlights ward parent-province transparency when isWardParentReference is true', () => {
+    const wardReport = buildFallbackReport({
+      language: 'en',
+      scenario: 'o2o_showroom',
+      regionContext: {
+        ...fullContext,
+        code: '00004',
+        name: 'Phường Ba Đình',
+        level: 'ward',
+        parentCode: '01',
+        parentProvinceName: 'Thành phố Hà Nội',
+        unitType: 'Phường',
+        areaKm2: 2.97,
+        isWardParentReference: true,
+      },
+      siteEvaluation: null,
+    });
+    assert.match(wardReport, /Ward transparency/i);
+    assert.match(wardReport, /Thành phố Hà Nội/);
   });
 
   it('preserves null values as "Chưa có dữ liệu" / "No data" without zero-coercion', () => {
     const sparseContext: ConsultationRegionContext = {
-      code: 'VN-12',
+      code: '11',
       name: 'Tỉnh Mẫu Thiếu Dữ Liệu',
       level: 'province',
       isNationalFallback: false,
