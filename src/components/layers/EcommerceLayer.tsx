@@ -6,7 +6,7 @@ import type { MapLayerMouseEvent } from 'maplibre-gl';
 import { DemographicMetric, EcommerceMetric, RegionProperties } from '@/types/market';
 import { useMapStore } from '@/store/useMapStore';
 import { useTranslation } from '@/lib/i18n/useTranslation';
-import { loadFilteredBoundaries } from '@/lib/boundaries';
+import { extractRegionProperties, loadFilteredBoundaries } from '@/lib/boundaries';
 import {
   computeChoroplethScale,
   formatMetricValue,
@@ -15,6 +15,7 @@ import {
   NO_DATA_COLOR_DARK,
   NO_DATA_COLOR_LIGHT,
 } from '@/lib/ecommerceData';
+import { loadDemographicsIndex } from '@/lib/siteDataCache';
 
 interface HoveredRegion {
   longitude: number;
@@ -50,23 +51,13 @@ export function EcommerceLayer() {
 
   useEffect(() => {
     let mounted = true;
-    loadEcommerceIndex()
-      .then((index) => {
-        if (mounted) setRecordsByCode(index);
+    Promise.all([loadEcommerceIndex(), loadDemographicsIndex()])
+      .then(([ecomIdx, demoIdx]) => {
+        if (!mounted) return;
+        setRecordsByCode(ecomIdx);
+        setDemoByCode(demoIdx);
       })
-      .catch((err) => console.error('Failed to load ecommerce metrics:', err));
-
-    fetch('/data/demographics.json')
-      .then((res) => (res.ok ? (res.json() as Promise<DemographicMetric[]>) : []))
-      .then((rows) => {
-        if (!mounted || !Array.isArray(rows)) return;
-        const idx: Record<string, DemographicMetric> = {};
-        for (const row of rows) {
-          if (row?.code) idx[row.code] = row;
-        }
-        setDemoByCode(idx);
-      })
-      .catch(() => {});
+      .catch((err) => console.error('Failed to load Layer 3 market metrics:', err));
 
     return () => {
       mounted = false;
@@ -115,7 +106,7 @@ export function EcommerceLayer() {
           ...feature,
           properties: {
             ...props,
-            activeValue,
+            activeValue: activeValue ?? -1,
             hasData: activeValue !== null,
             isMatched,
             compareSlot,
@@ -136,10 +127,13 @@ export function EcommerceLayer() {
         setHovered(null);
         return;
       }
-      map.getCanvas().style.cursor = 'pointer';
-      const props = (feature.properties ?? {}) as Partial<RegionProperties> & {
-        activeValue?: number | null;
-      };
+      const siteMode = useMapStore.getState().isSiteSelectionActive;
+      map.getCanvas().style.cursor = siteMode ? 'crosshair' : 'pointer';
+      if (siteMode) {
+        setHovered(null);
+        return;
+      }
+      const props = (feature.properties ?? {}) as Partial<RegionProperties>;
       const code = props.code ?? '';
       const record = recordsByCode[code];
       const val = getMetricValue(record, activeEcommerceMetric);
@@ -152,35 +146,22 @@ export function EcommerceLayer() {
     };
 
     const handleMouseLeave = () => {
-      map.getCanvas().style.cursor = '';
+      map.getCanvas().style.cursor = useMapStore.getState().isSiteSelectionActive
+        ? 'crosshair'
+        : '';
       setHovered(null);
     };
 
     const handleClick = (e: MapLayerMouseEvent) => {
       if (isSiteSelectionActive) return;
       const feature = e.features?.[0];
-      if (!feature) return;
-      const props = (feature.properties ?? {}) as Partial<RegionProperties>;
-      if (!props.code || !props.name) return;
-
-      let parsedCenter: [number, number] = [e.lngLat.lng, e.lngLat.lat];
-      if (Array.isArray(props.center)) {
-        parsedCenter = props.center as [number, number];
-      } else if (typeof props.center === 'string') {
-        try {
-          parsedCenter = JSON.parse(props.center) as [number, number];
-        } catch {
-          // keep lngLat fallback
-        }
-      }
-
-      const region: RegionProperties = {
-        code: props.code,
-        name: props.name,
-        level: props.level ?? 'province',
-        parentCode: props.parentCode,
-        center: parsedCenter,
-      };
+      if (!feature?.properties) return;
+      const region = extractRegionProperties(
+        feature.properties as Record<string, unknown>,
+        activeAdminLevel,
+        [e.lngLat.lng, e.lngLat.lat]
+      );
+      if (!region) return;
 
       if (isCompareMode) {
         assignCompareRegion(region);
@@ -196,11 +177,14 @@ export function EcommerceLayer() {
     map.on('click', layerId, handleClick);
 
     return () => {
+      map.getCanvas().style.cursor = useMapStore.getState().isSiteSelectionActive
+        ? 'crosshair'
+        : '';
       map.off('mousemove', layerId, handleMouseMove);
       map.off('mouseleave', layerId, handleMouseLeave);
       map.off('click', layerId, handleClick);
     };
-  }, [mapRef, recordsByCode, demoByCode, activeEcommerceMetric, language, isCompareMode, isSiteSelectionActive, assignCompareRegion, setSelectedRegion]);
+  }, [mapRef, recordsByCode, demoByCode, activeAdminLevel, activeEcommerceMetric, language, isCompareMode, isSiteSelectionActive, assignCompareRegion, setSelectedRegion]);
 
   if (!enrichedGeoJson) return null;
 

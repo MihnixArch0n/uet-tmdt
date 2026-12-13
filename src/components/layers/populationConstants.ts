@@ -1,5 +1,5 @@
 import type { ExpressionSpecification } from 'maplibre-gl';
-import type { RegionProperties } from '@/types/market';
+export { parseAdminLevel, parseCenter } from '@/lib/boundaries';
 
 export type PopulationRenderMode = '2d' | '3d';
 export type PopulationMetricMode = 'density' | 'population';
@@ -117,33 +117,4 @@ export const POPULATION_HEIGHT_EXPR: ExpressionSpecification = [
   1200,
 ];
 
-export function parseCenter(
-  rawCenter: unknown,
-  fallback: [number, number]
-): [number, number] {
-  if (Array.isArray(rawCenter) && rawCenter.length >= 2) {
-    const lng = Number(rawCenter[0]);
-    const lat = Number(rawCenter[1]);
-    if (Number.isFinite(lng) && Number.isFinite(lat)) return [lng, lat];
-  }
-  if (typeof rawCenter === 'string') {
-    try {
-      const parsed = JSON.parse(rawCenter);
-      if (Array.isArray(parsed) && parsed.length >= 2) {
-        const lng = Number(parsed[0]);
-        const lat = Number(parsed[1]);
-        if (Number.isFinite(lng) && Number.isFinite(lat)) return [lng, lat];
-      }
-    } catch {
-      return fallback;
-    }
-  }
-  return fallback;
-}
 
-export function parseAdminLevel(raw: unknown): RegionProperties['level'] {
-  if (raw === 'country' || raw === 'province' || raw === 'district' || raw === 'ward') {
-    return raw;
-  }
-  return 'province';
-}

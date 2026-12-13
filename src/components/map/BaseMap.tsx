@@ -31,6 +31,8 @@ if (typeof window !== 'undefined') {
 
 export default function BaseMap() {
   const mapRef = useRef<MapRef>(null);
+  const isMountedRef = useRef(true);
+  const clickSeqRef = useRef(0);
 
   // Atomic Zustand selectors (prevents unnecessary re-renders during pan/zoom)
   const viewState = useMapStore((s) => s.viewState);
@@ -43,36 +45,56 @@ export default function BaseMap() {
   const isSiteSelectionActive = useMapStore((s) => s.isSiteSelectionActive);
   const setSiteSelectionActive = useMapStore((s) => s.setSiteSelectionActive);
 
-  const { t, language } = useTranslation();
+  const { t } = useTranslation();
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
 
   // Warm cached scoring datasets as soon as Site Selection Mode is activated
   useEffect(() => {
     if (isSiteSelectionActive) {
-      void loadSiteScoringDatasets();
+      void loadSiteScoringDatasets().catch((err) => {
+        console.error('Failed to warm site scoring datasets:', err);
+      });
     }
   }, [isSiteSelectionActive]);
 
   const handleMapClick = async (e: { lngLat: { lng: number; lat: number } }) => {
-    if (!isSiteSelectionActive) return;
+    if (!useMapStore.getState().isSiteSelectionActive) return;
 
     const { lng, lat } = e.lngLat;
-    const datasets = await loadSiteScoringDatasets();
-    const weights = useSiteScoringStore.getState().weights;
+    if (!Number.isFinite(lng) || !Number.isFinite(lat)) return;
 
-    const result = analyzeSiteBuffer(
-      [lng, lat],
-      SITE_EVALUATION_RADIUS_KM,
-      datasets.poisGeoJson,
-      {
-        demographics: datasets.demographics,
-        ecommerce: datasets.ecommerce,
-        boundaries: datasets.boundaries,
-        weights,
-        locale: language,
-      }
-    );
+    const requestId = ++clickSeqRef.current;
+    try {
+      const datasets = await loadSiteScoringDatasets();
+      if (!isMountedRef.current || requestId !== clickSeqRef.current) return;
+      if (!useMapStore.getState().isSiteSelectionActive) return;
 
-    useSiteScoringStore.getState().setDetailedResult(result);
+      const weights = useSiteScoringStore.getState().weights;
+      const locale = useMapStore.getState().language;
+
+      const result = analyzeSiteBuffer(
+        [lng, lat],
+        SITE_EVALUATION_RADIUS_KM,
+        datasets.poisGeoJson,
+        {
+          demographics: datasets.demographics,
+          ecommerce: datasets.ecommerce,
+          boundaries: datasets.boundaries,
+          weights,
+          locale,
+        }
+      );
+
+      useSiteScoringStore.getState().setDetailedResult(result);
+    } catch (err) {
+      console.error('Failed to evaluate candidate site:', err);
+    }
   };
 
   const currentMapStyle = theme === 'dark' ? MAP_STYLE_DARK : MAP_STYLE_LIGHT;

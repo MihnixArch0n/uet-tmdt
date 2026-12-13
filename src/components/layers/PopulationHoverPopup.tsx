@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Popup, useMap } from 'react-map-gl/maplibre';
 import type { MapLayerMouseEvent } from 'maplibre-gl';
+import { useMapStore } from '@/store/useMapStore';
 import { useTranslation } from '@/lib/i18n/useTranslation';
 import {
   DataProvenance,
@@ -58,16 +59,27 @@ export function PopulationHoverPopup({ activeLayerId, demoByCode }: PopulationHo
       pendingHoverRef.current = null;
     };
 
+    const setHoverFeatureState = (featureId: string | number, hover: boolean) => {
+      if (!map.getSource(POPULATION_SOURCE_ID)) return;
+      try {
+        map.setFeatureState(
+          { source: POPULATION_SOURCE_ID, id: featureId },
+          { hover }
+        );
+      } catch {
+        // Ignore transient MapLibre feature-state errors during style/source swaps
+      }
+    };
+
     const clearHoverState = () => {
       cancelPendingFrame();
-      if (hoveredFeatureIdRef.current !== null && map.getSource(POPULATION_SOURCE_ID)) {
-        map.setFeatureState(
-          { source: POPULATION_SOURCE_ID, id: hoveredFeatureIdRef.current },
-          { hover: false }
-        );
+      if (hoveredFeatureIdRef.current !== null) {
+        setHoverFeatureState(hoveredFeatureIdRef.current, false);
         hoveredFeatureIdRef.current = null;
       }
-      map.getCanvas().style.cursor = '';
+      map.getCanvas().style.cursor = useMapStore.getState().isSiteSelectionActive
+        ? 'crosshair'
+        : '';
       setHoverInfo(null);
     };
 
@@ -89,20 +101,22 @@ export function PopulationHoverPopup({ activeLayerId, demoByCode }: PopulationHo
         return;
       }
 
-      map.getCanvas().style.cursor = 'pointer';
+      const siteMode = useMapStore.getState().isSiteSelectionActive;
+      map.getCanvas().style.cursor = siteMode ? 'crosshair' : 'pointer';
 
       if (hoveredFeatureIdRef.current !== null && hoveredFeatureIdRef.current !== feature.id) {
-        if (map.getSource(POPULATION_SOURCE_ID)) {
-          map.setFeatureState(
-            { source: POPULATION_SOURCE_ID, id: hoveredFeatureIdRef.current },
-            { hover: false }
-          );
-        }
+        setHoverFeatureState(hoveredFeatureIdRef.current, false);
       }
 
-      if (feature.id !== undefined && map.getSource(POPULATION_SOURCE_ID)) {
+      if (feature.id !== undefined) {
         hoveredFeatureIdRef.current = feature.id;
-        map.setFeatureState({ source: POPULATION_SOURCE_ID, id: feature.id }, { hover: true });
+        setHoverFeatureState(feature.id, true);
+      }
+
+      if (siteMode) {
+        cancelPendingFrame();
+        setHoverInfo(null);
+        return;
       }
 
       const props = feature.properties ?? {};

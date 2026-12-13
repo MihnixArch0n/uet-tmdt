@@ -5,6 +5,7 @@ import { Layer, Source } from 'react-map-gl/maplibre';
 import { useMapStore } from '@/store/useMapStore';
 import { useSiteScoringStore } from '@/store/useSiteScoringStore';
 import { createConcentricRingsGeoJson } from '@/lib/spatial';
+import { MIN_POPULATION_THRESHOLD } from '@/types/site-selection';
 
 const RINGS_SOURCE_ID = 'site-buffer-rings-source';
 const RINGS_FILL_LAYER_ID = 'site-buffer-rings-fill';
@@ -24,21 +25,23 @@ export function SiteBufferLayer() {
   const activeCenter = lastSiteAnalysis
     ? detailedResult?.center ?? lastSiteAnalysis.center
     : null;
+  const centerLng = activeCenter?.[0];
+  const centerLat = activeCenter?.[1];
 
   const isExcluded = Boolean(
     lastSiteAnalysis &&
-      (detailedResult?.isExclusionTriggered ||
-        lastSiteAnalysis.estimatedPopulation < 5000 ||
-        lastSiteAnalysis.suitabilityScore === 0)
+      (detailedResult
+        ? detailedResult.isExclusionTriggered
+        : lastSiteAnalysis.estimatedPopulation < MIN_POPULATION_THRESHOLD)
   );
 
   const ringsGeoJson = useMemo(() => {
-    if (!activeCenter) return null;
-    return createConcentricRingsGeoJson(activeCenter);
-  }, [activeCenter]);
+    if (centerLng === undefined || centerLat === undefined) return null;
+    return createConcentricRingsGeoJson([centerLng, centerLat]);
+  }, [centerLng, centerLat]);
 
   const pinGeoJson = useMemo<GeoJSON.FeatureCollection | null>(() => {
-    if (!activeCenter) return null;
+    if (centerLng === undefined || centerLat === undefined) return null;
     return {
       type: 'FeatureCollection',
       features: [
@@ -50,12 +53,12 @@ export function SiteBufferLayer() {
           },
           geometry: {
             type: 'Point',
-            coordinates: activeCenter,
+            coordinates: [centerLng, centerLat],
           },
         },
       ],
     };
-  }, [activeCenter, lastSiteAnalysis?.suitabilityScore, isExcluded]);
+  }, [centerLng, centerLat, lastSiteAnalysis?.suitabilityScore, isExcluded]);
 
   if (!ringsGeoJson || !pinGeoJson) return null;
 

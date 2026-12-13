@@ -12,36 +12,11 @@ import {
   loadFilteredBoundaries,
 } from '@/lib/boundaries';
 import { loadEcommerceIndex } from '@/lib/ecommerceData';
+import { loadDemographicsIndex } from '@/lib/siteDataCache';
 
 const BOUNDARY_SOURCE_ID = 'boundary-source';
 const BOUNDARY_FILL_LAYER_ID = 'boundary-fill';
 const BOUNDARY_LINE_LAYER_ID = 'boundary-line';
-
-let cachedDemoIndex: Record<string, DemographicMetric> | null = null;
-let demoIndexPromise: Promise<Record<string, DemographicMetric>> | null = null;
-
-async function loadDemographicsIndex(): Promise<Record<string, DemographicMetric>> {
-  if (cachedDemoIndex) return cachedDemoIndex;
-  if (demoIndexPromise) return demoIndexPromise;
-
-  demoIndexPromise = fetch('/data/demographics.json')
-    .then((res) => (res.ok ? (res.json() as Promise<DemographicMetric[]>) : []))
-    .then((rows) => {
-      const idx: Record<string, DemographicMetric> = {};
-      if (Array.isArray(rows)) {
-        for (const row of rows) {
-          if (row?.code) idx[row.code] = row;
-        }
-      }
-      cachedDemoIndex = idx;
-      return idx;
-    })
-    .finally(() => {
-      demoIndexPromise = null;
-    });
-
-  return demoIndexPromise;
-}
 
 /**
  * LAYER 1: Administrative Boundaries (Country -> Province -> District -> Ward)
@@ -149,7 +124,9 @@ export function BoundaryLayer() {
     };
 
     const handleMouseLeave = () => {
-      map.getCanvas().style.cursor = '';
+      map.getCanvas().style.cursor = useMapStore.getState().isSiteSelectionActive
+        ? 'crosshair'
+        : '';
       clearHoverState();
     };
 
@@ -213,6 +190,9 @@ export function BoundaryLayer() {
 
     return () => {
       clearHoverState();
+      map.getCanvas().style.cursor = useMapStore.getState().isSiteSelectionActive
+        ? 'crosshair'
+        : '';
       map.off('mousemove', BOUNDARY_FILL_LAYER_ID, handleMouseMove);
       map.off('mouseleave', BOUNDARY_FILL_LAYER_ID, handleMouseLeave);
       map.off('click', BOUNDARY_FILL_LAYER_ID, handleClick);
