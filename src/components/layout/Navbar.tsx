@@ -57,6 +57,9 @@ export function Navbar() {
         {/* Two-Region Compare Mode toggle (Member 4) */}
         <button
           type="button"
+          aria-pressed={isCompareMode}
+          aria-label={t.compare.buttonLabel}
+          title={t.compare.buttonLabel}
           onClick={() => setCompareMode(!isCompareMode)}
           className={`flex items-center gap-1.5 px-3 py-2 rounded-xl border text-sm font-medium shadow-sm transition-all cursor-pointer ${
             isCompareMode
@@ -70,6 +73,7 @@ export function Navbar() {
 
         {/* AI Strategic consultant trigger (Member 1) */}
         <button
+          type="button"
           onClick={() => setAiModalOpen(true)}
           title={t.nav.aiConsultant}
           className="flex items-center gap-1.5 px-3 py-2 bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 text-white rounded-xl text-sm font-medium shadow-sm transition-all cursor-pointer"
@@ -84,6 +88,8 @@ export function Navbar() {
         {/* Language Switch Toggle (VI / EN) */}
         <div className="flex items-center bg-zinc-100 dark:bg-zinc-800 p-0.5 rounded-xl border border-zinc-200 dark:border-zinc-700">
           <button
+            type="button"
+            aria-pressed={language === 'vi'}
             onClick={() => setLanguage('vi')}
             title="Tiếng Việt"
             className={`flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
@@ -95,6 +101,8 @@ export function Navbar() {
             <span>VI</span>
           </button>
           <button
+            type="button"
+            aria-pressed={language === 'en'}
             onClick={() => setLanguage('en')}
             title="English"
             className={`flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
@@ -109,8 +117,9 @@ export function Navbar() {
 
         {/* Dark / Light Mode Toggle */}
         <button
+          type="button"
           onClick={toggleTheme}
-          title={theme === 'dark' ? 'Chuyển sang giao diện Sáng' : 'Chuyển sang giao diện Tối'}
+          title={t.nav.toggleTheme}
           className="p-2 rounded-xl bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200 dark:hover:bg-zinc-700/80 text-zinc-700 dark:text-zinc-200 border border-zinc-200 dark:border-zinc-700 transition-all cursor-pointer"
           aria-label={t.nav.toggleTheme}
         >

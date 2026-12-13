@@ -49,6 +49,7 @@ export function AdminBreadcrumb() {
             <button
               type="button"
               onClick={() => navigateToBreadcrumb(idx)}
+              aria-current={isLast && !isAtRoot ? 'location' : undefined}
               title={`${displayName} (${tierLabel})`}
               className={cn(
                 'inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full whitespace-nowrap transition-colors cursor-pointer shrink-0',

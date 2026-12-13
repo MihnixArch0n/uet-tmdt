@@ -110,9 +110,14 @@ export function DetailDrawer() {
   const hasEbi = isFiniteNumber(selectedEcommerce?.ebiScore);
   const hasOrders = isFiniteNumber(selectedEcommerce?.monthlyOnlineOrders);
   const hasAov = isFiniteNumber(selectedEcommerce?.avgOrderValue);
+  const hasAvgIncome = isFiniteNumber(selectedEcommerce?.avgMonthlyIncome);
+  const hasTotalRetailSales = isFiniteNumber(selectedEcommerce?.totalRetailSales);
 
   return (
-    <aside className="absolute top-4 bottom-4 left-4 w-[400px] max-w-[calc(100vw-2rem)] bg-white/95 dark:bg-zinc-900/95 backdrop-blur-md rounded-2xl shadow-2xl border border-zinc-200 dark:border-zinc-800 p-5 z-20 flex flex-col overflow-hidden transition-colors">
+    <aside
+      aria-label={selectedRegion.name}
+      className="absolute top-4 bottom-4 left-4 w-[400px] max-w-[calc(100vw-2rem)] bg-white/95 dark:bg-zinc-900/95 backdrop-blur-md rounded-2xl shadow-2xl border border-zinc-200 dark:border-zinc-800 p-5 z-20 flex flex-col overflow-hidden transition-colors"
+    >
       {/* Header */}
       <div className="flex items-start justify-between gap-3 pb-3 border-b border-zinc-200 dark:border-zinc-800">
         <div className="min-w-0">
@@ -137,6 +142,7 @@ export function DetailDrawer() {
           type="button"
           onClick={() => setSelectedRegion(null)}
           title={t.drawer.close}
+          aria-label={t.drawer.close}
           className="p-1.5 rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 cursor-pointer shrink-0"
         >
           <X className="w-5 h-5" />
@@ -268,7 +274,7 @@ export function DetailDrawer() {
               <div className="w-full h-1.5 bg-zinc-200 dark:bg-zinc-700 rounded-full overflow-hidden mt-1.5">
                 <div
                   className="h-full bg-sky-500 rounded-full transition-all"
-                  style={{ width: `${Math.min(demoRecord!.urbanizationRate!, 100)}%` }}
+                  style={{ width: `${Math.max(0, Math.min(demoRecord!.urbanizationRate!, 100))}%` }}
                 />
               </div>
             ) : (
@@ -282,7 +288,13 @@ export function DetailDrawer() {
               <Wallet className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
               <span className="truncate">{t.drawer.avgIncome}</span>
             </div>
-            <div className="text-sm font-bold text-zinc-900 dark:text-zinc-100">
+            <div
+              className={`font-bold ${
+                hasAvgIncome
+                  ? 'text-sm text-zinc-900 dark:text-zinc-100'
+                  : 'text-xs text-zinc-400 italic'
+              }`}
+            >
               {formatMetricValue(selectedEcommerce?.avgMonthlyIncome, 'avgMonthlyIncome', language)}
             </div>
             <div className="text-[10px] text-zinc-500 dark:text-zinc-400 mt-0.5">
@@ -299,7 +311,13 @@ export function DetailDrawer() {
               <ShoppingBag className="w-3.5 h-3.5 text-rose-500 shrink-0" />
               <span className="truncate">{t.ecommerceMetrics.totalRetailSales}</span>
             </div>
-            <div className="text-sm font-bold text-zinc-900 dark:text-zinc-100">
+            <div
+              className={`font-bold ${
+                hasTotalRetailSales
+                  ? 'text-sm text-zinc-900 dark:text-zinc-100'
+                  : 'text-xs text-zinc-400 italic'
+              }`}
+            >
               {formatMetricValue(
                 selectedEcommerce?.totalRetailSales,
                 'totalRetailSales',
@@ -316,14 +334,14 @@ export function DetailDrawer() {
               {t.compare.topCategories}
             </div>
             <div className="flex flex-wrap gap-1.5">
-              {selectedEcommerce.topCategories.map((cat) => (
+              {selectedEcommerce.topCategories.map((cat, idx) => (
                 <span
-                  key={cat.category}
+                  key={`${cat.category}-${idx}`}
                   className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-medium bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 text-zinc-700 dark:text-zinc-200"
                 >
                   <span>{cat.category}</span>
                   <span className="text-indigo-600 dark:text-indigo-400 font-semibold">
-                    {cat.marketShare}%
+                    {isFiniteNumber(cat.marketShare) ? `${cat.marketShare}%` : missingLabel}
                   </span>
                 </span>
               ))}

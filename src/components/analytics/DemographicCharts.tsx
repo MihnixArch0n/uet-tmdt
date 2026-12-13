@@ -117,7 +117,7 @@ export function DemographicCharts({ demographics, ecommerce }: Props) {
           {ageData.length > 0 ? (
             <>
               <div className="h-[175px] w-full">
-                <ResponsiveContainer width="100%" height={175}>
+                <ResponsiveContainer width="100%" height={175} minWidth={0}>
                   <BarChart
                     data={ageData}
                     layout="vertical"
@@ -130,7 +130,7 @@ export function DemographicCharts({ demographics, ecommerce }: Props) {
                     />
                     <XAxis
                       type="number"
-                      domain={[0, 60]}
+                      domain={[0, (dataMax: number) => Math.max(60, Math.ceil(dataMax / 10) * 10)]}
                       tickFormatter={(v) => `${v}%`}
                       tick={{ fontSize: 10, fill: axisTickColor }}
                       axisLine={false}
@@ -153,7 +153,7 @@ export function DemographicCharts({ demographics, ecommerce }: Props) {
                             ? ` (~${formatCount(datum.count, language)})`
                             : '';
                         return [
-                          `${value}%${countText}`,
+                          `${value ?? 0}%${countText}`,
                           language === 'vi' ? 'Tỷ trọng' : 'Share',
                         ];
                       }}
@@ -231,7 +231,7 @@ export function DemographicCharts({ demographics, ecommerce }: Props) {
           {genderData.length > 0 ? (
             <div className="grid grid-cols-5 items-center gap-2">
               <div className="col-span-2 h-[126px]">
-                <ResponsiveContainer width="100%" height={126}>
+                <ResponsiveContainer width="100%" height={126} minWidth={0}>
                   <PieChart>
                     <Pie
                       data={genderData}
@@ -251,7 +251,7 @@ export function DemographicCharts({ demographics, ecommerce }: Props) {
                     </Pie>
                     <Tooltip
                       contentStyle={tooltipContentStyle}
-                      formatter={(value) => [`${value}%`, language === 'vi' ? 'Tỷ lệ' : 'Ratio']}
+                      formatter={(value) => [`${value ?? 0}%`, language === 'vi' ? 'Tỷ lệ' : 'Ratio']}
                     />
                   </PieChart>
                 </ResponsiveContainer>
@@ -312,7 +312,7 @@ export function DemographicCharts({ demographics, ecommerce }: Props) {
           {urbanRuralData.length > 0 ? (
             <>
               <div className="h-[96px] w-full">
-                <ResponsiveContainer width="100%" height={96}>
+                <ResponsiveContainer width="100%" height={96} minWidth={0}>
                   <BarChart
                     data={urbanRuralData}
                     layout="vertical"
@@ -341,7 +341,7 @@ export function DemographicCharts({ demographics, ecommerce }: Props) {
                     />
                     <Tooltip
                       contentStyle={tooltipContentStyle}
-                      formatter={(value) => [`${value}%`, language === 'vi' ? 'Tỷ lệ' : 'Share']}
+                      formatter={(value) => [`${value ?? 0}%`, language === 'vi' ? 'Tỷ lệ' : 'Share']}
                     />
                     <Bar dataKey="pct" radius={[0, 6, 6, 0]} barSize={18}>
                       {urbanRuralData.map((entry, idx) => (
@@ -399,7 +399,7 @@ export function DemographicCharts({ demographics, ecommerce }: Props) {
         <div className="min-h-[140px] w-full bg-zinc-50 dark:bg-zinc-800/50 rounded-xl p-2.5 border border-zinc-100 dark:border-zinc-800/80">
           {categoryData.length > 0 ? (
             <div className="h-[165px] w-full">
-              <ResponsiveContainer width="100%" height={165}>
+              <ResponsiveContainer width="100%" height={165} minWidth={0}>
                 <BarChart
                   data={categoryData}
                   layout="vertical"
@@ -412,7 +412,7 @@ export function DemographicCharts({ demographics, ecommerce }: Props) {
                   />
                   <XAxis
                     type="number"
-                    domain={[0, 50]}
+                    domain={[0, (dataMax: number) => Math.max(50, Math.ceil(dataMax / 10) * 10)]}
                     tickFormatter={(v) => `${v}%`}
                     tick={{ fontSize: 10, fill: axisTickColor }}
                     axisLine={false}
@@ -432,10 +432,10 @@ export function DemographicCharts({ demographics, ecommerce }: Props) {
                       const datum = item.payload as CategoryDatum | undefined;
                       const growth =
                         datum?.growthRate !== null && datum?.growthRate !== undefined
-                          ? ` (+${datum.growthRate}% YoY)`
+                          ? ` (${datum.growthRate >= 0 ? '+' : ''}${datum.growthRate}% YoY)`
                           : '';
                       return [
-                        `${value}%${growth}`,
+                        `${value ?? 0}%${growth}`,
                         language === 'vi' ? 'Thị phần' : 'Market Share',
                       ];
                     }}

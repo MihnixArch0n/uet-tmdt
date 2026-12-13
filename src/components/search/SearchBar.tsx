@@ -16,24 +16,10 @@ import {
   searchRegions,
 } from '@/lib/boundaries';
 import { loadEcommerceIndex } from '@/lib/ecommerceData';
+import { loadDemographicsIndex } from '@/lib/siteDataCache';
 import { cn } from '@/lib/utils';
 
 const QUICK_ACCESS_CODES = ['VN-HN', 'VN-SG', 'VN-DN', '005', '760'];
-
-let cachedSearchDemoIndex: Record<string, DemographicMetric> | null = null;
-async function loadDemoIndex(): Promise<Record<string, DemographicMetric>> {
-  if (cachedSearchDemoIndex) return cachedSearchDemoIndex;
-  const res = await fetch('/data/demographics.json');
-  const rows = res.ok ? ((await res.json()) as DemographicMetric[]) : [];
-  const idx: Record<string, DemographicMetric> = {};
-  if (Array.isArray(rows)) {
-    for (const row of rows) {
-      if (row?.code) idx[row.code] = row;
-    }
-  }
-  cachedSearchDemoIndex = idx;
-  return idx;
-}
 
 export function SearchBar() {
   const [query, setQuery] = useState('');
@@ -59,10 +45,10 @@ export function SearchBar() {
 
     Promise.all([
       buildSearchIndex(),
-      loadAllRegionProperties(),
-      loadProvince63To34Mapping(),
-      loadDemoIndex(),
-      loadEcommerceIndex(),
+      loadAllRegionProperties().catch(() => ({} as Record<string, RegionProperties>)),
+      loadProvince63To34Mapping().catch(() => []),
+      loadDemographicsIndex().catch(() => ({} as Record<string, DemographicMetric>)),
+      loadEcommerceIndex().catch(() => ({} as Record<string, EcommerceMetric>)),
     ])
       .then(([searchEntries, regionsMap, mapping63To34, demoIdx, ecomIdx]) => {
         if (!mounted) return;
@@ -106,6 +92,9 @@ export function SearchBar() {
     return searchRegions(fuse, trimmed, 8);
   }, [entries, fuse, query]);
 
+  const clampedActiveIndex =
+    results.length > 0 ? Math.min(activeIndex, results.length - 1) : 0;
+
   const handleSelect = (entry: RegionSearchEntry) => {
     const region: RegionProperties = allRegions[entry.code] ?? {
       code: entry.code,
@@ -147,7 +136,7 @@ export function SearchBar() {
       }
     } else if (e.key === 'Enter') {
       e.preventDefault();
-      const target = results[activeIndex] ?? results[0];
+      const target = results[clampedActiveIndex] ?? results[0];
       if (target) {
         handleSelect(target);
       }
@@ -157,6 +146,10 @@ export function SearchBar() {
   };
 
   const showDropdown = isOpen && (query.trim().length > 0 || results.length > 0);
+  const activeOptionId =
+    showDropdown && results[clampedActiveIndex]
+      ? `region-search-option-${results[clampedActiveIndex].code}`
+      : undefined;
 
   return (
     <div ref={containerRef} className="relative w-80 lg:w-96">
@@ -166,6 +159,7 @@ export function SearchBar() {
           type="text"
           role="combobox"
           aria-controls="region-search-listbox"
+          aria-activedescendant={activeOptionId}
           value={query}
           onFocus={() => setIsOpen(true)}
           onChange={(e) => {
@@ -210,13 +204,14 @@ export function SearchBar() {
             <>
               <div className="max-h-72 overflow-y-auto divide-y divide-zinc-100 dark:divide-zinc-800/80">
                 {results.map((entry, idx) => {
-                  const isActive = idx === activeIndex;
+                  const isActive = idx === clampedActiveIndex;
                   const mergedTarget = mergedNameByCode[entry.code];
                   const tierLabel = bt.search.tierLabels[entry.level];
 
                   return (
                     <button
                       key={entry.code}
+                      id={`region-search-option-${entry.code}`}
                       type="button"
                       role="option"
                       aria-selected={isActive}
