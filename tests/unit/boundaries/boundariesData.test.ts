@@ -8,6 +8,7 @@ import type { DemographicRecord } from '@/components/analytics/demographicHelper
 import {
   buildSearchIndexFromCollections,
   createRegionSearchFuse,
+  extractRegionProperties,
   getRecommendedZoom,
   hasSubordinateBoundaries,
   normalizeVietnameseText,
@@ -239,5 +240,62 @@ describe('Vietnamese Normalization, 63<->34 Fuzzy Search & Drill-Down Resolution
       provDrill.trail.map((b) => b.code),
       ['VN', 'VN-HN']
     );
+  });
+
+  it('extractRegionProperties parses serialized MapLibre centers and falls back safely on malformed inputs', () => {
+    const parsed = extractRegionProperties(
+      {
+        code: '005',
+        name: 'Quận Cầu Giấy',
+        level: 'district',
+        parentCode: 'VN-HN',
+        center: '[105.79, 21.03]',
+      },
+      'province',
+      [106.0, 16.0]
+    );
+    assert.deepEqual(parsed, {
+      code: '005',
+      name: 'Quận Cầu Giấy',
+      level: 'district',
+      parentCode: 'VN-HN',
+      center: [105.79, 21.03],
+    });
+
+    const malformedCenter = extractRegionProperties(
+      {
+        code: '005',
+        name: 'Quận Cầu Giấy',
+        level: 'invalid-tier',
+        center: '[null, "bad"]',
+      },
+      'district',
+      [105.85, 21.02]
+    );
+    assert.equal(malformedCenter?.level, 'district');
+    assert.deepEqual(malformedCenter?.center, [105.85, 21.02]);
+
+    assert.equal(extractRegionProperties({ name: 'Missing code' }), null);
+  });
+
+  it('deduplicates duplicate region codes in buildSearchIndexFromCollections', () => {
+    const dupCol: GeoJSON.FeatureCollection = {
+      type: 'FeatureCollection',
+      features: [
+        {
+          type: 'Feature',
+          properties: { code: 'VN-HN', name: 'Thành phố Hà Nội', level: 'province', center: [105.85, 21.03] },
+          geometry: { type: 'Point', coordinates: [105.85, 21.03] },
+        },
+        {
+          type: 'Feature',
+          properties: { code: 'VN-HN', name: 'Thành phố Hà Nội', level: 'province', center: [105.85, 21.03] },
+          geometry: { type: 'Point', coordinates: [105.85, 21.03] },
+        },
+      ],
+    };
+    const entries = buildSearchIndexFromCollections([dupCol], mapping63To34);
+    assert.equal(entries.length, 1);
+    assert.equal(entries[0].code, 'VN-HN');
   });
 });

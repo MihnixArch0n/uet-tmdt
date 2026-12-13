@@ -7,7 +7,13 @@ import {
   createConcentricRingsGeoJson,
   minMaxNormalize,
   recomputeConcentricSiteScore,
+  resolveLocationMarketMetrics,
 } from '@/lib/spatial';
+import {
+  clearSiteDataCache,
+  loadCachedPois,
+  loadDemographicsIndex,
+} from '@/lib/siteDataCache';
 import { useMapStore } from '@/store/useMapStore';
 import { useSiteScoringStore } from '@/store/useSiteScoringStore';
 import { SITE_WEIGHT_PRESETS } from '@/types/site-selection';
@@ -270,6 +276,7 @@ describe('spatial.ts — 3-Concentric-Ring Site Scoring Engine', () => {
       competition: 1,
     });
     assert.equal(extremePenalty.suitabilityScore, 0);
+    assert.equal(extremePenalty.isExclusionTriggered, false);
 
     // Max positive weights + zero penalty must clamp cleanly to 100
     const extremePositive = recomputeConcentricSiteScore(base, {
@@ -329,5 +336,132 @@ describe('spatial.ts — 3-Concentric-Ring Site Scoring Engine', () => {
     useSiteScoringStore.getState().clearSiteAnalysis();
     assert.equal(useSiteScoringStore.getState().detailedResult, null);
     assert.equal(useMapStore.getState().lastSiteAnalysis, null);
+  });
+
+  it('guards against cyclic parentCode chains, non-finite coordinates, and malformed POIs', () => {
+    const cyclicBoundaries: GeoJSON.FeatureCollection = {
+      type: 'FeatureCollection',
+      features: [
+        makeBoxPolygon('A', 'Zone A', 105.7, 20.95, 105.9, 21.1, 'B'),
+        makeBoxPolygon('B', 'Zone B', 105.7, 20.95, 105.9, 21.1, 'A'),
+      ],
+    };
+
+    const resolved = resolveLocationMarketMetrics(CENTER, [], [], [cyclicBoundaries]);
+    assert.equal(resolved.regionCode, 'A');
+    assert.equal(resolved.density, 0);
+    assert.equal(resolved.ebiScore, null);
+
+    const badRings = createConcentricRingsGeoJson([Number.NaN, 21.03]);
+    assert.equal(badRings.features.length, 0);
+
+    const badCenterResult = analyzeSiteBuffer([Number.NaN, 21.03], 3, {
+      type: 'FeatureCollection',
+      features: [makePoiAtDistance('w1', 0.5, 0, 'warehouse')],
+    });
+    assert.equal(badCenterResult.isExclusionTriggered, true);
+    assert.equal(badCenterResult.suitabilityScore, 0);
+    assert.deepEqual(badCenterResult.center, [0, 0]);
+
+    const { demo, ecom } = makeMetrics('VN-HN', 10_000, 80);
+    const hnBoundary: GeoJSON.FeatureCollection = {
+      type: 'FeatureCollection',
+      features: [makeBoxPolygon('VN-HN', 'Hanoi', 105.7, 20.95, 105.9, 21.1)],
+    };
+    const dirtyPois: GeoJSON.FeatureCollection = {
+      type: 'FeatureCollection',
+      features: [
+        {
+          type: 'Feature',
+          geometry: { type: 'Point', coordinates: [Number.NaN, 21.03] },
+          properties: { id: 'bad', name: 'Bad POI', category: 'warehouse', address: '', regionCode: 'VN-HN' },
+        },
+        makePoiAtDistance('good', 0.5, 0, 'warehouse'),
+      ],
+    };
+    const dirtyRes = analyzeSiteBuffer(CENTER, 3, dirtyPois, {
+      demographics: [demo],
+      ecommerce: [ecom],
+      boundaries: [hnBoundary],
+    });
+    assert.equal(dirtyRes.logisticsHubCount, 1);
+    assert.ok(Number.isFinite(dirtyRes.suitabilityScore));
+  });
+
+  it('clamps out-of-range weights and ignores NaN in useSiteScoringStore.setWeights', () => {
+    useSiteScoringStore.getState().resetWeights();
+    useSiteScoringStore.getState().setWeights({
+      population: 2.5,
+      ebi: -0.4,
+      logistics: Number.NaN,
+      competition: 0.45,
+    });
+    assert.deepEqual(useSiteScoringStore.getState().weights, {
+      population: 1,
+      ebi: 0,
+      logistics: 0.3,
+      competition: 0.45,
+    });
+    useSiteScoringStore.getState().resetWeights();
+  });
+
+  it('deduplicates concurrent cache loads and does not cache transient fetch failures', async () => {
+    clearSiteDataCache();
+    const originalWindow = (globalThis as Record<string, unknown>).window;
+    const originalFetch = globalThis.fetch;
+    let demoCalls = 0;
+    let poiCalls = 0;
+    let shouldFailDemo = true;
+
+    (globalThis as Record<string, unknown>).window = {};
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === '/data/demographics.json') {
+        demoCalls += 1;
+        if (shouldFailDemo) {
+          return new Response(null, { status: 500 });
+        }
+        return new Response(JSON.stringify([{ code: 'VN-HN', population: 8500000, density: 2500 }]), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (url === '/data/pois.geojson') {
+        poiCalls += 1;
+        return new Response(JSON.stringify({ type: 'FeatureCollection', features: [] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return new Response(null, { status: 404 });
+    }) as typeof fetch;
+
+    try {
+      const failedIdx = await loadDemographicsIndex();
+      assert.deepEqual(failedIdx, {});
+
+      shouldFailDemo = false;
+      const [idxA, idxB, poisA, poisB] = await Promise.all([
+        loadDemographicsIndex(),
+        loadDemographicsIndex(),
+        loadCachedPois(),
+        loadCachedPois(),
+      ]);
+
+      assert.equal(idxA['VN-HN']?.population, 8500000);
+      assert.equal(idxB['VN-HN']?.population, 8500000);
+      assert.equal(demoCalls, 2); // 1 failed + 1 deduped retry
+      assert.equal(poiCalls, 1); // deduped concurrent calls
+      assert.deepEqual(poisA?.features, []);
+      assert.deepEqual(poisB?.features, []);
+    } finally {
+      clearSiteDataCache();
+      globalThis.fetch = originalFetch;
+      if (originalWindow === undefined) {
+        delete (globalThis as Record<string, unknown>).window;
+      } else {
+        (globalThis as Record<string, unknown>).window = originalWindow;
+      }
+    }
   });
 });

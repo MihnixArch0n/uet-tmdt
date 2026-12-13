@@ -71,6 +71,39 @@ export function assignPoiRing(distanceKm: number): 1 | 2 | 3 | null {
   return 3;
 }
 
+function isValidLngLat(coords: unknown): coords is [number, number] {
+  return (
+    Array.isArray(coords) &&
+    coords.length >= 2 &&
+    typeof coords[0] === 'number' &&
+    typeof coords[1] === 'number' &&
+    Number.isFinite(coords[0]) &&
+    Number.isFinite(coords[1]) &&
+    coords[0] >= -180 &&
+    coords[0] <= 180 &&
+    coords[1] >= -90 &&
+    coords[1] <= 90
+  );
+}
+
+function isPointInFeatureBbox(
+  lng: number,
+  lat: number,
+  bbox: unknown
+): boolean {
+  if (!Array.isArray(bbox) || bbox.length < 4) return true;
+  const [minX, minY, maxX, maxY] = bbox;
+  if (
+    typeof minX !== 'number' ||
+    typeof minY !== 'number' ||
+    typeof maxX !== 'number' ||
+    typeof maxY !== 'number'
+  ) {
+    return true;
+  }
+  return lng >= minX && lng <= maxX && lat >= minY && lat <= maxY;
+}
+
 function isFinitePositiveOrZero(v: unknown): v is number {
   return typeof v === 'number' && Number.isFinite(v) && v >= 0;
 }
@@ -86,6 +119,14 @@ export function resolveLocationMarketMetrics(
   ecommerce: EcommerceMetric[] = [],
   boundaries: GeoJSON.FeatureCollection[] = []
 ): ResolvedLocationMarketMetrics {
+  if (!isValidLngLat(centerLngLat)) {
+    return {
+      regionCode: null,
+      regionName: null,
+      density: 0,
+      ebiScore: null,
+    };
+  }
   const demoByCode = new Map<string, DemographicMetric>();
   for (const row of demographics) {
     if (row?.code) demoByCode.set(row.code, row);
@@ -127,7 +168,7 @@ export function resolveLocationMarketMetrics(
     };
 
     let cur: string | undefined = startCode;
-    while (cur) {
+    while (cur && !visited.has(cur)) {
       enqueue(cur);
       cur = parentByCode.get(cur);
     }
@@ -165,15 +206,31 @@ export function resolveLocationMarketMetrics(
     for (const col of nonEmptyBoundaries) {
       for (const feat of col.features) {
         if (
-          feat.geometry?.type !== 'Polygon' &&
-          feat.geometry?.type !== 'MultiPolygon'
+          (feat.geometry?.type !== 'Polygon' &&
+            feat.geometry?.type !== 'MultiPolygon') ||
+          !Array.isArray(feat.geometry.coordinates) ||
+          feat.geometry.coordinates.length === 0
         ) {
           continue;
         }
-        const inside = turf.booleanPointInPolygon(
-          pt,
-          feat as GeoJSON.Feature<GeoJSON.Polygon | GeoJSON.MultiPolygon>
-        );
+        if (
+          !isPointInFeatureBbox(
+            centerLngLat[0],
+            centerLngLat[1],
+            feat.properties?.bbox
+          )
+        ) {
+          continue;
+        }
+        let inside = false;
+        try {
+          inside = turf.booleanPointInPolygon(
+            pt,
+            feat as GeoJSON.Feature<GeoJSON.Polygon | GeoJSON.MultiPolygon>
+          );
+        } catch {
+          continue;
+        }
         if (inside) {
           const code = (feat.properties?.code as string | undefined) ?? null;
           const name = (feat.properties?.name as string | undefined) ?? null;
@@ -366,14 +423,17 @@ export function recomputeConcentricSiteScore(
  */
 export function analyzeSiteBuffer(
   centerLngLat: [number, number],
-  radiusKm: number = SITE_EVALUATION_RADIUS_KM,
+  _radiusKm?: number,
   poisGeoJson?: GeoJSON.FeatureCollection | null,
   context: SiteScoringContextData = {}
 ): ConcentricSiteAnalysisResult {
-  const evaluationRadiusKm =
-    Number.isFinite(radiusKm) && radiusKm === SITE_EVALUATION_RADIUS_KM
-      ? radiusKm
-      : SITE_EVALUATION_RADIUS_KM;
+  // The 3-Concentric-Ring model fixes the outer evaluation boundary at 3 km.
+  void _radiusKm;
+  const evaluationRadiusKm = SITE_EVALUATION_RADIUS_KM;
+  const safeCenter: [number, number] = isValidLngLat(centerLngLat)
+    ? [centerLngLat[0], centerLngLat[1]]
+    : [0, 0];
+  const hasValidCenter = isValidLngLat(centerLngLat);
   const effectivePois = context.poisGeoJson ?? poisGeoJson ?? null;
   const demographics = context.demographics ?? [];
   const ecommerce = context.ecommerce ?? [];
@@ -381,12 +441,19 @@ export function analyzeSiteBuffer(
   const weights = normalizeWeights(context.weights);
   const locale = context.locale ?? 'vi';
 
-  const resolved = resolveLocationMarketMetrics(
-    centerLngLat,
-    demographics,
-    ecommerce,
-    boundaries
-  );
+  const resolved = hasValidCenter
+    ? resolveLocationMarketMetrics(
+        safeCenter,
+        demographics,
+        ecommerce,
+        boundaries
+      )
+    : {
+        regionCode: null,
+        regionName: null,
+        density: 0,
+        ebiScore: null,
+      };
 
   const effectiveDensity = isFinitePositiveOrZero(resolved.density)
     ? resolved.density
@@ -402,10 +469,15 @@ export function analyzeSiteBuffer(
     3: { logistics: 0, competitors: 0 },
   };
 
-  if (effectivePois && Array.isArray(effectivePois.features)) {
-    const centerPt = turf.point(centerLngLat);
+  if (hasValidCenter && effectivePois && Array.isArray(effectivePois.features)) {
+    const centerPt = turf.point(safeCenter);
     for (const feature of effectivePois.features) {
-      if (feature.geometry?.type !== 'Point') continue;
+      if (
+        feature.geometry?.type !== 'Point' ||
+        !isValidLngLat(feature.geometry.coordinates)
+      ) {
+        continue;
+      }
       const distKm = turf.distance(
         centerPt,
         feature.geometry as GeoJSON.Point,
@@ -507,7 +579,7 @@ export function analyzeSiteBuffer(
   );
 
   return {
-    center: centerLngLat,
+    center: safeCenter,
     radiusKm: evaluationRadiusKm,
     estimatedPopulation,
     competitorCount,
@@ -541,6 +613,9 @@ export function analyzeSiteBuffer(
 export function createConcentricRingsGeoJson(
   centerLngLat: [number, number]
 ): GeoJSON.FeatureCollection {
+  if (!isValidLngLat(centerLngLat)) {
+    return { type: 'FeatureCollection', features: [] };
+  }
   const centerPt = turf.point(centerLngLat);
   const c1 = turf.circle(centerPt, 1, { units: 'kilometers', steps: 64 });
   const c2 = turf.circle(centerPt, 2, { units: 'kilometers', steps: 64 });

@@ -17,6 +17,7 @@ import { useTranslation } from '@/lib/i18n/useTranslation';
 import { siteTranslations } from '@/lib/i18n/siteTranslations';
 import { recomputeConcentricSiteScore } from '@/lib/spatial';
 import {
+  MIN_POPULATION_THRESHOLD,
   SITE_WEIGHT_PRESETS,
   type SitePresetId,
   type SiteWeights,
@@ -56,13 +57,14 @@ export function SiteSelectionTool() {
   const { t, language } = useTranslation();
   const st = siteTranslations[language] ?? siteTranslations.vi;
   const locale = language === 'en' ? 'en' : 'vi';
+  const numberLocale = locale === 'vi' ? 'vi-VN' : 'en-US';
 
   const activeResult = lastSiteAnalysis ? detailedResult : null;
   const isExcluded = Boolean(
-    activeResult?.isExclusionTriggered ||
-      (lastSiteAnalysis &&
-        (lastSiteAnalysis.estimatedPopulation < 5000 ||
-          lastSiteAnalysis.suitabilityScore === 0))
+    lastSiteAnalysis &&
+      (activeResult
+        ? activeResult.isExclusionTriggered
+        : lastSiteAnalysis.estimatedPopulation < MIN_POPULATION_THRESHOLD)
   );
 
   const handlePresetClick = (presetId: Exclude<SitePresetId, 'custom'>) => {
@@ -79,7 +81,8 @@ export function SiteSelectionTool() {
   };
 
   const handleWeightSlider = (key: keyof SiteWeights, rawVal: number) => {
-    const nextValue = Number(rawVal.toFixed(2));
+    if (!Number.isFinite(rawVal)) return;
+    const nextValue = Math.min(1, Math.max(0, Number(rawVal.toFixed(2))));
     const nextWeights: SiteWeights = { ...weights, [key]: nextValue };
     setWeights({ [key]: nextValue });
     if (activeResult) {
@@ -106,6 +109,9 @@ export function SiteSelectionTool() {
     <div className="relative">
       <button
         type="button"
+        aria-pressed={isSiteSelectionActive}
+        aria-label={t.siteSelection.buttonLabel}
+        title={t.siteSelection.buttonLabel}
         onClick={() => setSiteSelectionActive(!isSiteSelectionActive)}
         className={`flex items-center gap-2 px-3 py-2 rounded-xl text-sm font-medium border transition-all cursor-pointer ${
           isSiteSelectionActive
@@ -190,7 +196,7 @@ export function SiteSelectionTool() {
                 {st.estPopulation3km}
               </span>
               <p className="font-bold text-zinc-900 dark:text-zinc-100 mt-0.5">
-                ~{lastSiteAnalysis.estimatedPopulation.toLocaleString()}
+                ~{lastSiteAnalysis.estimatedPopulation.toLocaleString(numberLocale)}
               </p>
             </div>
             <div className="bg-zinc-50 dark:bg-zinc-800/60 p-2 rounded-xl border border-zinc-100 dark:border-zinc-800">
@@ -242,7 +248,7 @@ export function SiteSelectionTool() {
                       {st.ringLabels[ring.ring]}
                     </span>
                     <span className="text-right tabular-nums">
-                      {ring.estimatedPopulation.toLocaleString()}
+                      {ring.estimatedPopulation.toLocaleString(numberLocale)}
                     </span>
                     <span className="text-right tabular-nums font-medium text-orange-600 dark:text-orange-400">
                       {ring.logisticsCount}
@@ -333,6 +339,7 @@ export function SiteSelectionTool() {
                 <button
                   key={presetId}
                   type="button"
+                  aria-pressed={preset === presetId}
                   onClick={() => handlePresetClick(presetId)}
                   className={`py-1.5 px-2 rounded-lg text-[11px] font-medium border transition-colors cursor-pointer truncate ${
                     preset === presetId
