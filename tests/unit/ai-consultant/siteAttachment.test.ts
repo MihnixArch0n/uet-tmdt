@@ -75,4 +75,19 @@ describe('isSitePointWithinRegion', () => {
       false
     );
   });
+
+  it('returns false safely when coordinates are non-finite', () => {
+    assert.equal(
+      isSitePointWithinRegion([Number.NaN, 21.02], hanoiRegion, sampleBoundary),
+      false
+    );
+    assert.equal(
+      isSitePointWithinRegion(
+        [105.8, 21.02],
+        { ...hanoiRegion, center: [Number.POSITIVE_INFINITY, 21] },
+        null
+      ),
+      false
+    );
+  });
 });

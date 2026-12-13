@@ -128,6 +128,48 @@ describe('buildConsultationRegionContext (National overview)', () => {
     assert.equal(ctx.ecommerce.avgMonthlyIncome, 6000000);
     assert.equal(ctx.ecommerce.provenance, 'estimated');
   });
+
+  it('computes national density mean over only rows with finite density values', () => {
+    const demoList: DemographicMetric[] = [
+      {
+        code: 'VN-A',
+        population: 1_000_000,
+        density: 2_000,
+        genderRatio: { male: 50, female: 50 },
+        ageGroups: { under18: 25, genZ: 15, workingAge: 45, above45: 15 },
+        urbanizationRate: 50,
+      },
+      {
+        code: 'VN-B',
+        population: 1_000_000,
+        density: null as unknown as number,
+        genderRatio: { male: 50, female: 50 },
+        ageGroups: { under18: 25, genZ: 15, workingAge: 45, above45: 15 },
+        urbanizationRate: 50,
+      },
+      {
+        code: 'VN-C',
+        population: 1_000_000,
+        density: 4_000,
+        genderRatio: { male: 50, female: 50 },
+        ageGroups: { under18: 25, genZ: 15, workingAge: 45, above45: 15 },
+        urbanizationRate: 50,
+      },
+    ];
+
+    const ctx = buildConsultationRegionContext({
+      selectedRegion: null,
+      selectedDemographics: null,
+      selectedEcommerce: null,
+      poisGeoJson: null,
+      language: 'en',
+      nationalDemographicsList: demoList,
+      nationalEcommerceList: null,
+    });
+
+    // Should be (2000 + 4000) / 2 = 3000, not 6000 / 3 = 2000
+    assert.equal(ctx.demographics.density, 3_000);
+  });
 });
 
 describe('createCachedJsonLoader', () => {

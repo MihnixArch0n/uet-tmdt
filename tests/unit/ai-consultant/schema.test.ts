@@ -306,4 +306,60 @@ describe('validateAnalyzeRequest', () => {
       { type: 'text', text: 'Báo cáo chiến lược' },
     ]);
   });
+
+  it('strips untrusted metadata, trims user text, and rejects oversized topCategories or whitespace-padded messages', () => {
+    const res = validateAnalyzeRequest({
+      language: 'en',
+      scenario: 'o2o_showroom',
+      regionContext: baseRegionContext,
+      messages: [
+        {
+          id: 'u-0',
+          role: 'user',
+          parts: [{ type: 'text', text: '  Analyze Hanoi  ' }],
+          metadata: { unexpected: 'blob', nested: [1, 2, 3] },
+        },
+      ],
+    });
+    assert.equal(res.ok, true);
+    if (res.ok) {
+      assert.equal(res.data.messages[0].parts[0].type, 'text');
+      if (res.data.messages[0].parts[0].type === 'text') {
+        assert.equal(res.data.messages[0].parts[0].text, 'Analyze Hanoi');
+      }
+      assert.equal(res.data.messages[0].metadata, undefined);
+    }
+
+    const paddedUser = validateAnalyzeRequest({
+      language: 'en',
+      scenario: 'o2o_showroom',
+      regionContext: baseRegionContext,
+      messages: [makeMessage('user', `${' '.repeat(2500)}hi`, 0)],
+    });
+    assert.equal(paddedUser.ok, false);
+    if (!paddedUser.ok) {
+      assert.equal(paddedUser.code, 'INVALID_MESSAGE_LENGTH');
+    }
+
+    const tooManyCategories = validateAnalyzeRequest({
+      language: 'en',
+      scenario: 'o2o_showroom',
+      regionContext: {
+        ...baseRegionContext,
+        ecommerce: {
+          ...baseRegionContext.ecommerce,
+          topCategories: Array.from({ length: 21 }, (_, idx) => ({
+            category: `Category ${idx}`,
+            marketShare: 4,
+            growthRate: 10,
+          })),
+        },
+      },
+      messages: [makeMessage('user', 'Analyze', 0)],
+    });
+    assert.equal(tooManyCategories.ok, false);
+    if (!tooManyCategories.ok) {
+      assert.equal(tooManyCategories.code, 'VALIDATION_ERROR');
+    }
+  });
 });

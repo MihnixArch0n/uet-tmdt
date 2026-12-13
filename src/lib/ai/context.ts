@@ -111,10 +111,11 @@ function selectNationalSourceRows<T extends { code: string }>(rows: T[]): T[] {
   return provinceRows.length > 0 ? provinceRows : rows;
 }
 
-function buildNationalDemographics(
-  demoList: DemographicMetric[] | null
+function normalizeDemographics(
+  raw: DemographicMetric | null,
+  provenance: ConsultationDemographics['provenance']
 ): ConsultationDemographics {
-  if (!demoList || demoList.length === 0) {
+  if (!raw) {
     return {
       population: null,
       density: null,
@@ -124,33 +125,72 @@ function buildNationalDemographics(
       provenance: 'missing',
     };
   }
+  return {
+    population: raw.population ?? null,
+    density: raw.density ?? null,
+    genderRatio: raw.genderRatio
+      ? {
+          male: raw.genderRatio.male ?? null,
+          female: raw.genderRatio.female ?? null,
+        }
+      : null,
+    ageGroups: raw.ageGroups
+      ? {
+          under18: raw.ageGroups.under18 ?? null,
+          genZ: raw.ageGroups.genZ ?? null,
+          workingAge: raw.ageGroups.workingAge ?? null,
+          above45: raw.ageGroups.above45 ?? null,
+        }
+      : null,
+    urbanizationRate: raw.urbanizationRate ?? null,
+    provenance,
+  };
+}
+
+function normalizeEcommerce(
+  raw: EcommerceMetric | null,
+  provenance: ConsultationEcommerce['provenance'],
+  maxCategories?: number
+): ConsultationEcommerce {
+  if (!raw) {
+    return {
+      ebiScore: null,
+      avgMonthlyIncome: null,
+      monthlyOnlineOrders: null,
+      avgOrderValue: null,
+      topCategories: null,
+      provenance: 'missing',
+    };
+  }
+  const hasCategories =
+    Array.isArray(raw.topCategories) && raw.topCategories.length > 0;
+  return {
+    ebiScore: raw.ebiScore ?? null,
+    avgMonthlyIncome: raw.avgMonthlyIncome ?? null,
+    monthlyOnlineOrders: raw.monthlyOnlineOrders ?? null,
+    avgOrderValue: raw.avgOrderValue ?? null,
+    topCategories: hasCategories
+      ? maxCategories
+        ? raw.topCategories.slice(0, maxCategories)
+        : raw.topCategories
+      : null,
+    provenance,
+  };
+}
+
+function buildNationalDemographics(
+  demoList: DemographicMetric[] | null
+): ConsultationDemographics {
+  if (!demoList || demoList.length === 0) {
+    return normalizeDemographics(null, 'missing');
+  }
 
   const explicitNational = demoList.find((item) => item.code === 'VN');
   if (explicitNational) {
-    return {
-      population: explicitNational.population ?? null,
-      density: explicitNational.density ?? null,
-      genderRatio: explicitNational.genderRatio
-        ? {
-            male: explicitNational.genderRatio.male ?? null,
-            female: explicitNational.genderRatio.female ?? null,
-          }
-        : null,
-      ageGroups: explicitNational.ageGroups
-        ? {
-            under18: explicitNational.ageGroups.under18 ?? null,
-            genZ: explicitNational.ageGroups.genZ ?? null,
-            workingAge: explicitNational.ageGroups.workingAge ?? null,
-            above45: explicitNational.ageGroups.above45 ?? null,
-          }
-        : null,
-      urbanizationRate: explicitNational.urbanizationRate ?? null,
-      provenance: 'official',
-    };
+    return normalizeDemographics(explicitNational, 'official');
   }
 
   const rows = selectNationalSourceRows(demoList);
-  const count = rows.length;
   const totalPopulation = rows.reduce(
     (acc, item) =>
       acc +
@@ -196,7 +236,9 @@ function buildNationalDemographics(
     .filter((v): v is number => typeof v === 'number' && Number.isFinite(v));
   const avgDensity =
     validDensities.length > 0
-      ? Math.round(validDensities.reduce((acc, v) => acc + v, 0) / count)
+      ? Math.round(
+          validDensities.reduce((acc, v) => acc + v, 0) / validDensities.length
+        )
       : null;
 
   const avgUrban = weightedOrSimpleMean((item) => item.urbanizationRate, 1);
@@ -238,51 +280,30 @@ function buildNationalEcommerce(
   ecomList: EcommerceMetric[] | null
 ): ConsultationEcommerce {
   if (!ecomList || ecomList.length === 0) {
-    return {
-      ebiScore: null,
-      avgMonthlyIncome: null,
-      monthlyOnlineOrders: null,
-      avgOrderValue: null,
-      topCategories: null,
-      provenance: 'missing',
-    };
+    return normalizeEcommerce(null, 'missing');
   }
 
   const explicitNational = ecomList.find((item) => item.code === 'VN');
   if (explicitNational) {
-    return {
-      ebiScore: explicitNational.ebiScore ?? null,
-      avgMonthlyIncome: explicitNational.avgMonthlyIncome ?? null,
-      monthlyOnlineOrders: explicitNational.monthlyOnlineOrders ?? null,
-      avgOrderValue: explicitNational.avgOrderValue ?? null,
-      topCategories:
-        Array.isArray(explicitNational.topCategories) &&
-        explicitNational.topCategories.length > 0
-          ? explicitNational.topCategories.slice(0, 4)
-          : null,
-      provenance: 'official',
-    };
+    return normalizeEcommerce(explicitNational, 'official', 4);
   }
 
   const rows = selectNationalSourceRows(ecomList);
-  const validEbi = rows.filter((item) => typeof item.ebiScore === 'number');
-  const validIncome = rows.filter(
-    (item) => typeof item.avgMonthlyIncome === 'number'
-  );
-  const validOrders = rows.filter(
-    (item) => typeof item.monthlyOnlineOrders === 'number'
-  );
-  const validAov = rows.filter(
-    (item) => typeof item.avgOrderValue === 'number'
-  );
+  const avgFinite = (
+    selector: (item: EcommerceMetric) => number | null | undefined
+  ): number | null => {
+    const valid = rows
+      .map(selector)
+      .filter((v): v is number => typeof v === 'number' && Number.isFinite(v));
+    return valid.length > 0
+      ? valid.reduce((acc, v) => acc + v, 0) / valid.length
+      : null;
+  };
 
-  const avg = (items: number[]) =>
-    items.length > 0 ? items.reduce((acc, v) => acc + v, 0) / items.length : null;
-
-  const avgEbi = avg(validEbi.map((x) => x.ebiScore));
-  const avgIncome = avg(validIncome.map((x) => x.avgMonthlyIncome));
-  const avgOrders = avg(validOrders.map((x) => x.monthlyOnlineOrders));
-  const avgAov = avg(validAov.map((x) => x.avgOrderValue));
+  const avgEbi = avgFinite((x) => x.ebiScore);
+  const avgIncome = avgFinite((x) => x.avgMonthlyIncome);
+  const avgOrders = avgFinite((x) => x.monthlyOnlineOrders);
+  const avgAov = avgFinite((x) => x.avgOrderValue);
 
   const firstCategories = rows.find(
     (item) => Array.isArray(item.topCategories) && item.topCategories.length > 0
@@ -332,65 +353,15 @@ export function buildConsultationRegionContext(params: {
     };
   }
 
-  const demographics: ConsultationDemographics = selectedDemographics
-    ? {
-        population: selectedDemographics.population ?? null,
-        density: selectedDemographics.density ?? null,
-        genderRatio: selectedDemographics.genderRatio
-          ? {
-              male: selectedDemographics.genderRatio.male ?? null,
-              female: selectedDemographics.genderRatio.female ?? null,
-            }
-          : null,
-        ageGroups: selectedDemographics.ageGroups
-          ? {
-              under18: selectedDemographics.ageGroups.under18 ?? null,
-              genZ: selectedDemographics.ageGroups.genZ ?? null,
-              workingAge: selectedDemographics.ageGroups.workingAge ?? null,
-              above45: selectedDemographics.ageGroups.above45 ?? null,
-            }
-          : null,
-        urbanizationRate: selectedDemographics.urbanizationRate ?? null,
-        provenance: selectedRegion.level === 'ward' ? 'estimated' : 'official',
-      }
-    : {
-        population: null,
-        density: null,
-        genderRatio: null,
-        ageGroups: null,
-        urbanizationRate: null,
-        provenance: 'missing',
-      };
-
-  const ecommerce: ConsultationEcommerce = selectedEcommerce
-    ? {
-        ebiScore: selectedEcommerce.ebiScore ?? null,
-        avgMonthlyIncome: selectedEcommerce.avgMonthlyIncome ?? null,
-        monthlyOnlineOrders: selectedEcommerce.monthlyOnlineOrders ?? null,
-        avgOrderValue: selectedEcommerce.avgOrderValue ?? null,
-        topCategories:
-          Array.isArray(selectedEcommerce.topCategories) &&
-          selectedEcommerce.topCategories.length > 0
-            ? selectedEcommerce.topCategories
-            : null,
-        provenance: selectedRegion.level === 'ward' ? 'estimated' : 'official',
-      }
-    : {
-        ebiScore: null,
-        avgMonthlyIncome: null,
-        monthlyOnlineOrders: null,
-        avgOrderValue: null,
-        topCategories: null,
-        provenance: 'missing',
-      };
+  const layerProvenance = selectedRegion.level === 'ward' ? 'estimated' : 'official';
 
   return {
     code: selectedRegion.code,
     name: selectedRegion.name,
     level: selectedRegion.level,
     isNationalFallback: false,
-    demographics,
-    ecommerce,
+    demographics: normalizeDemographics(selectedDemographics, layerProvenance),
+    ecommerce: normalizeEcommerce(selectedEcommerce, layerProvenance),
     poiSummary: aggregatePoiSummary(selectedRegion.code, false, poisGeoJson),
   };
 }

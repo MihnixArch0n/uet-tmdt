@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { createRateLimiter } from '@/lib/ai/rateLimit';
+import { createRateLimiter, extractClientIp } from '@/lib/ai/rateLimit';
 
 describe('createRateLimiter (5 req/min sliding window)', () => {
   it('allows 5 requests within 60s and blocks the 6th with retryAfterSeconds', () => {
@@ -57,5 +57,52 @@ describe('createRateLimiter (5 req/min sliding window)', () => {
     const otherIp = limiter.check('192.0.2.2');
     assert.equal(otherIp.allowed, true);
     assert.equal(otherIp.remaining, 4);
+  });
+
+  it('bounds memory when flooded with thousands of unique IP keys', () => {
+    const limiter = createRateLimiter({ limit: 5, windowMs: 60_000, now: () => 1_000_000 });
+    for (let i = 0; i < 6_000; i += 1) {
+      const a = Math.floor(i / 256);
+      const b = i % 256;
+      const decision = limiter.check(`10.0.${a}.${b}`);
+      assert.equal(decision.allowed, true);
+    }
+    // Oldest entry (10.0.0.0) was evicted after exceeding MAX_BUCKETS (5,000)
+    const afterEviction = limiter.check('10.0.0.0');
+    assert.equal(afterEviction.allowed, true);
+    assert.equal(afterEviction.remaining, 4);
+  });
+});
+
+describe('extractClientIp', () => {
+  it('prioritizes edge-verified headers over x-forwarded-for and validates IP syntax', () => {
+    const reqWithEdge = new Request('http://localhost/api/analyze', {
+      headers: {
+        'x-forwarded-for': '203.0.113.99',
+        'x-real-ip': '198.51.100.10',
+        'x-vercel-forwarded-for': '192.0.2.50',
+      },
+    });
+    assert.equal(extractClientIp(reqWithEdge), '192.0.2.50');
+
+    const reqWithPort = new Request('http://localhost/api/analyze', {
+      headers: { 'x-real-ip': '198.51.100.22:43210' },
+    });
+    assert.equal(extractClientIp(reqWithPort), '198.51.100.22');
+
+    const reqWithIpv6 = new Request('http://localhost/api/analyze', {
+      headers: { 'x-forwarded-for': '[2001:db8::1]:8443, 10.0.0.1' },
+    });
+    assert.equal(extractClientIp(reqWithIpv6), '2001:db8::1');
+  });
+
+  it('falls back to anonymous for missing or spoofed non-IP header values', () => {
+    const reqInvalid = new Request('http://localhost/api/analyze', {
+      headers: { 'x-forwarded-for': 'spoofed-arbitrary-key-12345' },
+    });
+    assert.equal(extractClientIp(reqInvalid), 'anonymous');
+
+    const reqEmpty = new Request('http://localhost/api/analyze');
+    assert.equal(extractClientIp(reqEmpty), 'anonymous');
   });
 });

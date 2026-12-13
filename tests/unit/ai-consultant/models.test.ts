@@ -156,6 +156,13 @@ describe('classifyModelError', () => {
       false
     );
     assert.equal(badKey.kind, 'non_retryable');
+
+    const mixedCaseHeader = classifyModelError(
+      makeApiError(429, 'Quota exceeded', { 'Retry-After': ' 30 ' }),
+      false
+    );
+    assert.equal(mixedCaseHeader.kind, 'rate_limited');
+    assert.equal(mixedCaseHeader.retryAfterMs, 30_000);
   });
 });
 
@@ -440,5 +447,32 @@ describe('probeAndLockModelStream', () => {
     if (!result.ok) return;
     assert.deepEqual(attempted, ['gemini-4-hydrogen', 'gemini-3.8-flash']);
     assert.equal(result.metadata.modelId, 'gemini-3.8-flash');
+  });
+
+  it('cancels stalled probing stream immediately when requestSignal aborts mid-probe', async () => {
+    const tracker = createModelCooldownTracker(60_000);
+    const controller = new AbortController();
+    let cancelled = false;
+
+    const pendingPromise = probeAndLockModelStream({
+      candidates: DEFAULT_GEMINI_MODELS,
+      cooldownTracker: tracker,
+      requestSignal: controller.signal,
+      createAttemptStream: () =>
+        new ReadableStream<TextStreamPart<ToolSet>>({
+          cancel() {
+            cancelled = true;
+          },
+        }),
+    });
+
+    setTimeout(() => controller.abort(), 15);
+    const result = await pendingPromise;
+
+    assert.equal(result.ok, false);
+    if (!result.ok) {
+      assert.equal(result.aborted, true);
+    }
+    assert.equal(cancelled, true);
   });
 });
