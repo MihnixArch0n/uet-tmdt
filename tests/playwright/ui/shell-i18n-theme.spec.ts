@@ -232,7 +232,13 @@ test.describe('Shell Layout, i18n & Theme Persistence', () => {
     await dashboard.switchLanguage('en');
     await expect(dashboard.heading).toContainText('Vietnam E-Commerce Market Intelligence');
 
+    const html = page.locator('html');
+    const initiallyDark = await html.evaluate((el) => el.classList.contains('dark'));
     await dashboard.toggleTheme();
-    await expect(page.locator('html')).toHaveClass(/\bdark\b/);
+    if (initiallyDark) {
+      await expect(html).not.toHaveClass(/\bdark\b/);
+    } else {
+      await expect(html).toHaveClass(/\bdark\b/);
+    }
   });
 });

@@ -37,8 +37,9 @@ export class SiteAiPage {
       name: /Đánh Giá Vị Trí Vùng Đệm|Site Selection Tool/i,
     });
     this.siteActiveBanner = page
-      .locator('main div.bg-amber-500')
-      .filter({ has: page.getByRole('button', { name: /Đóng|Close/i }) });
+      .locator('main')
+      .getByText(/Nhấp chuột vào một vị trí trên bản đồ|Click anywhere on the map/i)
+      .locator('..');
     this.sitePanel = page
       .locator('header div.rounded-2xl')
       .filter({
@@ -89,6 +90,15 @@ export class SiteAiPage {
 
   async toggleSiteSelectionMode(): Promise<void> {
     await this.siteToggleButton.click();
+  }
+
+  async waitForMapPaint(): Promise<void> {
+    await this.page.evaluate(
+      () =>
+        new Promise<void>((resolve) => {
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+        })
+    );
   }
 
   async clickMapAtRatio(xRatio: number, yRatio: number): Promise<void> {
