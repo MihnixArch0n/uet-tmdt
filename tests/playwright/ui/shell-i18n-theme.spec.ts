@@ -1,0 +1,238 @@
+import { test, expect } from '../fixtures/app.fixture';
+import { DashboardPage } from '../pages/DashboardPage';
+import { FilterComparePage } from '../pages/FilterComparePage';
+import { SiteAiPage } from '../pages/SiteAiPage';
+
+test.describe('Shell Layout, i18n & Theme Persistence', () => {
+  test('renders 100vh full-bleed desktop shell without scroll overflow', async ({
+    page,
+    gotoApp,
+  }) => {
+    await gotoApp('/');
+    const dashboard = new DashboardPage(page);
+
+    await expect(dashboard.header).toBeVisible();
+    await expect(dashboard.breadcrumbNav).toBeVisible();
+    await expect(dashboard.layerControlPanel).toBeVisible();
+    await expect(dashboard.mapLegend).toBeVisible();
+
+    const canvasBox = await dashboard.mapCanvas.boundingBox();
+    expect(canvasBox).not.toBeNull();
+    expect(canvasBox!.width).toBeGreaterThan(800);
+    expect(canvasBox!.height).toBeGreaterThan(500);
+
+    const overflow = await page.evaluate(() => ({
+      scrollWidth: document.documentElement.scrollWidth,
+      innerWidth: window.innerWidth,
+      scrollHeight: document.documentElement.scrollHeight,
+      innerHeight: window.innerHeight,
+    }));
+
+    expect(overflow.scrollWidth).toBeLessThanOrEqual(overflow.innerWidth);
+    expect(overflow.scrollHeight).toBeLessThanOrEqual(overflow.innerHeight);
+  });
+
+  test('switches language VI <-> EN across shell components and persists across reload', async ({
+    page,
+    gotoApp,
+  }) => {
+    await gotoApp('/');
+    const dashboard = new DashboardPage(page);
+    const filterCompare = new FilterComparePage(page);
+    const siteAi = new SiteAiPage(page);
+
+    // Default hydrated language is Vietnamese
+    await expect(dashboard.heading).toContainText('Hệ Thống Phân Tích Bản Đồ Số TMĐT');
+    await expect(dashboard.layerControlPanel).toContainText('Lớp Dữ Liệu Bản Đồ');
+    await expect(dashboard.mapLegend).toContainText('Mật độ Dân cư (người/km²)');
+
+    // Switch to English
+    await dashboard.switchLanguage('en');
+
+    await expect(dashboard.heading).toContainText('Vietnam E-Commerce Market Intelligence');
+    await expect(dashboard.header).toContainText(
+      'Spatial e-commerce market & consumer analytics powered by digital maps'
+    );
+    await expect(filterCompare.filterToggleButton).toContainText('Market Filters');
+    await expect(filterCompare.compareToggleButton).toContainText('Compare');
+    await expect(siteAi.siteToggleButton).toContainText('Site Selection Tool');
+    await expect(dashboard.aiConsultantNavButton).toContainText('AI Consultant');
+
+    await expect(dashboard.layerControlPanel).toContainText('Map Data Layers');
+    await expect(dashboard.layerControlPanel).toContainText('Administrative Boundaries');
+    await expect(dashboard.layerControlPanel).toContainText('Demographics & Population');
+    await expect(dashboard.layerControlPanel).toContainText('Purchasing Power & EBI Score');
+    await expect(dashboard.layerControlPanel).toContainText('Warehouses & Retail POIs');
+
+    await expect(dashboard.mapLegend).toContainText('Population Density (people/km²)');
+    await expect(dashboard.mapLegend).toContainText('Hub / Post Office');
+    await expect(dashboard.mapLegend).toContainText('Mall / Supermarket');
+
+    await expect(dashboard.searchInput).toHaveAttribute(
+      'placeholder',
+      'Search province, district, ward (e.g. cau giay, HCM, Hue)...'
+    );
+
+    const savedEn = await page.evaluate(() => localStorage.getItem('app_lang'));
+    expect(savedEn).toBe('en');
+
+    // Reload and verify EN persists
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await expect(dashboard.header).toBeVisible({ timeout: 15_000 });
+    await expect(dashboard.mapCanvas).toBeVisible({ timeout: 20_000 });
+    await expect(dashboard.heading).toContainText('Vietnam E-Commerce Market Intelligence');
+    await expect(dashboard.layerControlPanel).toContainText('Map Data Layers');
+    await expect(dashboard.mapLegend).toContainText('Population Density (people/km²)');
+    await expect(dashboard.searchInput).toHaveAttribute(
+      'placeholder',
+      'Search province, district, ward (e.g. cau giay, HCM, Hue)...'
+    );
+
+    // Switch back to Vietnamese
+    await dashboard.switchLanguage('vi');
+
+    await expect(dashboard.heading).toContainText('Hệ Thống Phân Tích Bản Đồ Số TMĐT');
+    await expect(dashboard.header).toContainText(
+      'Phân tích thị trường thương mại điện tử & hành vi khách hàng trên nền bản đồ số'
+    );
+    await expect(filterCompare.filterToggleButton).toContainText('Bộ Lọc Thị Trường');
+    await expect(filterCompare.compareToggleButton).toContainText('So Sánh');
+    await expect(siteAi.siteToggleButton).toContainText('Đánh Giá Vị Trí Vùng Đệm');
+    await expect(dashboard.aiConsultantNavButton).toContainText('Cố Vấn AI');
+
+    await expect(dashboard.layerControlPanel).toContainText('Lớp Dữ Liệu Bản Đồ');
+    await expect(dashboard.mapLegend).toContainText('Mật độ Dân cư (người/km²)');
+    await expect(dashboard.mapLegend).toContainText('Kho / Bưu cục');
+    await expect(dashboard.mapLegend).toContainText('TTTM / Siêu thị');
+    await expect(dashboard.searchInput).toHaveAttribute(
+      'placeholder',
+      'Tìm tỉnh/thành, quận/huyện, phường/xã (VD: cau giay, HCM, Huế)...'
+    );
+
+    const savedVi = await page.evaluate(() => localStorage.getItem('app_lang'));
+    expect(savedVi).toBe('vi');
+
+    // Reload and verify VI persists
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await expect(dashboard.header).toBeVisible({ timeout: 15_000 });
+    await expect(dashboard.mapCanvas).toBeVisible({ timeout: 20_000 });
+    await expect(dashboard.heading).toContainText('Hệ Thống Phân Tích Bản Đồ Số TMĐT');
+  });
+
+  test('toggles Dark <-> Light theme on <html> and persists across reload', async ({
+    page,
+    gotoApp,
+  }) => {
+    await gotoApp('/');
+    const dashboard = new DashboardPage(page);
+    const html = page.locator('html');
+
+    const initiallyDark = await html.evaluate((el) => el.classList.contains('dark'));
+    const firstExpectedTheme = initiallyDark ? 'light' : 'dark';
+    const secondExpectedTheme = initiallyDark ? 'dark' : 'light';
+
+    // First toggle
+    await dashboard.toggleTheme();
+    if (firstExpectedTheme === 'dark') {
+      await expect(html).toHaveClass(/\bdark\b/);
+    } else {
+      await expect(html).not.toHaveClass(/\bdark\b/);
+    }
+    expect(await page.evaluate(() => localStorage.getItem('app_theme'))).toBe(firstExpectedTheme);
+
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await expect(dashboard.header).toBeVisible({ timeout: 15_000 });
+    await expect(dashboard.mapCanvas).toBeVisible({ timeout: 20_000 });
+    if (firstExpectedTheme === 'dark') {
+      await expect(html).toHaveClass(/\bdark\b/);
+    } else {
+      await expect(html).not.toHaveClass(/\bdark\b/);
+    }
+    expect(await page.evaluate(() => localStorage.getItem('app_theme'))).toBe(firstExpectedTheme);
+
+    // Second toggle back
+    await dashboard.toggleTheme();
+    if (secondExpectedTheme === 'dark') {
+      await expect(html).toHaveClass(/\bdark\b/);
+    } else {
+      await expect(html).not.toHaveClass(/\bdark\b/);
+    }
+    expect(await page.evaluate(() => localStorage.getItem('app_theme'))).toBe(secondExpectedTheme);
+
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await expect(dashboard.header).toBeVisible({ timeout: 15_000 });
+    await expect(dashboard.mapCanvas).toBeVisible({ timeout: 20_000 });
+    if (secondExpectedTheme === 'dark') {
+      await expect(html).toHaveClass(/\bdark\b/);
+    } else {
+      await expect(html).not.toHaveClass(/\bdark\b/);
+    }
+  });
+
+  test('renders cleanly on mobile viewport (390x844) with accessible navbar actions', async ({
+    page,
+    gotoApp,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await gotoApp('/');
+
+    const dashboard = new DashboardPage(page);
+    const filterCompare = new FilterComparePage(page);
+    const siteAi = new SiteAiPage(page);
+
+    await expect(dashboard.header).toBeVisible();
+    await expect(dashboard.breadcrumbNav).toBeVisible();
+    await expect(dashboard.mapLegend).toBeVisible();
+
+    const canvasBox = await dashboard.mapCanvas.boundingBox();
+    expect(canvasBox).not.toBeNull();
+    expect(canvasBox!.width).toBeGreaterThan(300);
+    expect(canvasBox!.height).toBeGreaterThan(500);
+
+    // On mobile (< 640px), text spans with `hidden sm:inline` are hidden, so locate icon buttons directly
+    const siteButton = dashboard.header.locator('button:has(svg.lucide-target)').first();
+    const filterButton = dashboard.header.locator('button:has(svg.lucide-filter)').first();
+    const compareButton = dashboard.header.locator('button:has(svg.lucide-git-compare)').first();
+    const aiButton = dashboard.aiConsultantNavButton;
+
+    for (const btn of [
+      siteButton,
+      filterButton,
+      compareButton,
+      aiButton,
+      dashboard.viLangButton,
+      dashboard.enLangButton,
+      dashboard.themeToggleButton,
+    ]) {
+      await expect(btn).toBeVisible();
+      await expect(btn).toBeEnabled();
+    }
+
+    // Verify all Navbar action buttons can be clicked cleanly on mobile
+    await siteButton.click();
+    await expect(siteAi.siteActiveBanner).toBeVisible();
+    await siteAi.siteActiveBanner.getByRole('button', { name: /Đóng|Close/i }).click();
+    await expect(siteAi.siteActiveBanner).toBeHidden();
+
+    await filterButton.click();
+    await expect(filterCompare.filterPanel).toBeVisible();
+    await filterButton.click();
+    await expect(filterCompare.filterPanel).toBeHidden();
+
+    await compareButton.click();
+    await expect(filterCompare.comparePanel).toBeVisible();
+    await filterCompare.closeCompare();
+    await expect(filterCompare.comparePanel).toBeHidden();
+
+    await aiButton.click();
+    await expect(siteAi.aiDialog).toBeVisible();
+    await siteAi.closeAiDialog();
+    await expect(siteAi.aiDialog).toBeHidden();
+
+    await dashboard.switchLanguage('en');
+    await expect(dashboard.heading).toContainText('Vietnam E-Commerce Market Intelligence');
+
+    await dashboard.toggleTheme();
+    await expect(page.locator('html')).toHaveClass(/\bdark\b/);
+  });
+});
