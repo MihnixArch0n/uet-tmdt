@@ -510,7 +510,6 @@ function main() {
 
     const tolerances = [0.0005, 0.0008, 0.0012, 0.0018, 0.0025, 0.0035, 0.005, 0.007];
     let chosenCollection = null;
-    let chosenBytes = Infinity;
     let chosenTol = tolerances[0];
 
     for (const tol of tolerances) {
@@ -539,7 +538,6 @@ function main() {
       const collection = { type: 'FeatureCollection', features };
       const bytes = Buffer.byteLength(JSON.stringify(collection), 'utf8');
       chosenCollection = collection;
-      chosenBytes = bytes;
       chosenTol = tol;
       if (bytes <= TARGET_WARD_BYTES) {
         break;
