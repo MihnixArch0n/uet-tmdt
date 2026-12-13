@@ -1,7 +1,16 @@
 import { defineConfig, devices } from '@playwright/test';
 
-const PORT = Number(process.env.PLAYWRIGHT_PORT || 3100);
+const parsedPort = Number.parseInt(process.env.PLAYWRIGHT_PORT ?? '', 10);
+const PORT =
+  Number.isInteger(parsedPort) && parsedPort > 0 && parsedPort <= 65535
+    ? parsedPort
+    : 3100;
 const BASE_URL = `http://127.0.0.1:${PORT}`;
+const START_SERVER_CMD = `pnpm exec next start --hostname 127.0.0.1 --port ${PORT}`;
+const WEB_SERVER_CMD =
+  process.env.PLAYWRIGHT_SKIP_BUILD === '1'
+    ? START_SERVER_CMD
+    : `pnpm run build && ${START_SERVER_CMD}`;
 
 const CHROMIUM_WEBGL_ARGS = [
   '--use-gl=angle',
@@ -57,12 +66,12 @@ export default defineConfig({
     },
   ],
   webServer: {
-    command: `sh -c "[ -f .next/BUILD_ID ] || pnpm run build; exec pnpm exec next start --hostname 127.0.0.1 --port ${PORT}"`,
+    command: WEB_SERVER_CMD,
     url: BASE_URL,
     env: {
       AI_MODE: 'mock',
     },
     reuseExistingServer: !process.env.CI,
-    timeout: 120_000,
+    timeout: 180_000,
   },
 });

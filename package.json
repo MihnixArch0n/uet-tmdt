@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "tsx --test tests/unit/**/*.test.ts",
+    "test": "tsx --test \"tests/unit/**/*.test.ts\" tests/ecommerce.test.mjs",
     "test:pw": "playwright test",
     "test:integration": "playwright test --project=integration",
     "test:ui": "playwright test --project=ui",
