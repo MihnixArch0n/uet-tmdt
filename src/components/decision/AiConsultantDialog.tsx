@@ -15,9 +15,10 @@ import { MockControlsPanel } from './MockControlsPanel';
 import { ConsultationOutput } from './ConsultationOutput';
 import {
   countCompletedFollowUps,
+  getFollowUpMessages,
   getPrimaryReportText,
-  useAiConsultation,
-} from './useAiConsultation';
+} from '@/lib/ai/consultationState';
+import { useAiConsultation } from './useAiConsultation';
 
 export function AiConsultantDialog() {
   const {
@@ -61,7 +62,7 @@ export function AiConsultantDialog() {
     : primaryReportText;
   const followUpMessagesCount = isFallback
     ? 0
-    : Math.max(0, messages.length - 2);
+    : getFollowUpMessages(messages).length;
 
   const showFollowUpSection =
     isFallback ||
@@ -100,6 +101,7 @@ export function AiConsultantDialog() {
             </div>
           </div>
           <button
+            type="button"
             onClick={handleClose}
             aria-label={t.aiDialog.close}
             className="text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 p-1.5 rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer transition-colors"
@@ -139,6 +141,7 @@ export function AiConsultantDialog() {
                 <span>{fallbackBannerText}</span>
               </div>
               <button
+                type="button"
                 onClick={handleGenerateReport}
                 disabled={isGenerating}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-white font-semibold text-xs cursor-pointer transition-colors shrink-0"
@@ -182,6 +185,7 @@ export function AiConsultantDialog() {
         {/* Footer Actions */}
         <div className="flex flex-wrap items-center justify-end gap-2 px-4 sm:px-5 py-3.5 border-t border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-900 shrink-0">
           <button
+            type="button"
             onClick={handleClose}
             className="px-4 py-2 rounded-xl text-xs font-medium text-zinc-600 dark:text-zinc-300 hover:bg-zinc-200/70 dark:hover:bg-zinc-800 cursor-pointer transition-colors"
           >
@@ -190,6 +194,7 @@ export function AiConsultantDialog() {
 
           {isGenerating ? (
             <button
+              type="button"
               onClick={handleStopGeneration}
               className="px-4 py-2 bg-rose-600 hover:bg-rose-500 text-white rounded-xl text-xs font-semibold flex items-center gap-2 shadow-sm cursor-pointer transition-colors"
             >
@@ -198,6 +203,7 @@ export function AiConsultantDialog() {
             </button>
           ) : (
             <button
+              type="button"
               onClick={handleGenerateReport}
               className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-semibold flex items-center gap-2 shadow-md shadow-indigo-500/20 cursor-pointer transition-all"
             >

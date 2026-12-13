@@ -3,9 +3,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Layer, Source, useMap } from 'react-map-gl/maplibre';
 import type { MapLayerMouseEvent } from 'maplibre-gl';
-import type { DemographicMetric, EcommerceMetric, RegionProperties } from '@/types/market';
+import type { DemographicMetric, EcommerceMetric } from '@/types/market';
 import { useMapStore } from '@/store/useMapStore';
-import { loadFilteredBoundaries } from '@/lib/boundaries';
+import { extractRegionProperties, loadFilteredBoundaries } from '@/lib/boundaries';
+import { loadEcommerceIndex } from '@/lib/ecommerceData';
+import { loadCachedDemographicsList } from '@/lib/siteDataCache';
 import {
   DemographicRecord,
   isFiniteNumber,
@@ -15,7 +17,6 @@ import {
   DENSITY_COLOR_EXPR,
   DENSITY_HEIGHT_EXPR,
   parseAdminLevel,
-  parseCenter,
   POPULATION_COLOR_EXPR,
   POPULATION_HEIGHT_EXPR,
   POPULATION_LAYER_2D_ID,
@@ -57,33 +58,22 @@ export function PopulationLayer() {
 
   const [boundaries, setBoundaries] = useState<GeoJSON.FeatureCollection | null>(null);
   const [demographics, setDemographics] = useState<DemographicRecord[]>([]);
-  const [ecommerce, setEcommerce] = useState<EcommerceMetric[]>([]);
+  const [ecomByCode, setEcomByCode] = useState<Record<string, EcommerceMetric>>({});
 
   useEffect(() => {
     let isCancelled = false;
 
-    async function loadMetricsData() {
-      try {
-        const [demoRes, ecomRes] = await Promise.all([
-          fetch('/data/demographics.json'),
-          fetch('/data/ecommerce.json'),
-        ]);
-
-        const [demoData, ecomData] = await Promise.all([
-          demoRes.ok ? (demoRes.json() as Promise<DemographicRecord[]>) : Promise.resolve([]),
-          ecomRes.ok ? (ecomRes.json() as Promise<EcommerceMetric[]>) : Promise.resolve([]),
-        ]);
-
+    Promise.all([loadCachedDemographicsList(), loadEcommerceIndex()])
+      .then(([demoData, ecomIdx]) => {
         if (!isCancelled) {
-          setDemographics(Array.isArray(demoData) ? demoData : []);
-          setEcommerce(Array.isArray(ecomData) ? ecomData : []);
+          setDemographics(demoData);
+          setEcomByCode(ecomIdx);
         }
-      } catch (err) {
+      })
+      .catch((err) => {
         console.error('Failed to load Layer 2 population datasets:', err);
-      }
-    }
+      });
 
-    loadMetricsData();
     return () => {
       isCancelled = true;
     };
@@ -114,14 +104,6 @@ export function PopulationLayer() {
     }
     return map;
   }, [demographics]);
-
-  const ecomByCode = useMemo(() => {
-    const map = new Map<string, EcommerceMetric>();
-    for (const item of ecommerce) {
-      map.set(item.code, item);
-    }
-    return map;
-  }, [ecommerce]);
 
   // Join boundary geometries with demographic attributes by administrative code
   const joinedGeoJson = useMemo<GeoJSON.FeatureCollection | null>(() => {
@@ -205,24 +187,20 @@ export function PopulationLayer() {
       if (!feature?.properties) return;
 
       const props = feature.properties;
-      const code = String(props.code ?? '');
-      if (!code) return;
-
-      const region: RegionProperties = {
-        code,
-        name: String(props.name ?? code),
-        level: parseAdminLevel(props.level),
-        parentCode: props.parentCode ? String(props.parentCode) : undefined,
-        center: parseCenter(props.center, [e.lngLat.lng, e.lngLat.lat]),
-      };
+      const region = extractRegionProperties(
+        props as Record<string, unknown>,
+        activeAdminLevel,
+        [e.lngLat.lng, e.lngLat.lat]
+      );
+      if (!region) return;
 
       if (isCompareMode) {
         assignCompareRegion(region);
         return;
       }
 
-      const demo = (demoByCode.get(code) ?? null) as DemographicMetric | null;
-      const ecom = ecomByCode.get(code) ?? null;
+      const demo = (demoByCode.get(region.code) ?? null) as DemographicMetric | null;
+      const ecom = ecomByCode[region.code] ?? null;
 
       setSelectedRegion(region, demo, ecom);
     };
@@ -235,6 +213,7 @@ export function PopulationLayer() {
     mapRef,
     joinedGeoJson,
     activeLayerId,
+    activeAdminLevel,
     demoByCode,
     ecomByCode,
     isSiteSelectionActive,

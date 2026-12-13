@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Layer, Popup, Source, useMap } from 'react-map-gl/maplibre';
 import type { GeoJSONSource, MapLayerMouseEvent } from 'maplibre-gl';
 import { Building2, MapPin, Package, Store, Target, Truck, X } from 'lucide-react';
@@ -9,6 +9,7 @@ import { useSiteScoringStore } from '@/store/useSiteScoringStore';
 import { loadCachedPois, loadSiteScoringDatasets } from '@/lib/siteDataCache';
 import { analyzeSiteBuffer } from '@/lib/spatial';
 import { siteTranslations } from '@/lib/i18n/siteTranslations';
+import { SITE_EVALUATION_RADIUS_KM } from '@/types/site-selection';
 import type { PoiCategory, PoiProperties } from '@/types/market';
 
 const POI_SOURCE_ID = 'pois-source';
@@ -174,16 +175,22 @@ function CategoryIcon({ category }: { category: PoiCategory }) {
  */
 export function PoiLayer() {
   const { current: mapRef } = useMap();
+  const isMountedRef = useRef(true);
   const language = useMapStore((s) => s.language);
   const isSiteSelectionActive = useMapStore((s) => s.isSiteSelectionActive);
   const setSiteSelectionActive = useMapStore((s) => s.setSiteSelectionActive);
-  const weights = useSiteScoringStore((s) => s.weights);
-  const setDetailedResult = useSiteScoringStore((s) => s.setDetailedResult);
 
   const [pois, setPois] = useState<GeoJSON.FeatureCollection | null>(null);
   const [selectedPoi, setSelectedPoi] = useState<SelectedPoiPopup | null>(null);
 
   const st = siteTranslations[language] ?? siteTranslations.vi;
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -227,6 +234,7 @@ export function PoiLayer() {
   // Cluster expansion & POI click popup interactions (disabled during Site Selection Mode)
   useEffect(() => {
     if (!mapRef || !pois) return;
+    let disposed = false;
     const nativeMap = mapRef.getMap();
     const interactiveLayers = [
       CLUSTER_LAYER_ID,
@@ -248,7 +256,9 @@ export function PoiLayer() {
 
       try {
         const zoom = await source.getClusterExpansionZoom(clusterId);
+        if (disposed) return;
         const [lng, lat] = feature.geometry.coordinates as [number, number];
+        if (!Number.isFinite(lng) || !Number.isFinite(lat)) return;
         nativeMap.easeTo({
           center: [lng, lat],
           zoom: Math.min(zoom + 0.5, 17),
@@ -266,8 +276,10 @@ export function PoiLayer() {
 
       const props = feature.properties as unknown as Partial<PoiProperties> | undefined;
       if (!props?.id || !props?.name || !props?.category) return;
+      if (!(props.category in POI_ICON_IDS)) return;
 
       const [lng, lat] = feature.geometry.coordinates as [number, number];
+      if (!Number.isFinite(lng) || !Number.isFinite(lat)) return;
       setSelectedPoi({
         lngLat: [lng, lat],
         properties: {
@@ -303,6 +315,10 @@ export function PoiLayer() {
     });
 
     return () => {
+      disposed = true;
+      nativeMap.getCanvas().style.cursor = useMapStore.getState().isSiteSelectionActive
+        ? 'crosshair'
+        : '';
       nativeMap.off('click', CLUSTER_LAYER_ID, handleClusterClick);
       nativeMap.off('click', LOGISTICS_LAYER_ID, handlePoiClick);
       nativeMap.off('click', RETAIL_LAYER_ID, handlePoiClick);
@@ -314,17 +330,30 @@ export function PoiLayer() {
   }, [mapRef, pois]);
 
   const handleEvaluateAtPoi = async (coords: [number, number]) => {
-    const datasets = await loadSiteScoringDatasets();
-    const result = analyzeSiteBuffer(coords, 3, datasets.poisGeoJson ?? pois, {
-      demographics: datasets.demographics,
-      ecommerce: datasets.ecommerce,
-      boundaries: datasets.boundaries,
-      weights,
-      locale: language,
-    });
-    setDetailedResult(result);
-    setSiteSelectionActive(true);
-    setSelectedPoi(null);
+    try {
+      const datasets = await loadSiteScoringDatasets();
+      if (!isMountedRef.current) return;
+      const latestWeights = useSiteScoringStore.getState().weights;
+      const latestLanguage = useMapStore.getState().language;
+
+      const result = analyzeSiteBuffer(
+        coords,
+        SITE_EVALUATION_RADIUS_KM,
+        datasets.poisGeoJson ?? pois,
+        {
+          demographics: datasets.demographics,
+          ecommerce: datasets.ecommerce,
+          boundaries: datasets.boundaries,
+          weights: latestWeights,
+          locale: latestLanguage,
+        }
+      );
+      useSiteScoringStore.getState().setDetailedResult(result);
+      setSiteSelectionActive(true);
+      setSelectedPoi(null);
+    } catch (err) {
+      console.error('Failed to evaluate site at POI:', err);
+    }
   };
 
   if (!pois) return null;

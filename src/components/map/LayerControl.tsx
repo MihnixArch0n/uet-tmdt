@@ -89,6 +89,7 @@ export function LayerControl() {
                     <button
                       key={opt.key}
                       type="button"
+                      aria-pressed={activeEcommerceMetric === opt.key}
                       onClick={() => setActiveEcommerceMetric(opt.key)}
                       className={`w-full text-left px-2 py-1 rounded-md text-[11px] transition-colors cursor-pointer ${
                         activeEcommerceMetric === opt.key

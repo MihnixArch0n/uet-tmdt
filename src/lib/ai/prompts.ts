@@ -11,6 +11,10 @@ import type {
 const missingLabel = noDataLabel;
 const formatNumberOrMissing = formatMetricOrMissing;
 
+function sanitizePromptField(value: string): string {
+  return value.replace(/[\r\n\t\u0000-\u001F\u007F]+/g, ' ').replace(/\s{2,}/g, ' ').trim();
+}
+
 function provenanceLabel(provenance: DataProvenance, language: Language): string {
   if (language === 'vi') {
     if (provenance === 'official') return 'Số liệu công bố chính thức';
@@ -37,7 +41,7 @@ function serializeContextBlock(
       ? ecom.topCategories
           .map(
             (c) =>
-              `${c.category} (${c.marketShare}% share, +${c.growthRate}% growth)`
+              `${sanitizePromptField(c.category)} (${c.marketShare}% share, +${c.growthRate}% growth)`
           )
           .join('; ')
       : noData;
@@ -50,10 +54,13 @@ function serializeContextBlock(
     ? `Male: ${formatNumberOrMissing(demo.genderRatio.male, language, '%')}, Female: ${formatNumberOrMissing(demo.genderRatio.female, language, '%')}`
     : noData;
 
+  const safeCode = sanitizePromptField(region.code);
+  const safeName = sanitizePromptField(region.name);
+
   const lines = [
     `[ACTIVE REGION CONTEXT]`,
-    `- Region Code: ${region.code}`,
-    `- Region Name: ${region.name}`,
+    `- Region Code: ${safeCode}`,
+    `- Region Name: ${safeName}`,
     `- Administrative Tier: ${region.level}`,
     `- National Fallback Overview: ${region.isNationalFallback ? 'YES' : 'NO'}`,
     ``,
@@ -162,19 +169,21 @@ export function buildConsultantInstructions(params: {
       : `SITE EVALUATION NOTE (3-Concentric-Ring 0–1km, 1–2km, 2–3km): Directly interpret the attached suitabilityScore (${siteEvaluation.suitabilityScore}/100) and ${siteEvaluation.radiusKm}km buffer metrics for the chosen business scenario.`
     : '';
 
+  const safeRegionName = sanitizePromptField(regionContext.name);
+
   if (mode === 'followup') {
     const followupRules =
       language === 'vi'
         ? [
             `CHẾ ĐỘ HỎI ĐÁP NỐI TIẾP:`,
             `- Trả lời trực tiếp câu hỏi của người dùng dựa trên ngữ cảnh dữ liệu khu vực và kịch bản đang chọn mà không cần lặp lại toàn bộ báo cáo dài.`,
-            `- Nếu câu hỏi lạc đề (không liên quan đến thị trường TMĐT, bán lẻ, logistics, hành vi khách hàng hoặc phân tích GIS tại khu vực đang chọn), hãy lịch sự từ chối và điều hướng người dùng quay lại các quyết định kinh doanh dựa trên dữ liệu của ${regionContext.name}.`,
+            `- Nếu câu hỏi lạc đề (không liên quan đến thị trường TMĐT, bán lẻ, logistics, hành vi khách hàng hoặc phân tích GIS tại khu vực đang chọn), hãy lịch sự từ chối và điều hướng người dùng quay lại các quyết định kinh doanh dựa trên dữ liệu của ${safeRegionName}.`,
             `- Trả lời ngắn gọn, thực tế (3–6 gạch đầu dòng hoặc đoạn ngắn), giữ nguyên tính minh bạch đối với dữ liệu "${noData}".`,
           ]
         : [
             `FOLLOW-UP Q&A MODE:`,
             `- Answer the user's follow-up question directly, grounded in the active region context and chosen business scenario, without repeating the entire initial report.`,
-            `- If the question is off-topic (unrelated to e-commerce market strategy, retail, logistics, consumer behavior, or GIS analysis for the active region), politely redirect the user back to data-grounded decisions for ${regionContext.name}.`,
+            `- If the question is off-topic (unrelated to e-commerce market strategy, retail, logistics, consumer behavior, or GIS analysis for the active region), politely redirect the user back to data-grounded decisions for ${safeRegionName}.`,
             `- Keep answers concise and actionable (3–6 focused bullets or short paragraphs) while preserving strict "${noData}" transparency.`,
           ];
 

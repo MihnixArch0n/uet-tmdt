@@ -50,24 +50,28 @@ export function ComparePanel() {
     Promise.all([
       loadEcommerceIndex(),
       loadAllRegionProperties().catch(() => ({} as Record<string, RegionProperties>)),
-    ]).then(([index, regionsMap]) => {
-      if (!mounted) return;
-      setRecordsByCode(index);
+    ])
+      .then(([index, regionsMap]) => {
+        if (!mounted) return;
+        setRecordsByCode(index);
 
-      const list: RegionProperties[] = Object.keys(index)
-        .filter((code) => code !== 'VN')
-        .map(
-          (code) =>
-            regionsMap[code] ?? {
-              code,
-              name: code,
-              level: inferAdminLevelFromCode(code),
-              center: [106.0, 16.0],
-            }
-        );
+        const list: RegionProperties[] = Object.keys(index)
+          .filter((code) => code !== 'VN')
+          .map(
+            (code) =>
+              regionsMap[code] ?? {
+                code,
+                name: code,
+                level: inferAdminLevelFromCode(code),
+                center: [106.0, 16.0],
+              }
+          );
 
-      setRegionList(list);
-    });
+        setRegionList(list);
+      })
+      .catch((err) => {
+        console.error('Failed to load comparison datasets:', err);
+      });
 
     return () => {
       mounted = false;
@@ -109,7 +113,10 @@ export function ComparePanel() {
   };
 
   return (
-    <aside className="absolute top-4 right-4 bottom-4 w-[26rem] max-w-[calc(100vw-2rem)] bg-white/95 dark:bg-zinc-900/95 backdrop-blur-md rounded-2xl shadow-2xl border border-zinc-200 dark:border-zinc-800 p-4 z-30 flex flex-col overflow-hidden transition-colors">
+    <aside
+      aria-label={t.compare.title}
+      className="absolute top-4 right-4 bottom-4 w-[26rem] max-w-[calc(100vw-2rem)] bg-white/95 dark:bg-zinc-900/95 backdrop-blur-md rounded-2xl shadow-2xl border border-zinc-200 dark:border-zinc-800 p-4 z-30 flex flex-col overflow-hidden transition-colors"
+    >
       {/* Header */}
       <div className="flex items-center justify-between pb-3 border-b border-zinc-200 dark:border-zinc-800">
         <div className="flex items-center gap-2">
@@ -132,6 +139,7 @@ export function ComparePanel() {
             type="button"
             onClick={() => setCompareMode(false)}
             title={t.compare.exit}
+            aria-label={t.compare.exit}
             className="p-1.5 rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200 cursor-pointer"
           >
             <X className="w-4 h-4" />
@@ -150,6 +158,7 @@ export function ComparePanel() {
           <button
             type="button"
             onClick={clearCompareFeedback}
+            aria-label={t.compare.clear}
             className="text-rose-500 hover:text-rose-700 cursor-pointer"
           >
             <X className="w-3.5 h-3.5" />
@@ -184,6 +193,7 @@ export function ComparePanel() {
                   type="button"
                   onClick={() => clearCompareSlot(item.slot)}
                   title={t.compare.clear}
+                  aria-label={`${t.compare.clear} ${item.label}`}
                   className="text-zinc-400 hover:text-rose-500 cursor-pointer"
                 >
                   <Trash2 className="w-3 h-3" />
@@ -191,6 +201,7 @@ export function ComparePanel() {
               )}
             </div>
             <select
+              aria-label={item.label}
               value={item.code ?? ''}
               onChange={(e) => handleSelectChange(item.slot, e.target.value)}
               className="w-full text-xs bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 rounded-lg px-2 py-1.5 text-zinc-800 dark:text-zinc-100"
@@ -227,11 +238,11 @@ export function ComparePanel() {
                   const absDiffVal = delta.absDiff !== null ? Math.abs(delta.absDiff) : null;
                   const leaderPct =
                     delta.leader === 'A'
-                      ? delta.valueB && delta.valueB !== 0 && delta.valueA !== null
+                      ? delta.valueB !== null && delta.valueB > 0 && delta.valueA !== null
                         ? ((delta.valueA - delta.valueB) / delta.valueB) * 100
                         : null
                       : delta.leader === 'B'
-                      ? delta.valueA && delta.valueA !== 0 && delta.valueB !== null
+                      ? delta.valueA !== null && delta.valueA > 0 && delta.valueB !== null
                         ? ((delta.valueB - delta.valueA) / delta.valueA) * 100
                         : null
                       : 0;

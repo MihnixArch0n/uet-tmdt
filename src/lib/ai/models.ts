@@ -265,7 +265,10 @@ function parseRetryAfterMs(
   headers?: Record<string, string>
 ): number | undefined {
   if (!headers) return undefined;
-  const raw = headers['retry-after'] ?? headers['Retry-After'];
+  const entry = Object.entries(headers).find(
+    ([key]) => key.toLowerCase() === 'retry-after'
+  );
+  const raw = entry?.[1]?.trim();
   if (!raw) return undefined;
 
   const seconds = Number(raw);
@@ -384,8 +387,18 @@ function createReplayStream<TOOLS extends ToolSet>(
         controller.error(err);
       }
     },
-    cancel(reason) {
-      return reader.cancel(reason).catch(() => undefined);
+    async cancel(reason) {
+      try {
+        await reader.cancel(reason);
+      } catch {
+        // ignore downstream cancel errors
+      } finally {
+        try {
+          reader.releaseLock();
+        } catch {
+          // lock already released
+        }
+      }
     },
   });
 }
@@ -453,6 +466,12 @@ export async function probeAndLockModelStream<TOOLS extends ToolSet = ToolSet>(p
     const candidate = attemptOrder[attemptIndex];
     const firstChunkMs = Math.min(candidate.firstChunkMs, remainingMs);
     let reader: ReadableStreamDefaultReader<TextStreamPart<TOOLS>> | null = null;
+    const onRequestAbort = () => {
+      if (reader) {
+        void reader.cancel('Client aborted request').catch(() => undefined);
+      }
+    };
+    requestSignal?.addEventListener('abort', onRequestAbort, { once: true });
 
     try {
       const rawStream = createAttemptStream({
@@ -492,7 +511,9 @@ export async function probeAndLockModelStream<TOOLS extends ToolSet = ToolSet>(p
         buffered.push(value);
 
         if (HEALTHY_START_PART_TYPES.has(value.type)) {
+          requestSignal?.removeEventListener('abort', onRequestAbort);
           const replayStream = createReplayStream(buffered, reader);
+          reader = null;
           const isFallback = candidate.id !== primaryModel.id;
           return {
             ok: true,
@@ -555,6 +576,8 @@ export async function probeAndLockModelStream<TOOLS extends ToolSet = ToolSet>(p
           classified.retryAfterMs
         );
       }
+    } finally {
+      requestSignal?.removeEventListener('abort', onRequestAbort);
     }
   }
 

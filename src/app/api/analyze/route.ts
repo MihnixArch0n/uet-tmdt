@@ -23,8 +23,19 @@ import {
 } from '@/lib/ai/models';
 import { buildConsultantInstructions } from '@/lib/ai/prompts';
 import { analyzeRateLimiter, extractClientIp } from '@/lib/ai/rateLimit';
-import { validateAnalyzeRequest } from '@/lib/ai/schema';
-import type { ConsultantUIMessage, MockOutcome } from '@/types/ai-consultant';
+import {
+  MAX_ANALYZE_BODY_BYTES,
+  validateAnalyzeRequest,
+} from '@/lib/ai/schema';
+import type {
+  AnalyzeMode,
+  BusinessScenario,
+  ConsultantUIMessage,
+  ConsultationRegionContext,
+  MockOutcome,
+  SiteEvaluationPayload,
+} from '@/types/ai-consultant';
+import type { Language } from '@/lib/i18n/translations';
 
 export const maxDuration = 30;
 
@@ -32,6 +43,44 @@ const CHUNK_TIMEOUT_MS = 10_000;
 const TOTAL_BUDGET_MS = 28_500;
 
 const geminiCooldownTracker = createModelCooldownTracker(60_000);
+
+function buildFallbackJsonResponse(params: {
+  status: number;
+  code: 'AI_UNAVAILABLE' | 'RATE_LIMITED';
+  message: string;
+  mode: AnalyzeMode;
+  language: Language;
+  scenario: BusinessScenario;
+  regionContext: ConsultationRegionContext;
+  siteEvaluation: SiteEvaluationPayload | null;
+  retryAfterSeconds?: number;
+  headers?: Record<string, string>;
+}) {
+  const fallbackReport =
+    params.mode === 'report'
+      ? buildFallbackReport({
+          language: params.language,
+          scenario: params.scenario,
+          regionContext: params.regionContext,
+          siteEvaluation: params.siteEvaluation,
+        })
+      : undefined;
+
+  return NextResponse.json(
+    {
+      code: params.code,
+      message: params.message,
+      ...(typeof params.retryAfterSeconds === 'number'
+        ? { retryAfterSeconds: params.retryAfterSeconds }
+        : {}),
+      ...(fallbackReport ? { fallbackReport } : {}),
+    },
+    {
+      status: params.status,
+      headers: params.headers,
+    }
+  );
+}
 
 export async function GET() {
   const mode = resolveAiMode(process.env.AI_MODE);
@@ -42,9 +91,33 @@ export async function GET() {
 }
 
 export async function POST(req: Request) {
+  const contentLengthHeader = req.headers.get('content-length');
+  if (contentLengthHeader) {
+    const declaredBytes = Number(contentLengthHeader);
+    if (Number.isFinite(declaredBytes) && declaredBytes > MAX_ANALYZE_BODY_BYTES) {
+      return NextResponse.json(
+        {
+          code: 'VALIDATION_ERROR',
+          message: 'Request payload exceeds maximum allowed size.',
+        },
+        { status: 413 }
+      );
+    }
+  }
+
   let rawBody: unknown;
   try {
-    rawBody = await req.json();
+    const rawText = await req.text();
+    if (new TextEncoder().encode(rawText).byteLength > MAX_ANALYZE_BODY_BYTES) {
+      return NextResponse.json(
+        {
+          code: 'VALIDATION_ERROR',
+          message: 'Request payload exceeds maximum allowed size.',
+        },
+        { status: 413 }
+      );
+    }
+    rawBody = JSON.parse(rawText);
   } catch {
     return NextResponse.json(
       {
@@ -76,76 +149,59 @@ export async function POST(req: Request) {
     messages,
   } = validation.data;
 
-  const maybeFallbackReport = () =>
-    mode === 'report'
-      ? buildFallbackReport({
-          language,
-          scenario,
-          regionContext,
-          siteEvaluation,
-        })
-      : undefined;
+  const fallbackParams = {
+    mode,
+    language,
+    scenario,
+    regionContext,
+    siteEvaluation,
+  };
 
   const aiMode = resolveAiMode(process.env.AI_MODE);
   if (aiMode === 'mock') {
     const outcome: MockOutcome = mockOutcome ?? 'success';
 
     if (outcome === 'service_error') {
-      const fallbackReport = maybeFallbackReport();
-      return NextResponse.json(
-        {
-          code: 'AI_UNAVAILABLE',
-          message:
-            language === 'vi'
-              ? 'Dịch vụ AI tạm thời gián đoạn (mô phỏng lỗi 503). Đang trả về báo cáo dự phòng.'
-              : 'AI service is temporarily unavailable (simulated 503). Serving deterministic fallback analysis.',
-          ...(fallbackReport ? { fallbackReport } : {}),
-        },
-        {
-          status: 503,
-          headers: { 'X-AtlasIQ-Mode': 'mock' },
-        }
-      );
+      return buildFallbackJsonResponse({
+        ...fallbackParams,
+        status: 503,
+        code: 'AI_UNAVAILABLE',
+        message:
+          language === 'vi'
+            ? 'Dịch vụ AI tạm thời gián đoạn (mô phỏng lỗi 503). Đang trả về báo cáo dự phòng.'
+            : 'AI service is temporarily unavailable (simulated 503). Serving deterministic fallback analysis.',
+        headers: { 'X-AtlasIQ-Mode': 'mock' },
+      });
     }
 
     if (outcome === 'rate_limited') {
-      const fallbackReport = maybeFallbackReport();
-      return NextResponse.json(
-        {
-          code: 'RATE_LIMITED',
-          message:
-            language === 'vi'
-              ? 'Vượt quá giới hạn 5 yêu cầu/phút (mô phỏng 429). Vui lòng thử lại sau 45 giây.'
-              : 'Rate limit of 5 requests/minute exceeded (simulated 429). Please wait 45s before retrying.',
-          retryAfterSeconds: 45,
-          ...(fallbackReport ? { fallbackReport } : {}),
+      return buildFallbackJsonResponse({
+        ...fallbackParams,
+        status: 429,
+        code: 'RATE_LIMITED',
+        retryAfterSeconds: 45,
+        message:
+          language === 'vi'
+            ? 'Vượt quá giới hạn 5 yêu cầu/phút (mô phỏng 429). Vui lòng thử lại sau 45 giây.'
+            : 'Rate limit of 5 requests/minute exceeded (simulated 429). Please wait 45s before retrying.',
+        headers: {
+          'Retry-After': '45',
+          'X-AtlasIQ-Mode': 'mock',
         },
-        {
-          status: 429,
-          headers: {
-            'Retry-After': '45',
-            'X-AtlasIQ-Mode': 'mock',
-          },
-        }
-      );
+      });
     }
 
     if (outcome === 'unconfigured') {
-      const fallbackReport = maybeFallbackReport();
-      return NextResponse.json(
-        {
-          code: 'AI_UNAVAILABLE',
-          message:
-            language === 'vi'
-              ? 'Khóa API Gemini chưa được cấu hình (mô phỏng). Đang trả về báo cáo dự phòng.'
-              : 'Gemini API key is not configured (simulated). Serving deterministic fallback analysis.',
-          ...(fallbackReport ? { fallbackReport } : {}),
-        },
-        {
-          status: 503,
-          headers: { 'X-AtlasIQ-Mode': 'mock' },
-        }
-      );
+      return buildFallbackJsonResponse({
+        ...fallbackParams,
+        status: 503,
+        code: 'AI_UNAVAILABLE',
+        message:
+          language === 'vi'
+            ? 'Khóa API Gemini chưa được cấu hình (mô phỏng). Đang trả về báo cáo dự phòng.'
+            : 'Gemini API key is not configured (simulated). Serving deterministic fallback analysis.',
+        headers: { 'X-AtlasIQ-Mode': 'mock' },
+      });
     }
 
     if (outcome === 'timeout') {
@@ -197,28 +253,26 @@ export async function POST(req: Request) {
     });
   }
 
+  if (req.signal.aborted) {
+    return new Response(null, { status: 499 });
+  }
+
   const clientIp = extractClientIp(req);
   const rateLimit = analyzeRateLimiter.check(clientIp);
   if (!rateLimit.allowed) {
-    const fallbackReport = maybeFallbackReport();
-
-    return NextResponse.json(
-      {
-        code: 'RATE_LIMITED',
-        message:
-          language === 'vi'
-            ? `Vượt quá giới hạn 5 yêu cầu/phút. Vui lòng thử lại sau ${rateLimit.retryAfterSeconds} giây.`
-            : `Rate limit of 5 requests/minute exceeded. Please wait ${rateLimit.retryAfterSeconds}s before retrying.`,
-        retryAfterSeconds: rateLimit.retryAfterSeconds,
-        ...(fallbackReport ? { fallbackReport } : {}),
+    return buildFallbackJsonResponse({
+      ...fallbackParams,
+      status: 429,
+      code: 'RATE_LIMITED',
+      retryAfterSeconds: rateLimit.retryAfterSeconds,
+      message:
+        language === 'vi'
+          ? `Vượt quá giới hạn 5 yêu cầu/phút. Vui lòng thử lại sau ${rateLimit.retryAfterSeconds} giây.`
+          : `Rate limit of 5 requests/minute exceeded. Please wait ${rateLimit.retryAfterSeconds}s before retrying.`,
+      headers: {
+        'Retry-After': String(rateLimit.retryAfterSeconds),
       },
-      {
-        status: 429,
-        headers: {
-          'Retry-After': String(rateLimit.retryAfterSeconds),
-        },
-      }
-    );
+    });
   }
 
   const apiKey =
@@ -226,19 +280,15 @@ export async function POST(req: Request) {
     process.env.GEMINI_API_KEY?.trim();
 
   if (!apiKey) {
-    const fallbackReport = maybeFallbackReport();
-
-    return NextResponse.json(
-      {
-        code: 'AI_UNAVAILABLE',
-        message:
-          language === 'vi'
-            ? 'Khóa API Gemini chưa được cấu hình. Đang trả về báo cáo dự phòng.'
-            : 'Gemini API key is not configured. Serving deterministic fallback analysis.',
-        ...(fallbackReport ? { fallbackReport } : {}),
-      },
-      { status: 503 }
-    );
+    return buildFallbackJsonResponse({
+      ...fallbackParams,
+      status: 503,
+      code: 'AI_UNAVAILABLE',
+      message:
+        language === 'vi'
+          ? 'Khóa API Gemini chưa được cấu hình. Đang trả về báo cáo dự phòng.'
+          : 'Gemini API key is not configured. Serving deterministic fallback analysis.',
+    });
   }
 
   try {
@@ -290,19 +340,15 @@ export async function POST(req: Request) {
         attempts: probeResult.attempts,
       });
 
-      const fallbackReport = maybeFallbackReport();
-
-      return NextResponse.json(
-        {
-          code: 'AI_UNAVAILABLE',
-          message:
-            language === 'vi'
-              ? 'Dịch vụ AI tạm thời gián đoạn. Đang trả về báo cáo dự phòng.'
-              : 'AI service is temporarily unavailable. Serving deterministic fallback analysis.',
-          ...(fallbackReport ? { fallbackReport } : {}),
-        },
-        { status: 503 }
-      );
+      return buildFallbackJsonResponse({
+        ...fallbackParams,
+        status: 503,
+        code: 'AI_UNAVAILABLE',
+        message:
+          language === 'vi'
+            ? 'Dịch vụ AI tạm thời gián đoạn. Đang trả về báo cáo dự phòng.'
+            : 'AI service is temporarily unavailable. Serving deterministic fallback analysis.',
+      });
     }
 
     return createUIMessageStreamResponse({
@@ -333,18 +379,15 @@ export async function POST(req: Request) {
     }
 
     console.error('[api/analyze] Unhandled route error:', error);
-    const fallbackReport = maybeFallbackReport();
 
-    return NextResponse.json(
-      {
-        code: 'AI_UNAVAILABLE',
-        message:
-          language === 'vi'
-            ? 'Dịch vụ AI tạm thời gián đoạn. Đang trả về báo cáo dự phòng.'
-            : 'AI service is temporarily unavailable. Serving deterministic fallback analysis.',
-        ...(fallbackReport ? { fallbackReport } : {}),
-      },
-      { status: 503 }
-    );
+    return buildFallbackJsonResponse({
+      ...fallbackParams,
+      status: 503,
+      code: 'AI_UNAVAILABLE',
+      message:
+        language === 'vi'
+          ? 'Dịch vụ AI tạm thời gián đoạn. Đang trả về báo cáo dự phòng.'
+          : 'AI service is temporarily unavailable. Serving deterministic fallback analysis.',
+    });
   }
 }

@@ -2,9 +2,17 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useChat } from '@ai-sdk/react';
-import { DefaultChatTransport } from 'ai';
 import { useMapStore } from '@/store/useMapStore';
 import { useTranslation } from '@/lib/i18n/useTranslation';
+import {
+  countCompletedFollowUps,
+  createAnalyzeTransport,
+  getPrimaryReportText,
+  getReasoningText,
+  hasActiveReasoningPart,
+  resolveFollowUpErrorState,
+  resolveReportErrorFallback,
+} from '@/lib/ai/consultationState';
 import {
   buildConsultationRegionContext,
   buildSessionKey,
@@ -13,7 +21,7 @@ import {
   loadCachedPoisGeoJson,
 } from '@/lib/ai/context';
 import { buildFallbackReport } from '@/lib/ai/fallback';
-import { extractMessageText, MAX_FOLLOWUP_TURNS } from '@/lib/ai/schema';
+import { MAX_FOLLOWUP_LENGTH, MAX_FOLLOWUP_TURNS } from '@/lib/ai/schema';
 import {
   isSitePointWithinRegion,
   loadCachedBoundaryGeoJson,
@@ -24,7 +32,6 @@ import type {
   ConsultantUIMessage,
   ConsultationSession,
   ConsultationStatus,
-  FailedFollowUpState,
   FallbackReason,
   MockOutcome,
   SessionKey,
@@ -33,18 +40,17 @@ import type {
 } from '@/types/ai-consultant';
 import type { DemographicMetric, EcommerceMetric } from '@/types/market';
 
+export {
+  countCompletedFollowUps,
+  getPrimaryReportText,
+  getReasoningText,
+  hasActiveReasoningPart,
+};
+
 const INITIAL_RESPONSE_TIMEOUT_MS = 16_000;
 const MOCK_TIMEOUT_TEST_MS = 2_500;
 const INACTIVITY_TIMEOUT_MS = 10_000;
 const HARD_CAP_TIMEOUT_MS = 30_000;
-
-interface ParsedApiErrorPayload {
-  status: number;
-  code?: string;
-  message?: string;
-  retryAfterSeconds?: number;
-  fallbackReport?: string;
-}
 
 interface PendingFollowUpRef {
   question: string;
@@ -54,77 +60,6 @@ interface PendingFollowUpRef {
 
 // Temporary consultation sessions stored in browser memory; cleared on page reload (FR-011).
 const consultationSessions = new Map<SessionKey, ConsultationSession>();
-
-function createAnalyzeTransport() {
-  let lastError: ParsedApiErrorPayload | null = null;
-
-  const transport = new DefaultChatTransport<ConsultantUIMessage>({
-    api: '/api/analyze',
-    fetch: async (input, init) => {
-      lastError = null;
-      const response = await fetch(input, init);
-      if (!response.ok) {
-        let parsed: Record<string, unknown> = {};
-        try {
-          parsed = (await response.clone().json()) as Record<string, unknown>;
-        } catch {
-          // ignore non-json error body
-        }
-        lastError = {
-          status: response.status,
-          code: typeof parsed.code === 'string' ? parsed.code : undefined,
-          message: typeof parsed.message === 'string' ? parsed.message : undefined,
-          retryAfterSeconds:
-            typeof parsed.retryAfterSeconds === 'number'
-              ? parsed.retryAfterSeconds
-              : undefined,
-          fallbackReport:
-            typeof parsed.fallbackReport === 'string'
-              ? parsed.fallbackReport
-              : undefined,
-        };
-      }
-      return response;
-    },
-  });
-
-  return {
-    transport,
-    getLastError: () => lastError,
-  };
-}
-
-export function getPrimaryReportText(messages: ConsultantUIMessage[]): string {
-  const firstAssistant = messages.find((m) => m.role === 'assistant');
-  if (!firstAssistant) return '';
-  return extractMessageText(firstAssistant);
-}
-
-export function getReasoningText(message: ConsultantUIMessage): string {
-  if (!Array.isArray(message.parts)) return '';
-  return message.parts
-    .filter((p) => p.type === 'reasoning' && 'text' in p && typeof p.text === 'string')
-    .map((p) => ('text' in p && typeof p.text === 'string' ? p.text : ''))
-    .join('\n')
-    .trim();
-}
-
-export function hasActiveReasoningPart(messages: ConsultantUIMessage[]): boolean {
-  const lastAssistant = [...messages]
-    .reverse()
-    .find((m) => m.role === 'assistant');
-  if (!lastAssistant || !Array.isArray(lastAssistant.parts)) return false;
-  const hasReasoning = lastAssistant.parts.some((p) => p.type === 'reasoning');
-  const hasText = lastAssistant.parts.some(
-    (p) => p.type === 'text' && typeof p.text === 'string' && p.text.length > 0
-  );
-  return hasReasoning && !hasText;
-}
-
-export function countCompletedFollowUps(messages: ConsultantUIMessage[]): number {
-  const userCount = messages.filter((m) => m.role === 'user').length;
-  return Math.min(MAX_FOLLOWUP_TURNS, Math.max(0, userCount - 1));
-}
 
 export function useAiConsultation() {
   const isAiModalOpen = useMapStore((s) => s.isAiModalOpen);
@@ -162,7 +97,7 @@ export function useAiConsultation() {
   const hardCapTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const [{ transport: analyzeTransport, getLastError }] = useState(() =>
+  const [{ transport: analyzeTransport, getLastError, clearLastError }] = useState(() =>
     createAnalyzeTransport()
   );
 
@@ -339,6 +274,8 @@ export function useAiConsultation() {
     };
   }, [language, scenario, regionContext, siteEvaluationPayload, sessionKey]);
 
+  const setMessagesRef = useRef<(messages: ConsultantUIMessage[]) => void>(() => {});
+
   const activateFallback = useCallback(
     (
       reason: FallbackReason,
@@ -359,6 +296,7 @@ export function useAiConsultation() {
           siteEvaluation: ctx.siteEvaluationPayload,
         });
 
+      setMessagesRef.current([]);
       persistSession({
         key: ctx.sessionKey,
         status: 'fallback',
@@ -425,13 +363,11 @@ export function useAiConsultation() {
             fallbackReason: null,
             retryAfterSeconds: null,
             followUpCount: pendingFollowUp.prevFollowUpCount,
-            lastFailedFollowUp: {
-              question: pendingFollowUp.question,
-              errorMessage:
-                ctx.language === 'vi'
-                  ? 'Không thể hoàn tất câu hỏi nối tiếp. Dữ liệu trước đó vẫn được giữ nguyên.'
-                  : 'Unable to complete follow-up question. Prior conversation turns remain preserved.',
-            },
+            lastFailedFollowUp: resolveFollowUpErrorState(
+              pendingFollowUp.question,
+              null,
+              ctx.language
+            ),
           });
           return;
         }
@@ -446,7 +382,7 @@ export function useAiConsultation() {
       }
 
       const finalStatus: ConsultationStatus =
-        isAbort && !pendingFollowUp ? 'stopped' : 'completed';
+        (isAbort || wasUserAbort) && !pendingFollowUp ? 'stopped' : 'completed';
 
       persistSession({
         key: ctx.sessionKey,
@@ -462,7 +398,10 @@ export function useAiConsultation() {
     onError: () => {
       clearWatchdogTimers();
       inFlightLockRef.current = false;
+      const wasUserAbort = userAbortedRef.current;
+      userAbortedRef.current = false;
       const apiErr = getLastError();
+      clearLastError();
       const pendingFollowUp = pendingFollowUpRef.current;
       pendingFollowUpRef.current = null;
 
@@ -473,30 +412,37 @@ export function useAiConsultation() {
         return;
       }
 
+      if (wasUserAbort) {
+        if (pendingFollowUp) {
+          setMessages(pendingFollowUp.prevMessages);
+          persistSession({
+            key: ctx.sessionKey,
+            status: 'completed',
+            messages: pendingFollowUp.prevMessages,
+            fallbackReport: null,
+            fallbackReason: null,
+            retryAfterSeconds: null,
+            followUpCount: pendingFollowUp.prevFollowUpCount,
+            lastFailedFollowUp: null,
+          });
+        } else {
+          persistSession({
+            key: ctx.sessionKey,
+            status: 'stopped',
+            messages: [],
+            fallbackReport: null,
+            fallbackReason: null,
+            retryAfterSeconds: null,
+            followUpCount: 0,
+            lastFailedFollowUp: null,
+          });
+        }
+        return;
+      }
+
       // Preserve prior report & turns if a follow-up request fails (FR-008, FR-015)
       if (pendingFollowUp) {
         setMessages(pendingFollowUp.prevMessages);
-
-        let errorMessage =
-          ctx.language === 'vi'
-            ? 'Không thể gửi câu hỏi nối tiếp. Dữ liệu báo cáo trước đó vẫn được giữ nguyên.'
-            : 'Unable to complete follow-up question. Prior conversation turns remain preserved.';
-        if (apiErr?.status === 429) {
-          const waitSec = apiErr.retryAfterSeconds ?? 60;
-          errorMessage =
-            ctx.language === 'vi'
-              ? `Vượt quá giới hạn 5 yêu cầu/phút. Vui lòng chờ ${waitSec} giây rồi thử lại.`
-              : `Rate limit exceeded (5 req/min). Please wait ${waitSec}s and retry.`;
-        } else if (apiErr?.message) {
-          errorMessage = apiErr.message;
-        }
-
-        const failedState: FailedFollowUpState = {
-          question: pendingFollowUp.question,
-          errorMessage,
-          retryAfterSeconds: apiErr?.retryAfterSeconds,
-        };
-
         persistSession({
           key: ctx.sessionKey,
           status: 'completed',
@@ -505,37 +451,29 @@ export function useAiConsultation() {
           fallbackReason: null,
           retryAfterSeconds: null,
           followUpCount: pendingFollowUp.prevFollowUpCount,
-          lastFailedFollowUp: failedState,
+          lastFailedFollowUp: resolveFollowUpErrorState(
+            pendingFollowUp.question,
+            apiErr,
+            ctx.language
+          ),
         });
         return;
       }
 
-      if (apiErr?.status === 429) {
-        activateFallback(
-          'rate_limited',
-          apiErr.fallbackReport ?? null,
-          apiErr.retryAfterSeconds ?? 60
-        );
-        return;
-      }
-      if (apiErr?.status === 503) {
-        const isUnconfigured =
-          apiErr.message?.toLowerCase().includes('not configured') ||
-          apiErr.message?.toLowerCase().includes('chưa được cấu hình');
-        activateFallback(
-          isUnconfigured ? 'unconfigured' : 'service_error',
-          apiErr.fallbackReport ?? null,
-          null
-        );
-        return;
-      }
-      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-        activateFallback('offline', null, null);
-        return;
-      }
-      activateFallback('service_error', null, null);
+      const isOnline =
+        typeof navigator === 'undefined' || navigator.onLine !== false;
+      const fallback = resolveReportErrorFallback(apiErr, isOnline);
+      activateFallback(
+        fallback.reason,
+        fallback.customReport,
+        fallback.retryAfterSeconds
+      );
     },
   });
+
+  useEffect(() => {
+    setMessagesRef.current = setMessages;
+  }, [setMessages]);
 
   // Cancel any in-flight stream and prevent stale writes when switching sessionKey
   useEffect(() => {
@@ -710,6 +648,7 @@ export function useAiConsultation() {
     userAbortedRef.current = false;
     pendingFollowUpRef.current = null;
     activeRequestSessionKeyRef.current = sessionKey;
+    clearLastError();
     clearError();
     setMessages([]);
     persistSession({
@@ -745,6 +684,7 @@ export function useAiConsultation() {
   }, [
     chatStatus,
     activateFallback,
+    clearLastError,
     clearError,
     setMessages,
     persistSession,
@@ -763,6 +703,7 @@ export function useAiConsultation() {
       const trimmed = question.trim();
       if (
         !trimmed ||
+        trimmed.length > MAX_FOLLOWUP_LENGTH ||
         inFlightLockRef.current ||
         chatStatus === 'submitted' ||
         chatStatus === 'streaming'
@@ -802,7 +743,21 @@ export function useAiConsultation() {
         prevMessages: messages,
         prevFollowUpCount: currentFollowUps,
       };
+      clearLastError();
       clearError();
+      if (activeSession?.lastFailedFollowUp) {
+        persistSession({
+          key: sessionKey,
+          status: 'completed',
+          messages,
+          fallbackReport: null,
+          fallbackReason: null,
+          retryAfterSeconds: null,
+          followUpCount: currentFollowUps,
+          lastFailedFollowUp: null,
+          updatedAt: Date.now(),
+        });
+      }
 
       void sendMessage(
         { text: trimmed },
@@ -826,11 +781,13 @@ export function useAiConsultation() {
       aiServerMode,
       mockOutcome,
       language,
+      clearLastError,
       clearError,
       sendMessage,
       scenario,
       regionContext,
       siteEvaluationPayload,
+      activeSession?.lastFailedFollowUp,
     ]
   );
 

@@ -131,11 +131,12 @@ test.describe('SearchBar, MarketFilterPanel & ComparePanel UI States', () => {
     await filterCompare.selectCompareSlot(0, 'VN-HN');
     await filterCompare.selectCompareSlot(1, 'VN-HN');
 
-    const duplicateBanner = filterCompare.comparePanel.locator('div.bg-rose-50');
+    const duplicateBanner = filterCompare.comparePanel
+      .getByText(
+        /Vui lòng chọn hai khu vực khác nhau để so sánh\.|Please select two distinct regions to compare\./i
+      )
+      .locator('..');
     await expect(duplicateBanner).toBeVisible();
-    await expect(duplicateBanner).toContainText(
-      /Vui lòng chọn hai khu vực khác nhau để so sánh\.|Please select two distinct regions to compare\./i
-    );
 
     // Dismiss duplicate warning
     await duplicateBanner.getByRole('button').click();
@@ -143,11 +144,12 @@ test.describe('SearchBar, MarketFilterPanel & ComparePanel UI States', () => {
 
     // Admin-level mismatch warning: VN-HN (province) vs 005 (district)
     await filterCompare.selectCompareSlot(1, '005');
-    const mismatchBanner = filterCompare.comparePanel.locator('div.bg-amber-50');
+    const mismatchBanner = filterCompare.comparePanel
+      .getByText(
+        /Hai khu vực khác cấp hành chính|Selected regions are at different administrative levels/i
+      )
+      .locator('..');
     await expect(mismatchBanner).toBeVisible();
-    await expect(mismatchBanner).toContainText(
-      /Hai khu vực khác cấp hành chính|Selected regions are at different administrative levels/i
-    );
 
     // Swap slots A <-> B
     await filterCompare.swapCompareSlots();

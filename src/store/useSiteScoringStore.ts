@@ -19,6 +19,21 @@ interface SiteScoringStore {
   clearSiteAnalysis: () => void;
 }
 
+function clampSiteWeights(
+  current: SiteWeights,
+  partial: Partial<SiteWeights>
+): SiteWeights {
+  const next: SiteWeights = { ...current };
+  const keys: Array<keyof SiteWeights> = ['population', 'ebi', 'logistics', 'competition'];
+  for (const key of keys) {
+    const val = partial[key];
+    if (typeof val === 'number' && Number.isFinite(val)) {
+      next[key] = Math.min(1, Math.max(0, val));
+    }
+  }
+  return next;
+}
+
 export const useSiteScoringStore = create<SiteScoringStore>((set) => ({
   weights: { ...DEFAULT_SITE_WEIGHTS },
   preset: 'default',
@@ -26,7 +41,7 @@ export const useSiteScoringStore = create<SiteScoringStore>((set) => ({
 
   setWeights: (partial) =>
     set((state) => ({
-      weights: { ...state.weights, ...partial },
+      weights: clampSiteWeights(state.weights, partial),
       preset: 'custom',
     })),
 

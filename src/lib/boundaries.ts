@@ -68,7 +68,10 @@ export function getRecommendedZoom(level: AdminLevel, hasChildren?: boolean): nu
   }
 }
 
-function parseCenter(rawCenter: unknown): [number, number] {
+export function parseCenter(
+  rawCenter: unknown,
+  fallback: [number, number] = [106.5, 16.0]
+): [number, number] {
   if (Array.isArray(rawCenter) && rawCenter.length >= 2) {
     const lng = Number(rawCenter[0]);
     const lat = Number(rawCenter[1]);
@@ -83,36 +86,38 @@ function parseCenter(rawCenter: unknown): [number, number] {
         if (Number.isFinite(lng) && Number.isFinite(lat)) return [lng, lat];
       }
     } catch {
-      // fall through to Vietnam default center
+      // fall through to fallback
     }
   }
-  return [106.5, 16.0];
+  return fallback;
+}
+
+export function parseAdminLevel(
+  raw: unknown,
+  fallback: AdminLevel = 'province'
+): AdminLevel {
+  if (raw === 'country' || raw === 'province' || raw === 'district' || raw === 'ward') {
+    return raw;
+  }
+  return fallback;
 }
 
 export function extractRegionProperties(
   props: Record<string, unknown> | null | undefined,
-  fallbackLevel: AdminLevel = 'province'
+  fallbackLevel: AdminLevel = 'province',
+  fallbackCenter: [number, number] = [106.5, 16.0]
 ): RegionProperties | null {
   if (!props) return null;
   const code = typeof props.code === 'string' ? props.code : '';
   const name = typeof props.name === 'string' ? props.name : code;
   if (!code) return null;
 
-  const rawLevel = props.level;
-  const level: AdminLevel =
-    rawLevel === 'country' ||
-    rawLevel === 'province' ||
-    rawLevel === 'district' ||
-    rawLevel === 'ward'
-      ? rawLevel
-      : fallbackLevel;
-
   return {
     code,
     name,
-    level,
+    level: parseAdminLevel(props.level, fallbackLevel),
     parentCode: typeof props.parentCode === 'string' ? props.parentCode : undefined,
-    center: parseCenter(props.center),
+    center: parseCenter(props.center, fallbackCenter),
   };
 }
 
@@ -133,6 +138,9 @@ export async function loadBoundaryCollection(
       return res.json() as Promise<GeoJSON.FeatureCollection>;
     })
     .then((data) => {
+      if (!data || data.type !== 'FeatureCollection' || !Array.isArray(data.features)) {
+        throw new Error(`Invalid GeoJSON FeatureCollection at ${BOUNDARY_URLS[level]}`);
+      }
       boundaryCache.set(level, data);
       return data;
     })
@@ -304,7 +312,7 @@ export function buildSearchIndexFromCollections(
       const region = extractRegionProperties(
         feature.properties as Record<string, unknown> | undefined
       );
-      if (region) {
+      if (region && !regionsByCode.has(region.code)) {
         regionsByCode.set(region.code, region);
         orderedRegions.push(region);
       }

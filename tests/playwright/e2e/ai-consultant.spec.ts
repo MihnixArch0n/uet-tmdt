@@ -69,7 +69,7 @@ test.describe('AI Strategic Consultant End-to-End Flow (E2E)', () => {
 
     await siteAi.toggleSiteSelectionMode();
     await expect(siteAi.siteActiveBanner).toBeVisible();
-    await page.waitForTimeout(300);
+    await siteAi.waitForMapPaint();
     await siteAi.clickMapAtRatio(0.5, 0.5);
 
     await expect(siteAi.sitePanel).toBeVisible({ timeout: 15_000 });

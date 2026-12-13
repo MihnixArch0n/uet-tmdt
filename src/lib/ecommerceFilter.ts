@@ -12,17 +12,21 @@ export interface MarketFilterResult {
   matchingRecords: EcommerceMetric[];
 }
 
+function isFiniteBound(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value);
+}
+
 /**
  * Returns true if any Layer 3 market filter criterion is actively constraining results.
  */
 export function hasActiveMarketFilters(criteria: FilterCriteria): boolean {
   return (
-    criteria.minEbi !== undefined ||
-    criteria.maxEbi !== undefined ||
-    criteria.minIncome !== undefined ||
-    criteria.maxIncome !== undefined ||
+    isFiniteBound(criteria.minEbi) ||
+    isFiniteBound(criteria.maxEbi) ||
+    isFiniteBound(criteria.minIncome) ||
+    isFiniteBound(criteria.maxIncome) ||
     (Array.isArray(criteria.selectedCategories) && criteria.selectedCategories.length > 0) ||
-    Boolean(criteria.selectedCategory)
+    Boolean(criteria.selectedCategory?.trim())
   );
 }
 
@@ -44,34 +48,48 @@ export function evaluateMarketFilters(
 
   const activeCategories = new Set<string>([
     ...(criteria.selectedCategories ?? []),
-    ...(criteria.selectedCategory ? [criteria.selectedCategory] : []),
+    ...(criteria.selectedCategory?.trim() ? [criteria.selectedCategory.trim()] : []),
   ]);
+
+  const hasMinEbi = isFiniteBound(criteria.minEbi);
+  const hasMaxEbi = isFiniteBound(criteria.maxEbi);
+  const hasMinIncome = isFiniteBound(criteria.minIncome);
+  const hasMaxIncome = isFiniteBound(criteria.maxIncome);
 
   const matchingRecords = scopedRecords.filter((rec) => {
     // 1. EBI range check (exclude null when EBI filter is active)
-    if (criteria.minEbi !== undefined || criteria.maxEbi !== undefined) {
+    if (hasMinEbi || hasMaxEbi) {
       const ebi = getMetricValue(rec, 'ebiScore');
       if (ebi === null) return false;
-      if (criteria.minEbi !== undefined && ebi < criteria.minEbi) return false;
-      if (criteria.maxEbi !== undefined && ebi > criteria.maxEbi) return false;
+      if (hasMinEbi && ebi < criteria.minEbi!) return false;
+      if (hasMaxEbi && ebi > criteria.maxEbi!) return false;
     }
 
     // 2. Average monthly income range check (exclude null when income filter is active)
-    if (criteria.minIncome !== undefined || criteria.maxIncome !== undefined) {
+    if (hasMinIncome || hasMaxIncome) {
       const income = getMetricValue(rec, 'avgMonthlyIncome');
       if (income === null) return false;
-      if (criteria.minIncome !== undefined && income < criteria.minIncome) return false;
-      if (criteria.maxIncome !== undefined && income > criteria.maxIncome) return false;
+      if (hasMinIncome && income < criteria.minIncome!) return false;
+      if (hasMaxIncome && income > criteria.maxIncome!) return false;
     }
 
     // 3. Multi-select product categories (inclusive OR)
     if (activeCategories.size > 0) {
+      const categories = rec.topCategories ?? [];
       const regionTags = new Set(
-        (rec.topCategories ?? []).map((cat) => normalizeCategoryTag(cat.category))
+        categories.map((cat) => normalizeCategoryTag(cat.category))
+      );
+      const rawNames = new Set(
+        categories
+          .map((cat) => (typeof cat.category === 'string' ? cat.category.trim().toLowerCase() : ''))
+          .filter(Boolean)
       );
       let hasAny = false;
       for (const selected of activeCategories) {
-        if (regionTags.has(selected as ReturnType<typeof normalizeCategoryTag>)) {
+        if (
+          regionTags.has(selected as ReturnType<typeof normalizeCategoryTag>) ||
+          rawNames.has(selected.toLowerCase())
+        ) {
           hasAny = true;
           break;
         }

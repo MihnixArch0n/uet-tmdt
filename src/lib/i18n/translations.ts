@@ -232,10 +232,10 @@ export interface TranslationDictionary {
 export const translations: Record<Language, TranslationDictionary> = {
   vi: {
     nav: {
-      title: 'Hệ Thống Phân Tích Bản Đồ Số TMĐT',
+      title: 'Bản Đồ Số TMĐT',
       badge: 'Bản Đồ Số GIS',
       subtitle: 'Phân tích thị trường thương mại điện tử & hành vi khách hàng trên nền bản đồ số',
-      aiConsultant: 'Cố Vấn AI',
+      aiConsultant: 'Cố vấn AI',
       langSwitch: 'Chuyển đổi ngôn ngữ',
       themeSwitch: 'Giao diện Sáng / Tối',
       toggleTheme: 'Chuyển chế độ giao diện',
@@ -254,7 +254,7 @@ export const translations: Record<Language, TranslationDictionary> = {
       memberPrefix: 'TV',
     },
     filters: {
-      buttonLabel: 'Bộ Lọc Thị Trường',
+      buttonLabel: 'Bộ lọc',
       title: 'Tiêu Chí Lọc Thị Trường',
       reset: 'Đặt lại bộ lọc',
       minEbi: 'EBI tối thiểu',
@@ -270,7 +270,7 @@ export const translations: Record<Language, TranslationDictionary> = {
       matchedRegions: 'Khu vực phù hợp',
     },
     compare: {
-      buttonLabel: 'So Sánh',
+      buttonLabel: 'So sánh',
       title: 'So Sánh Hai Khu Vực',
       slotA: 'Khu vực A',
       slotB: 'Khu vực B',
@@ -293,7 +293,7 @@ export const translations: Record<Language, TranslationDictionary> = {
       noData: 'Chưa có dữ liệu',
     },
     siteSelection: {
-      buttonLabel: 'Đánh Giá Vị Trí Vùng Đệm',
+      buttonLabel: 'Chọn vị trí',
       title: 'Công Cụ Đánh Giá Vị Trí',
       evaluationTitle: 'Đánh giá vị trí (Bán kính {radius}km)',
       radiusLabel: 'Bán kính phân tích vùng đệm',
@@ -473,7 +473,7 @@ export const translations: Record<Language, TranslationDictionary> = {
   },
   en: {
     nav: {
-      title: 'Vietnam E-Commerce Market Intelligence',
+      title: 'VN E-Commerce GIS',
       badge: 'Digital Maps GIS',
       subtitle: 'Spatial e-commerce market & consumer analytics powered by digital maps',
       aiConsultant: 'AI Consultant',
@@ -495,7 +495,7 @@ export const translations: Record<Language, TranslationDictionary> = {
       memberPrefix: 'M',
     },
     filters: {
-      buttonLabel: 'Market Filters',
+      buttonLabel: 'Filters',
       title: 'Market Filter Criteria',
       reset: 'Reset Filters',
       minEbi: 'Min EBI Score',
@@ -534,7 +534,7 @@ export const translations: Record<Language, TranslationDictionary> = {
       noData: 'No data',
     },
     siteSelection: {
-      buttonLabel: 'Site Selection Tool',
+      buttonLabel: 'Site Select',
       title: 'Site Selection & Buffer Tool',
       evaluationTitle: 'Site Evaluation (Radius = {radius}km)',
       radiusLabel: 'Analysis Buffer Radius',

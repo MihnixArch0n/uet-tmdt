@@ -1,7 +1,7 @@
 'use client';
 
-import React, { useState } from 'react';
-import { Streamdown } from 'streamdown';
+import React, { useState, type ComponentProps } from 'react';
+import { defaultRehypePlugins, Streamdown } from 'streamdown';
 import {
   Bot,
   Check,
@@ -12,15 +12,39 @@ import {
   User,
 } from 'lucide-react';
 import { useTranslation } from '@/lib/i18n/useTranslation';
-import { extractMessageText } from '@/lib/ai/schema';
 import {
+  getFollowUpMessages,
+  getPrimaryReportMessage,
   getReasoningText,
   hasActiveReasoningPart,
-} from './useAiConsultation';
+} from '@/lib/ai/consultationState';
+import { extractMessageText } from '@/lib/ai/schema';
 import type {
   ConsultantMessageMetadata,
   ConsultantUIMessage,
 } from '@/types/ai-consultant';
+
+const hardenEntry = defaultRehypePlugins.harden;
+const hardenPluginFn = Array.isArray(hardenEntry) ? hardenEntry[0] : hardenEntry;
+
+const SAFE_STREAMDOWN_REHYPE_PLUGINS = [
+  defaultRehypePlugins.sanitize,
+  defaultRehypePlugins.undoubleClobberPrefix,
+  hardenPluginFn
+    ? ([
+        hardenPluginFn,
+        {
+          allowedProtocols: ['https', 'http', 'mailto'],
+          allowedLinkPrefixes: ['*'],
+          allowedImagePrefixes: [],
+          allowDataImages: false,
+        },
+      ] as const)
+    : undefined,
+].filter(Boolean) as ComponentProps<typeof Streamdown>['rehypePlugins'];
+
+const MARKDOWN_PROSE_CLASS =
+  'text-xs sm:text-sm leading-relaxed text-zinc-800 dark:text-zinc-200 space-y-2 [&_h2]:text-sm [&_h2]:sm:text-base [&_h2]:font-bold [&_h2]:text-zinc-900 dark:[&_h2]:text-zinc-100 [&_h2]:mt-3 [&_h2]:mb-1.5 [&_h3]:text-xs [&_h3]:sm:text-sm [&_h3]:font-semibold [&_h3]:text-zinc-900 dark:[&_h3]:text-zinc-100 [&_h3]:mt-2 [&_ul]:list-disc [&_ul]:pl-5 [&_ul]:space-y-1 [&_ol]:list-decimal [&_ol]:pl-5 [&_ol]:space-y-1 [&_p]:my-1 [&_strong]:font-semibold';
 
 interface ModelBadgeProps {
   metadata?: ConsultantMessageMetadata;
@@ -73,6 +97,7 @@ function ReasoningDisclosure({
     <div className="text-[11px] text-zinc-500 dark:text-zinc-400">
       <button
         type="button"
+        aria-expanded={expanded}
         onClick={() => onToggle(messageId)}
         className={`inline-flex items-center gap-1 hover:text-zinc-700 dark:hover:text-zinc-200 cursor-pointer ${
           compact ? '' : 'font-medium'
@@ -128,9 +153,9 @@ export function ConsultationOutput({
   };
 
   const showReasoningStatus = isGenerating && hasActiveReasoningPart(messages);
-  const followUpMessages = isFallback ? [] : messages.slice(2);
+  const followUpMessages = isFallback ? [] : getFollowUpMessages(messages);
   const primaryAssistantMessage = !isFallback
-    ? messages.find((m) => m.role === 'assistant')
+    ? getPrimaryReportMessage(messages)
     : undefined;
   const primaryReasoning = primaryAssistantMessage
     ? getReasoningText(primaryAssistantMessage)
@@ -195,10 +220,12 @@ export function ConsultationOutput({
           )}
 
           {displayedReport ? (
-            <div className="text-xs sm:text-sm leading-relaxed text-zinc-800 dark:text-zinc-200 space-y-2 [&_h2]:text-sm [&_h2]:sm:text-base [&_h2]:font-bold [&_h2]:text-zinc-900 dark:[&_h2]:text-zinc-100 [&_h2]:mt-3 [&_h2]:mb-1.5 [&_h3]:text-xs [&_h3]:sm:text-sm [&_h3]:font-semibold [&_h3]:text-zinc-900 dark:[&_h3]:text-zinc-100 [&_h3]:mt-2 [&_ul]:list-disc [&_ul]:pl-5 [&_ul]:space-y-1 [&_ol]:list-decimal [&_ol]:pl-5 [&_ol]:space-y-1 [&_p]:my-1 [&_strong]:font-semibold">
+            <div className={MARKDOWN_PROSE_CLASS}>
               <Streamdown
                 isAnimating={isGenerating && followUpMessages.length === 0}
-                linkSafety={{ enabled: false }}
+                skipHtml
+                rehypePlugins={SAFE_STREAMDOWN_REHYPE_PLUGINS}
+                linkSafety={{ enabled: true }}
               >
                 {displayedReport}
               </Streamdown>
@@ -252,10 +279,12 @@ export function ConsultationOutput({
                   />
 
                   {text ? (
-                    <div className="text-xs sm:text-sm leading-relaxed text-zinc-800 dark:text-zinc-200 [&_ul]:list-disc [&_ul]:pl-5 [&_ul]:space-y-1 [&_strong]:font-semibold">
+                    <div className={MARKDOWN_PROSE_CLASS}>
                       <Streamdown
                         isAnimating={isGenerating && isLastMessage}
-                        linkSafety={{ enabled: false }}
+                        skipHtml
+                        rehypePlugins={SAFE_STREAMDOWN_REHYPE_PLUGINS}
+                        linkSafety={{ enabled: true }}
                       >
                         {text}
                       </Streamdown>

@@ -15,6 +15,7 @@ export const MAX_USER_MESSAGES = MAX_FOLLOWUP_TURNS + 1; // index 0 initial repo
 export const MAX_TOTAL_MESSAGES = MAX_USER_MESSAGES * 2 + 2; // allows 12th user turn (23 msgs) to surface MAX_TURNS_EXCEEDED while bounding total payload
 export const MAX_FOLLOWUP_LENGTH = 500;
 export const MAX_ASSISTANT_MESSAGE_LENGTH = 16_000;
+export const MAX_ANALYZE_BODY_BYTES = 512 * 1024;
 
 export const businessScenarioSchema = z.enum([
   'o2o_showroom',
@@ -48,7 +49,7 @@ export const consultationDemographicsSchema = z.object({
 });
 
 export const hotCategorySchema = z.object({
-  category: z.string().min(1),
+  category: z.string().trim().min(1).max(120),
   marketShare: z.number().finite().min(0).max(100),
   growthRate: z.number().finite(),
 });
@@ -58,7 +59,7 @@ export const consultationEcommerceSchema = z.object({
   avgMonthlyIncome: z.number().finite().nonnegative().nullable(),
   monthlyOnlineOrders: z.number().finite().nonnegative().nullable(),
   avgOrderValue: z.number().finite().nonnegative().nullable(),
-  topCategories: z.array(hotCategorySchema).nullable(),
+  topCategories: z.array(hotCategorySchema).max(20).nullable(),
   provenance: dataProvenanceSchema,
 });
 
@@ -159,6 +160,21 @@ export function extractMessageText(message: {
   return typeof message.content === 'string' ? message.content : '';
 }
 
+const consultantMetadataSchema = z.object({
+  modelId: z.string().max(128),
+  modelLabel: z.string().max(128),
+  isFallback: z.boolean(),
+  fallbackFrom: z.string().max(128).optional(),
+  attemptIndex: z.number().int().nonnegative().max(100),
+});
+
+function sanitizeMessageMetadata(
+  raw: unknown
+): ConsultantMessageMetadata | undefined {
+  const parsed = consultantMetadataSchema.safeParse(raw);
+  return parsed.success ? parsed.data : undefined;
+}
+
 /**
  * Validates and normalizes POST /api/analyze request payloads per contracts/analyze-api.md.
  */
@@ -216,7 +232,11 @@ export function validateAnalyzeRequest(raw: unknown): AnalyzeValidationResult {
     const rawText = extractMessageText(msg);
     if (msg.role === 'user') {
       const trimmed = rawText.trim();
-      if (trimmed.length === 0 || trimmed.length > MAX_FOLLOWUP_LENGTH) {
+      if (
+        trimmed.length === 0 ||
+        trimmed.length > MAX_FOLLOWUP_LENGTH ||
+        rawText.length > MAX_FOLLOWUP_LENGTH * 4
+      ) {
         return {
           ok: false,
           code: 'INVALID_MESSAGE_LENGTH',
@@ -233,18 +253,18 @@ export function validateAnalyzeRequest(raw: unknown): AnalyzeValidationResult {
   }
 
   const normalizedMessages: ConsultantUIMessage[] = messages.map((msg, idx) => {
-    const cleanText = extractMessageText(msg);
+    const rawText = extractMessageText(msg);
+    const cleanText = msg.role === 'user' ? rawText.trim() : rawText;
     const parts: ConsultantUIMessage['parts'] = [
       { type: 'text', text: cleanText },
     ];
+    const safeMetadata = sanitizeMessageMetadata(msg.metadata);
 
     return {
       id: msg.id ?? `msg-${idx}`,
       role: msg.role,
       parts,
-      ...(msg.metadata && typeof msg.metadata === 'object'
-        ? { metadata: msg.metadata as ConsultantMessageMetadata }
-        : {}),
+      ...(safeMetadata ? { metadata: safeMetadata } : {}),
     };
   });
 

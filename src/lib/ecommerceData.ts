@@ -112,14 +112,14 @@ export function validateEcommerceRecords(data: unknown): {
 
     if (
       rec.ebiScore !== null &&
-      (typeof rec.ebiScore !== 'number' || Number.isNaN(rec.ebiScore) || rec.ebiScore < 0 || rec.ebiScore > 100)
+      (typeof rec.ebiScore !== 'number' || !Number.isFinite(rec.ebiScore) || rec.ebiScore < 0 || rec.ebiScore > 100)
     ) {
       errors.push(`Record[${idx}].ebiScore must be null or a number between 0 and 100.`);
     }
 
     if (
       rec.avgMonthlyIncome !== null &&
-      (typeof rec.avgMonthlyIncome !== 'number' || Number.isNaN(rec.avgMonthlyIncome) || rec.avgMonthlyIncome < 0)
+      (typeof rec.avgMonthlyIncome !== 'number' || !Number.isFinite(rec.avgMonthlyIncome) || rec.avgMonthlyIncome < 0)
     ) {
       errors.push(`Record[${idx}].avgMonthlyIncome must be null or a non-negative number.`);
     }
@@ -127,7 +127,7 @@ export function validateEcommerceRecords(data: unknown): {
     if (
       rec.totalRetailSales !== undefined &&
       rec.totalRetailSales !== null &&
-      (typeof rec.totalRetailSales !== 'number' || Number.isNaN(rec.totalRetailSales) || rec.totalRetailSales < 0)
+      (typeof rec.totalRetailSales !== 'number' || !Number.isFinite(rec.totalRetailSales) || rec.totalRetailSales < 0)
     ) {
       errors.push(`Record[${idx}].totalRetailSales must be undefined, null, or a non-negative number.`);
     }
@@ -149,7 +149,7 @@ export function getMetricValue(
 ): number | null {
   if (!record) return null;
   const raw = record[key];
-  if (raw === undefined || raw === null || typeof raw !== 'number' || Number.isNaN(raw)) {
+  if (typeof raw !== 'number' || !Number.isFinite(raw)) {
     return null;
   }
   return raw;
@@ -159,6 +159,7 @@ export function getMetricValue(
  * Normalizes raw Vietnamese/English category labels into canonical product category verticals.
  */
 export function normalizeCategoryTag(rawCategory: string): ProductCategoryKey | 'Other' {
+  if (typeof rawCategory !== 'string') return 'Other';
   const lower = rawCategory.toLowerCase();
   if (lower.includes('f&b') || lower.includes('ẩm thực') || lower.includes('đồ uống') || lower.includes('thực phẩm')) {
     return 'F&B';
@@ -193,7 +194,7 @@ export function formatMetricValue(
   key: EcommerceMetricKey,
   locale: 'vi' | 'en'
 ): string {
-  if (value === null || value === undefined || Number.isNaN(value)) {
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
     return locale === 'vi' ? 'Chưa có dữ liệu' : 'No data';
   }
 

@@ -51,6 +51,7 @@ export function PopulationControlCard({
       <div className="grid grid-cols-2 gap-1.5 mt-2.5">
         <button
           type="button"
+          aria-pressed={renderMode === '2d'}
           onClick={() => onToggleRenderMode('2d')}
           className={`flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-lg font-medium whitespace-nowrap transition-all cursor-pointer ${
             renderMode === '2d'
@@ -63,6 +64,7 @@ export function PopulationControlCard({
         </button>
         <button
           type="button"
+          aria-pressed={renderMode === '3d'}
           onClick={() => onToggleRenderMode('3d')}
           className={`flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-lg font-medium whitespace-nowrap transition-all cursor-pointer ${
             renderMode === '3d'
@@ -79,6 +81,7 @@ export function PopulationControlCard({
       <div className="grid grid-cols-2 gap-1.5 mt-2">
         <button
           type="button"
+          aria-pressed={metricMode === 'density'}
           onClick={() => setMetricMode('density')}
           className={`flex items-center justify-center gap-1 py-1 px-2 rounded-lg text-[11px] font-medium border transition-all cursor-pointer ${
             metricMode === 'density'
@@ -91,6 +94,7 @@ export function PopulationControlCard({
         </button>
         <button
           type="button"
+          aria-pressed={metricMode === 'population'}
           onClick={() => setMetricMode('population')}
           className={`flex items-center justify-center gap-1 py-1 px-2 rounded-lg text-[11px] font-medium border transition-all cursor-pointer ${
             metricMode === 'population'

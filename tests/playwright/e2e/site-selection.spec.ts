@@ -23,8 +23,8 @@ test.describe('3-Concentric-Ring Site Selection Scoring (E2E)', () => {
     await siteAi.toggleSiteSelectionMode();
     await expect(siteAi.siteActiveBanner).toBeVisible();
 
-    // Wait briefly for MapLibre viewState sync and datasets warm-up, then click center
-    await page.waitForTimeout(300);
+    // Flush two animation frames for MapLibre viewState render, then click center
+    await siteAi.waitForMapPaint();
     await siteAi.clickMapAtRatio(0.5, 0.5);
 
     // 3. Wait for Site Selection Result Panel & verify urban scoring (> 0/100)
@@ -56,11 +56,11 @@ test.describe('3-Concentric-Ring Site Selection Scoring (E2E)', () => {
     ).toBeVisible();
 
     // Verify recommendations / quantitative findings render
-    const findingsSection = siteAi.sitePanel.locator('div.pt-1.border-t');
-    await expect(
-      findingsSection.getByText(/Nhận định định lượng|Quantitative Findings/)
-    ).toBeVisible();
-    await expect(findingsSection.locator('div.flex.items-start').first()).toBeVisible();
+    const findingsHeading = siteAi.sitePanel.getByText(
+      /Nhận định định lượng|Quantitative Findings/
+    );
+    await expect(findingsHeading).toBeVisible();
+    await expect(findingsHeading.locator('..').locator('span').nth(1)).toBeVisible();
 
     // 4. Switch presets (o2o_showroom, last_mile_logistics), adjust weight slider, and reset
     await siteAi.selectPreset('o2o_showroom');
@@ -80,9 +80,10 @@ test.describe('3-Concentric-Ring Site Selection Scoring (E2E)', () => {
     await expect(siteAi.siteWeightSliders.nth(0)).toHaveValue('0.9');
 
     // Click Reset weights button inside presets header row
-    const resetWeightsBtn = siteAi.sitePanel.locator(
-      'div.pt-2.border-t > div.flex.items-center.justify-between button'
-    );
+    const resetWeightsBtn = siteAi.sitePanel
+      .getByText(/Kịch bản trọng số|Scoring Scenario Presets/)
+      .locator('..')
+      .getByRole('button', { name: /Mặc định|Reset/i });
     await resetWeightsBtn.click();
 
     await expect(siteAi.siteWeightSliders.nth(0)).toHaveValue('0.35');
@@ -97,7 +98,7 @@ test.describe('3-Concentric-Ring Site Selection Scoring (E2E)', () => {
 
     // Reset drill-down to national overview (center [106, 16], zoom 5.5)
     await dashboard.breadcrumbResetButton.click();
-    await page.waitForTimeout(300);
+    await siteAi.waitForMapPaint();
 
     // Click far bottom-right offshore East Sea area on canvas (0.85, 0.75)
     await siteAi.clickMapAtRatio(0.85, 0.75);
