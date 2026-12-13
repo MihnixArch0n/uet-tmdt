@@ -152,7 +152,7 @@ export function SearchBar() {
       : undefined;
 
   return (
-    <div ref={containerRef} className="relative w-80 lg:w-96">
+    <div ref={containerRef} className="relative w-full">
       <div className="relative flex items-center">
         <Search className="w-4 h-4 absolute left-3 text-zinc-400 pointer-events-none" />
         <input
@@ -172,7 +172,7 @@ export function SearchBar() {
           aria-label={bt.search.placeholder}
           aria-expanded={showDropdown}
           aria-autocomplete="list"
-          className="w-full pl-9 pr-8 py-2 bg-zinc-100 dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 placeholder-zinc-400 rounded-xl text-sm border border-transparent focus:border-indigo-500 focus:bg-white dark:focus:bg-zinc-900 focus:outline-none transition-all"
+          className="w-full h-9 pl-9 pr-8 py-0 bg-zinc-100 dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 placeholder-zinc-400 rounded-xl text-sm border border-transparent focus:border-indigo-500 focus:bg-white dark:focus:bg-zinc-900 focus:outline-none transition-all"
         />
         {query && (
           <button

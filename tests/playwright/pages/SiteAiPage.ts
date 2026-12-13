@@ -34,7 +34,7 @@ export class SiteAiPage {
     this.mapCanvas = page.locator('main canvas').first();
 
     this.siteToggleButton = this.header.getByRole('button', {
-      name: /Đánh Giá Vị Trí Vùng Đệm|Site Selection Tool/i,
+      name: /Chọn vị trí|Công Cụ Đánh Giá Vị Trí|Site Select|Site Selection & Buffer Tool/i,
     });
     this.siteActiveBanner = page
       .locator('main')

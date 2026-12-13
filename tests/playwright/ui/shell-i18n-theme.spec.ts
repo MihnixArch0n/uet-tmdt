@@ -42,20 +42,20 @@ test.describe('Shell Layout, i18n & Theme Persistence', () => {
     const siteAi = new SiteAiPage(page);
 
     // Default hydrated language is Vietnamese
-    await expect(dashboard.heading).toContainText('Hệ Thống Phân Tích Bản Đồ Số TMĐT');
+    await expect(dashboard.heading).toContainText('Bản Đồ Số TMĐT');
     await expect(dashboard.layerControlPanel).toContainText('Lớp Dữ Liệu Bản Đồ');
     await expect(dashboard.mapLegend).toContainText('Mật độ Dân cư (người/km²)');
 
     // Switch to English
     await dashboard.switchLanguage('en');
 
-    await expect(dashboard.heading).toContainText('Vietnam E-Commerce Market Intelligence');
+    await expect(dashboard.heading).toContainText('VN E-Commerce GIS');
     await expect(dashboard.header).toContainText(
       'Spatial e-commerce market & consumer analytics powered by digital maps'
     );
-    await expect(filterCompare.filterToggleButton).toContainText('Market Filters');
+    await expect(filterCompare.filterToggleButton).toContainText('Filters');
     await expect(filterCompare.compareToggleButton).toContainText('Compare');
-    await expect(siteAi.siteToggleButton).toContainText('Site Selection Tool');
+    await expect(siteAi.siteToggleButton).toContainText('Site Select');
     await expect(dashboard.aiConsultantNavButton).toContainText('AI Consultant');
 
     await expect(dashboard.layerControlPanel).toContainText('Map Data Layers');
@@ -80,7 +80,7 @@ test.describe('Shell Layout, i18n & Theme Persistence', () => {
     await page.reload({ waitUntil: 'domcontentloaded' });
     await expect(dashboard.header).toBeVisible({ timeout: 15_000 });
     await expect(dashboard.mapCanvas).toBeVisible({ timeout: 20_000 });
-    await expect(dashboard.heading).toContainText('Vietnam E-Commerce Market Intelligence');
+    await expect(dashboard.heading).toContainText('VN E-Commerce GIS');
     await expect(dashboard.layerControlPanel).toContainText('Map Data Layers');
     await expect(dashboard.mapLegend).toContainText('Population Density (people/km²)');
     await expect(dashboard.searchInput).toHaveAttribute(
@@ -91,14 +91,14 @@ test.describe('Shell Layout, i18n & Theme Persistence', () => {
     // Switch back to Vietnamese
     await dashboard.switchLanguage('vi');
 
-    await expect(dashboard.heading).toContainText('Hệ Thống Phân Tích Bản Đồ Số TMĐT');
+    await expect(dashboard.heading).toContainText('Bản Đồ Số TMĐT');
     await expect(dashboard.header).toContainText(
       'Phân tích thị trường thương mại điện tử & hành vi khách hàng trên nền bản đồ số'
     );
-    await expect(filterCompare.filterToggleButton).toContainText('Bộ Lọc Thị Trường');
-    await expect(filterCompare.compareToggleButton).toContainText('So Sánh');
-    await expect(siteAi.siteToggleButton).toContainText('Đánh Giá Vị Trí Vùng Đệm');
-    await expect(dashboard.aiConsultantNavButton).toContainText('Cố Vấn AI');
+    await expect(filterCompare.filterToggleButton).toContainText('Bộ lọc');
+    await expect(filterCompare.compareToggleButton).toContainText('So sánh');
+    await expect(siteAi.siteToggleButton).toContainText('Chọn vị trí');
+    await expect(dashboard.aiConsultantNavButton).toContainText('Cố vấn AI');
 
     await expect(dashboard.layerControlPanel).toContainText('Lớp Dữ Liệu Bản Đồ');
     await expect(dashboard.mapLegend).toContainText('Mật độ Dân cư (người/km²)');
@@ -116,7 +116,7 @@ test.describe('Shell Layout, i18n & Theme Persistence', () => {
     await page.reload({ waitUntil: 'domcontentloaded' });
     await expect(dashboard.header).toBeVisible({ timeout: 15_000 });
     await expect(dashboard.mapCanvas).toBeVisible({ timeout: 20_000 });
-    await expect(dashboard.heading).toContainText('Hệ Thống Phân Tích Bản Đồ Số TMĐT');
+    await expect(dashboard.heading).toContainText('Bản Đồ Số TMĐT');
   });
 
   test('toggles Dark <-> Light theme on <html> and persists across reload', async ({
@@ -230,7 +230,7 @@ test.describe('Shell Layout, i18n & Theme Persistence', () => {
     await expect(siteAi.aiDialog).toBeHidden();
 
     await dashboard.switchLanguage('en');
-    await expect(dashboard.heading).toContainText('Vietnam E-Commerce Market Intelligence');
+    await expect(dashboard.heading).toContainText('VN E-Commerce GIS');
 
     const html = page.locator('html');
     const initiallyDark = await html.evaluate((el) => el.classList.contains('dark'));
@@ -239,6 +239,55 @@ test.describe('Shell Layout, i18n & Theme Persistence', () => {
       await expect(html).not.toHaveClass(/\bdark\b/);
     } else {
       await expect(html).toHaveClass(/\bdark\b/);
+    }
+  });
+
+  test('keeps navbar controls on a single line without vertical overflow across desktop viewports', async ({
+    page,
+    gotoApp,
+  }) => {
+    await gotoApp('/');
+    const dashboard = new DashboardPage(page);
+    await expect(dashboard.header).toBeVisible();
+
+    const viewports = [
+      { width: 1440, height: 900 },
+      { width: 1280, height: 720 },
+      { width: 1024, height: 768 },
+    ];
+
+    for (const lang of ['vi', 'en'] as const) {
+      await dashboard.switchLanguage(lang);
+
+      for (const viewport of viewports) {
+        await page.setViewportSize(viewport);
+
+        const headerBox = await dashboard.header.boundingBox();
+        expect(headerBox).not.toBeNull();
+        expect(headerBox!.height).toBeLessThanOrEqual(65);
+
+        const headingBox = await dashboard.heading.boundingBox();
+        expect(headingBox).not.toBeNull();
+        expect(headingBox!.y).toBeGreaterThanOrEqual(headerBox!.y - 1);
+        expect(headingBox!.y + headingBox!.height).toBeLessThanOrEqual(
+          headerBox!.y + headerBox!.height + 1
+        );
+        expect(headingBox!.height).toBeLessThanOrEqual(42);
+
+        const buttons = dashboard.header.locator('button:visible');
+        const count = await buttons.count();
+        expect(count).toBeGreaterThanOrEqual(6);
+
+        for (let i = 0; i < count; i += 1) {
+          const box = await buttons.nth(i).boundingBox();
+          expect(box).not.toBeNull();
+          expect(box!.y).toBeGreaterThanOrEqual(headerBox!.y - 1);
+          expect(box!.y + box!.height).toBeLessThanOrEqual(
+            headerBox!.y + headerBox!.height + 1
+          );
+          expect(box!.height).toBeLessThanOrEqual(42);
+        }
+      }
     }
   });
 });

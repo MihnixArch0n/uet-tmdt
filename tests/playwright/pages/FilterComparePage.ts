@@ -26,7 +26,7 @@ export class FilterComparePage {
     this.header = page.locator('header');
 
     this.filterToggleButton = this.header.getByRole('button', {
-      name: /Bộ Lọc Thị Trường|Market Filters/i,
+      name: /^(Bộ lọc|Tiêu Chí Lọc Thị Trường|Filters|Market Filter Criteria)/i,
     });
     this.filterPanel = page
       .locator('div.w-80')

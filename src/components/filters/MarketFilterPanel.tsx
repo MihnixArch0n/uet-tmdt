@@ -161,20 +161,20 @@ export function MarketFilterPanel() {
       : '';
 
   return (
-    <div ref={containerRef} className="relative">
+    <div ref={containerRef} className="relative shrink-0">
       <button
         type="button"
         onClick={() => setIsOpen(!isOpen)}
         aria-expanded={isOpen}
         aria-controls="market-filter-popover"
-        aria-label={t.filters.buttonLabel}
-        title={t.filters.buttonLabel}
-        className="flex items-center gap-2 px-3 py-2 bg-white dark:bg-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-700/80 rounded-xl border border-zinc-200 dark:border-zinc-700 text-sm font-medium text-zinc-700 dark:text-zinc-200 shadow-sm transition-all cursor-pointer"
+        aria-label={t.filters.title}
+        title={t.filters.title}
+        className="h-9 px-2.5 xl:px-3 whitespace-nowrap shrink-0 flex items-center justify-center gap-1.5 bg-white dark:bg-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-700/80 rounded-xl border border-zinc-200 dark:border-zinc-700 text-sm font-medium text-zinc-700 dark:text-zinc-200 shadow-sm transition-all cursor-pointer"
       >
-        <Filter className="w-4 h-4 text-indigo-500" />
-        <span className="hidden sm:inline">{t.filters.buttonLabel}</span>
+        <Filter className="w-4 h-4 text-indigo-500 shrink-0" />
+        <span className="hidden xl:inline">{t.filters.buttonLabel}</span>
         {isFilterActive && (
-          <span className="px-1.5 py-0.5 text-[10px] font-bold rounded-full bg-indigo-500 text-white">
+          <span className="px-1.5 py-0.5 text-[10px] font-bold rounded-full bg-indigo-500 text-white shrink-0">
             {filterResult.matchedCount}
           </span>
         )}

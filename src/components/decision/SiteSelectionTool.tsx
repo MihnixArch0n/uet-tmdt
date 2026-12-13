@@ -106,25 +106,25 @@ export function SiteSelectionTool() {
   };
 
   return (
-    <div className="relative">
+    <div className="relative shrink-0">
       <button
         type="button"
         aria-pressed={isSiteSelectionActive}
-        aria-label={t.siteSelection.buttonLabel}
-        title={t.siteSelection.buttonLabel}
+        aria-label={t.siteSelection.title}
+        title={t.siteSelection.title}
         onClick={() => setSiteSelectionActive(!isSiteSelectionActive)}
-        className={`flex items-center gap-2 px-3 py-2 rounded-xl text-sm font-medium border transition-all cursor-pointer ${
+        className={`h-9 px-2.5 xl:px-3 whitespace-nowrap shrink-0 flex items-center justify-center gap-1.5 rounded-xl text-sm font-medium border transition-all cursor-pointer ${
           isSiteSelectionActive
             ? 'bg-amber-500 text-white border-amber-600 shadow-md'
             : 'bg-white dark:bg-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-700/80 border-zinc-200 dark:border-zinc-700 text-zinc-700 dark:text-zinc-200 shadow-sm'
         }`}
       >
         <Target
-          className={`w-4 h-4 ${
+          className={`w-4 h-4 shrink-0 ${
             isSiteSelectionActive ? 'text-white' : 'text-amber-500'
           }`}
         />
-        <span className="hidden sm:inline">{t.siteSelection.buttonLabel}</span>
+        <span className="hidden xl:inline">{t.siteSelection.buttonLabel}</span>
       </button>
 
       {/* 3-Concentric-Ring Analysis Result Panel */}
