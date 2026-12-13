@@ -15,7 +15,7 @@
 node scripts/build-boundaries.mjs
 
 # 2. Build Layer 2 (demographics.json) & Layer 3 (ecommerce.json) from GSO 2025 + VECOM EBI 2026 + 63->34 weighted baseline
-node scripts/build-market-data.mjs
+python3 scripts/build-market-data.py
 
 # 3. Re-extract Layer 4 POIs against the new 34-province boundaries (2-digit GSO regionCode)
 python3 scripts/extract-pois.py

@@ -14,7 +14,7 @@ Migrate AtlasIQ from the legacy 63-province 4-tier hierarchy (`country -> provin
 **Primary Dependencies**: `@turf/turf` (`^7.4.0`), `fuse.js` (`^7.5.0`), `maplibre-gl` (`^6.19.0`), `react-map-gl` (`^8.1.3`), `zustand` (`^5.1.0`), `recharts` (`^3.11.0`), `lucide-react` (`^1.77.0`), `zod` (`^4.6.7`), `ai` (`^7.0.184`)  
 **Data Build Tooling**:
 - `scripts/build-boundaries.mjs` (Node + `@turf/turf` reading read-only `/home/hplab/nocow/proj_clones/web/data/layer1/vietnamese-provinces-database` `v5.2.0`)
-- `scripts/build-market-data.mjs` (or `.py` / `.mjs` reading read-only `/home/hplab/nocow/proj_clones/web/data/gso/{1..4}/*.xlsx` + `Báo cáo EBI 2026 v2.8 Final.pdf` pp. 55–59 + legacy 63-province baseline for weighted `estimatedFields`)
+- `scripts/build-market-data.py` (Python stdlib reading read-only `/home/hplab/nocow/proj_clones/web/data/gso/{1..4}/*.xlsx` + `Báo cáo EBI 2026 v2.8 Final.pdf` pp. 55–59 + `git show dev:public/data/{demographics,ecommerce}.json` baseline for weighted `estimatedFields`)
 - `scripts/extract-pois.py` (`pyosmium` reading read-only `/home/hplab/nocow/proj_clones/web/data/layer4/geofabrik_vietnam-261211.osm.pbf` + new `public/data/boundaries/provinces.geojson`)  
 **Storage**: Static JSON/GeoJSON assets in `public/data/` (`< 2 MB/file`); module-level memory caches in `src/lib/boundaries.ts`, `src/lib/ecommerceData.ts`, `src/lib/siteDataCache.ts`, and `src/lib/ai/context.ts`  
 **Testing**: `pnpm test` (`tsx --test "tests/unit/**/*.test.ts" tests/ecommerce.test.mjs`), `pnpm run lint`, `pnpm run build`, and `pnpm test:pw` (Playwright `integration`, `ui`, `e2e`)  
@@ -58,7 +58,7 @@ specs/006-34-provinces-merger/
 ```text
 scripts/
 ├── build-boundaries.mjs                      # VPD v5.2.0 -> country, 34 provinces, 34 lazy ward files, search_index, mapping_63_to_34
-├── build-market-data.mjs                     # GSO 2025 + VECOM EBI 2026 + 63->34 weighted aggregation -> demographics.json & ecommerce.json (35 records)
+├── build-market-data.py                      # GSO 2025 + VECOM EBI 2026 + 63->34 weighted aggregation -> demographics.json & ecommerce.json (35 records)
 └── extract-pois.py                           # OSM PBF -> pois.geojson with 2-digit GSO regionCode ("01".."96")
 public/data/
 ├── boundaries/
