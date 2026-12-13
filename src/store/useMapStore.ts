@@ -128,13 +128,49 @@ const ROOT_BREADCRUMB: BreadcrumbItem = {
   zoom: 5.5,
 };
 
+function readStorage(key: string): string | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    return window.localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function writeStorage(key: string, value: string): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(key, value);
+  } catch {
+    // Ignore storage quota/privacy-mode errors so UI toggles remain functional
+  }
+}
+
+function applyThemePreference(theme: ThemeMode, persist: boolean): void {
+  if (typeof document !== 'undefined') {
+    document.documentElement.classList.toggle('dark', theme === 'dark');
+  }
+  if (persist) {
+    writeStorage('app_theme', theme);
+  }
+}
+
+function applyLanguagePreference(lang: Language, persist: boolean): void {
+  if (typeof document !== 'undefined') {
+    document.documentElement.lang = lang;
+  }
+  if (persist) {
+    writeStorage('app_lang', lang);
+  }
+}
+
 export const useMapStore = create<MapStore>((set) => ({
   theme: 'dark',
-  language: 'en',
+  language: 'vi',
   hydratePreferences: () => {
     if (typeof window === 'undefined') return;
 
-    const savedTheme = localStorage.getItem('app_theme');
+    const savedTheme = readStorage('app_theme');
     let nextTheme: ThemeMode = 'light';
     if (savedTheme === 'dark' || savedTheme === 'light') {
       nextTheme = savedTheme;
@@ -142,43 +178,28 @@ export const useMapStore = create<MapStore>((set) => ({
       nextTheme = 'dark';
     }
 
-    document.documentElement.classList.toggle('dark', nextTheme === 'dark');
+    applyThemePreference(nextTheme, false);
 
-    const savedLang = localStorage.getItem('app_lang');
+    const savedLang = readStorage('app_lang');
     const nextLang: Language = savedLang === 'en' || savedLang === 'vi' ? savedLang : 'vi';
+    applyLanguagePreference(nextLang, false);
 
     set({ theme: nextTheme, language: nextLang });
   },
   setTheme: (theme) => {
-    if (typeof window !== 'undefined') {
-      localStorage.setItem('app_theme', theme);
-      if (theme === 'dark') {
-        document.documentElement.classList.add('dark');
-      } else {
-        document.documentElement.classList.remove('dark');
-      }
-    }
+    applyThemePreference(theme, true);
     set({ theme });
   },
   toggleTheme: () => {
     set((state) => {
-      const nextTheme = state.theme === 'dark' ? 'light' : 'dark';
-      if (typeof window !== 'undefined') {
-        localStorage.setItem('app_theme', nextTheme);
-        if (nextTheme === 'dark') {
-          document.documentElement.classList.add('dark');
-        } else {
-          document.documentElement.classList.remove('dark');
-        }
-      }
+      const nextTheme: ThemeMode = state.theme === 'dark' ? 'light' : 'dark';
+      applyThemePreference(nextTheme, true);
       return { theme: nextTheme };
     });
   },
 
   setLanguage: (lang) => {
-    if (typeof window !== 'undefined') {
-      localStorage.setItem('app_lang', lang);
-    }
+    applyLanguagePreference(lang, true);
     set({ language: lang });
   },
 
@@ -255,7 +276,7 @@ export const useMapStore = create<MapStore>((set) => ({
       const nextCodes: CompareSelection = targetSlot === 0 ? [region.code, codeB] : [codeA, region.code];
       const nextSlots: [RegionProperties | null, RegionProperties | null] =
         targetSlot === 0 ? [region, slotB] : [slotA, region];
-      const nextActiveSlot: 0 | 1 = targetSlot === 0 && !codeB ? 1 : targetSlot === 0 ? 1 : 0;
+      const nextActiveSlot: 0 | 1 = targetSlot === 0 ? 1 : 0;
 
       return {
         compareRegions: nextCodes,
@@ -403,12 +424,21 @@ export const useMapStore = create<MapStore>((set) => ({
         };
       }
 
-      const nextLevel: AdminLevel =
-        target.level === 'province'
-          ? 'district'
-          : target.level === 'district'
-          ? 'ward'
-          : 'province';
+      if (target.level !== 'province' && target.level !== 'district') {
+        return {
+          activeAdminLevel: 'province',
+          drillParentCode: null,
+          breadcrumbTrail: [ROOT_BREADCRUMB],
+          viewState: {
+            ...state.viewState,
+            longitude: ROOT_BREADCRUMB.center[0],
+            latitude: ROOT_BREADCRUMB.center[1],
+            zoom: ROOT_BREADCRUMB.zoom,
+          },
+        };
+      }
+
+      const nextLevel: AdminLevel = target.level === 'province' ? 'district' : 'ward';
 
       return {
         activeAdminLevel: nextLevel,
