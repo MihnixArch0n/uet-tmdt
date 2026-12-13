@@ -82,15 +82,27 @@ export interface TranslationDictionary {
     density: string;
     densityUnit: string;
     ebiScore: string;
+    ebiRank: string;
+    ebiSubIndicesTitle: string;
+    ebiSubHumanResourcesInfra: string;
+    ebiSubB2c: string;
+    ebiSubB2b: string;
     onlineGrowth: string;
     avgIncome: string;
     orderVolume: string;
+    areaKm2: string;
+    estimatedWeightedBadge: string;
+    wardNoFabricationTitle: string;
+    wardNoFabricationNotice: string;
+    inspectParentProvince: string;
+    localPoisTitle: string;
+    zeroLocalPois: string;
+    parentProvinceLabel: string;
     askAi: string;
     chartsTitle: string;
     channelsTitle: string;
     close: string;
     levelCountry: string;
-    levelDistrict: string;
     levelProvince: string;
     levelWard: string;
   };
@@ -139,11 +151,15 @@ export interface TranslationDictionary {
     noData: string;
     provenanceOfficial: string;
     provenanceEstimated: string;
+    provenanceEstimatedWeighted: string;
     provenanceMissing: string;
     tierCountry: string;
     tierProvince: string;
-    tierDistrict: string;
     tierWard: string;
+    ebiRank: string;
+    ebiSubHumanResourcesInfra: string;
+    ebiSubB2c: string;
+    ebiSubB2b: string;
     scenarioSectionTitle: string;
     scenarios: {
       o2o_showroom: {
@@ -241,7 +257,7 @@ export const translations: Record<Language, TranslationDictionary> = {
       toggleTheme: 'Chuyển chế độ giao diện',
     },
     search: {
-      placeholder: 'Tìm kiếm tỉnh thành, quận huyện...',
+      placeholder: 'Tìm kiếm 34 tỉnh thành, 3.321 phường xã...',
       noResults: 'Không tìm thấy địa điểm phù hợp',
       quickAccess: 'Địa điểm truy cập nhanh',
     },
@@ -312,15 +328,28 @@ export const translations: Record<Language, TranslationDictionary> = {
       density: 'Mật độ',
       densityUnit: 'người/km²',
       ebiScore: 'Điểm số EBI',
+      ebiRank: 'Xếp hạng EBI 2026',
+      ebiSubIndicesTitle: 'Chỉ số thành phần EBI 2026',
+      ebiSubHumanResourcesInfra: 'Hạ tầng & Nhân lực',
+      ebiSubB2c: 'B2C',
+      ebiSubB2b: 'B2B',
       onlineGrowth: 'Tăng trưởng online',
       avgIncome: 'Thu nhập bình quân',
       orderVolume: 'Sản lượng đơn hàng',
+      areaKm2: 'Diện tích',
+      estimatedWeightedBadge: 'Ước lượng (63→34)',
+      wardNoFabricationTitle: 'Minh bạch dữ liệu cấp Phường / Xã / Đặc khu',
+      wardNoFabricationNotice:
+        'Các chỉ số thống kê chính thức (GSO 2025 & VECOM EBI 2026) chỉ được công bố ở cấp Toàn quốc và 34 Tỉnh/Thành phố, không giả lập hoặc nội suy xuống cấp Phường/Xã. Bạn có thể xem diện tích, hạ tầng POI thực tế tại địa bàn hoặc chuyển lên Tỉnh/Thành chủ quản.',
+      inspectParentProvince: 'Xem thống kê cấp Tỉnh/Thành chủ quản',
+      localPoisTitle: 'Hạ tầng Logistics & Bán lẻ thực tế tại địa bàn',
+      zeroLocalPois: '0 điểm POI được ghi nhận trên OSM trong ranh giới phường/xã này',
+      parentProvinceLabel: 'Trực thuộc',
       askAi: 'Hỏi AI Cố Vấn về khu vực này',
       chartsTitle: 'Cơ cấu Độ tuổi & Nhân khẩu',
       channelsTitle: 'Tỷ trọng Kênh mua sắm trực tuyến',
       close: 'Đóng chi tiết',
       levelCountry: 'Toàn quốc',
-      levelDistrict: 'Quận / Huyện',
       levelProvince: 'Tỉnh / Thành phố',
       levelWard: 'Phường / Xã / Đặc khu',
     },
@@ -369,11 +398,15 @@ export const translations: Record<Language, TranslationDictionary> = {
       noData: 'Chưa có dữ liệu',
       provenanceOfficial: 'Chính thức',
       provenanceEstimated: 'Ước tính',
+      provenanceEstimatedWeighted: 'Ước lượng (63→34)',
       provenanceMissing: 'Thiếu dữ liệu',
       tierCountry: 'Cấp Quốc gia',
       tierProvince: 'Tỉnh / Thành phố',
-      tierDistrict: 'Quận / Huyện',
       tierWard: 'Phường / Xã / Đặc khu',
+      ebiRank: 'Xếp hạng EBI 2026',
+      ebiSubHumanResourcesInfra: 'Hạ tầng & Nhân lực',
+      ebiSubB2c: 'B2C',
+      ebiSubB2b: 'B2B',
       scenarioSectionTitle: 'Chọn kịch bản kinh doanh mục tiêu',
       scenarios: {
         o2o_showroom: {
@@ -482,7 +515,7 @@ export const translations: Record<Language, TranslationDictionary> = {
       toggleTheme: 'Toggle theme mode',
     },
     search: {
-      placeholder: 'Search provinces, districts...',
+      placeholder: 'Search 34 provinces, 3,321 wards...',
       noResults: 'No matching location found',
       quickAccess: 'Quick Access Locations',
     },
@@ -553,15 +586,28 @@ export const translations: Record<Language, TranslationDictionary> = {
       density: 'Density',
       densityUnit: 'people/km²',
       ebiScore: 'EBI Score',
+      ebiRank: 'EBI 2026 Rank',
+      ebiSubIndicesTitle: 'EBI 2026 Sub-Indices',
+      ebiSubHumanResourcesInfra: 'Infra & Human Resources',
+      ebiSubB2c: 'B2C',
+      ebiSubB2b: 'B2B',
       onlineGrowth: 'Online Growth',
       avgIncome: 'Avg. Income',
       orderVolume: 'Order Volume',
+      areaKm2: 'Area',
+      estimatedWeightedBadge: 'Estimated (63→34)',
+      wardNoFabricationTitle: 'Ward-Level Data Transparency',
+      wardNoFabricationNotice:
+        'Official statistical indicators (GSO 2025 & VECOM EBI 2026) are published at National and 34-Province levels only and are never fabricated at Ward level. Authentic area, boundaries, and local OSM POIs remain available below.',
+      inspectParentProvince: 'Inspect Parent Province',
+      localPoisTitle: 'Local Logistics & Retail POIs',
+      zeroLocalPois: '0 POIs mapped in OSM within this ward',
+      parentProvinceLabel: 'Parent Province',
       askAi: 'Ask AI Consultant about this region',
       chartsTitle: 'Demographics & Age Distribution',
       channelsTitle: 'E-Commerce Platform Breakdown',
       close: 'Close details',
       levelCountry: 'Country',
-      levelDistrict: 'District',
       levelProvince: 'Province / City',
       levelWard: 'Ward / Commune / Special Zone',
     },
@@ -610,11 +656,15 @@ export const translations: Record<Language, TranslationDictionary> = {
       noData: 'No data',
       provenanceOfficial: 'Official',
       provenanceEstimated: 'Estimated',
+      provenanceEstimatedWeighted: 'Estimated (63→34)',
       provenanceMissing: 'Missing',
       tierCountry: 'Country Tier',
       tierProvince: 'Province / City',
-      tierDistrict: 'District',
       tierWard: 'Ward / Commune / Special Zone',
+      ebiRank: 'EBI 2026 Rank',
+      ebiSubHumanResourcesInfra: 'Infra & Human Resources',
+      ebiSubB2c: 'B2C',
+      ebiSubB2b: 'B2B',
       scenarioSectionTitle: 'Select Target Business Scenario',
       scenarios: {
         o2o_showroom: {

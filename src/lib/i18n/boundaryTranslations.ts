@@ -10,9 +10,8 @@ export interface BoundaryTranslationDictionary {
     provinceViewToggle: string;
     levelBadges: Record<AdminLevel, string>;
     childCountSuffix: {
-      district: string;
-      ward: string;
       province: string;
+      ward: string;
     };
   };
   search: {
@@ -26,7 +25,6 @@ export interface BoundaryTranslationDictionary {
     clearLabel: string;
   };
   drill: {
-    clickToDrillDistricts: string;
     clickToDrillWards: string;
     noSubordinateData: string;
   };
@@ -37,39 +35,35 @@ export const boundaryTranslations: Record<Language, BoundaryTranslationDictionar
     breadcrumb: {
       ariaLabel: 'Điều hướng cấp hành chính',
       countryRoot: 'Việt Nam',
-      resetView: 'Về toàn quốc (63 tỉnh/thành)',
+      resetView: 'Về toàn quốc (34 tỉnh/thành)',
       countryViewToggle: 'Toàn quốc',
-      provinceViewToggle: '63 Tỉnh/Thành',
+      provinceViewToggle: '34 Tỉnh/Thành',
       levelBadges: {
         country: 'Quốc gia',
         province: 'Tỉnh/TP',
-        district: 'Quận/Huyện',
         ward: 'Phường/Xã',
       },
       childCountSuffix: {
         province: 'tỉnh/thành',
-        district: 'quận/huyện',
-        ward: 'phường/xã',
+        ward: 'phường/xã/đặc khu',
       },
     },
     search: {
-      placeholder: 'Tìm tỉnh/thành, quận/huyện, phường/xã (VD: cau giay, HCM, Huế)...',
+      placeholder: 'Tìm tỉnh/thành, phường/xã, đặc khu (VD: ba dinh, HCM, Huế)...',
       noResults: 'Không tìm thấy đơn vị hành chính phù hợp',
-      loading: 'Đang tải danh mục 113 địa bàn...',
+      loading: 'Đang tải danh mục 3.356 địa bàn...',
       aliasTag: 'Tên cũ / Sáp nhập 34 tỉnh',
       mergedLabel: 'Sau 07/2025:',
       keyboardHint: '↑↓ di chuyển · Enter chọn · Esc đóng',
       tierLabels: {
         country: 'Quốc gia',
         province: 'Tỉnh / Thành',
-        district: 'Quận / Huyện',
-        ward: 'Phường / Xã',
+        ward: 'Phường / Xã / Đặc khu',
       },
       clearLabel: 'Xóa tìm kiếm',
     },
     drill: {
-      clickToDrillDistricts: 'Nhấp để xem quận/huyện',
-      clickToDrillWards: 'Nhấp để xem phường/xã',
+      clickToDrillWards: 'Nhấp để xem phường/xã/đặc khu',
       noSubordinateData: 'Chỉ có dữ liệu cấp hiện tại',
     },
   },
@@ -77,38 +71,34 @@ export const boundaryTranslations: Record<Language, BoundaryTranslationDictionar
     breadcrumb: {
       ariaLabel: 'Administrative level breadcrumb',
       countryRoot: 'Vietnam',
-      resetView: 'Reset to 63 provinces',
+      resetView: 'Reset to 34 provinces',
       countryViewToggle: 'Country',
-      provinceViewToggle: '63 Provinces',
+      provinceViewToggle: '34 Provinces',
       levelBadges: {
         country: 'Country',
         province: 'Province',
-        district: 'District',
         ward: 'Ward',
       },
       childCountSuffix: {
         province: 'provinces',
-        district: 'districts',
-        ward: 'wards',
+        ward: 'wards / special zones',
       },
     },
     search: {
-      placeholder: 'Search province, district, ward (e.g. cau giay, HCM, Hue)...',
+      placeholder: 'Search province, ward, special zone (e.g. ba dinh, HCM, Hue)...',
       noResults: 'No matching administrative unit found',
-      loading: 'Loading 113 administrative units...',
+      loading: 'Loading 3,356 administrative units...',
       aliasTag: '63 ↔ 34 Alias',
       mergedLabel: 'Post-07/2025:',
       keyboardHint: '↑↓ navigate · Enter select · Esc close',
       tierLabels: {
         country: 'Country',
         province: 'Province / City',
-        district: 'District',
-        ward: 'Ward / Commune',
+        ward: 'Ward / Commune / Special Zone',
       },
       clearLabel: 'Clear search',
     },
     drill: {
-      clickToDrillDistricts: 'Click to drill into districts',
       clickToDrillWards: 'Click to drill into wards',
       noSubordinateData: 'Metrics available at current tier only',
     },

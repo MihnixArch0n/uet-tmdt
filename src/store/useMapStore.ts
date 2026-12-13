@@ -348,7 +348,7 @@ export const useMapStore = create<MapStore>((set) => ({
   isAiModalOpen: false,
   setAiModalOpen: (open) => set({ isAiModalOpen: open }),
 
-  // Layer 1 Administrative Drill-Down & Breadcrumb State (Feature 003)
+  // Layer 1 Administrative Drill-Down & Breadcrumb State (3-Tier: Country -> Province -> Ward)
   activeAdminLevel: 'province',
   drillParentCode: null,
   breadcrumbTrail: [ROOT_BREADCRUMB],
@@ -356,12 +356,10 @@ export const useMapStore = create<MapStore>((set) => ({
     set((state) => {
       const resolvedZoom =
         zoom ??
-        (nextLevel === 'country'
+        (nextLevel === 'country' || nextLevel === 'province'
           ? 5.5
-          : nextLevel === 'province'
-          ? 5.5
-          : nextLevel === 'district'
-          ? 10.5
+          : region.level === 'province'
+          ? 9.2
           : 13.2);
 
       let nextTrail: BreadcrumbItem[];
@@ -369,6 +367,9 @@ export const useMapStore = create<MapStore>((set) => ({
         nextTrail = trailOverride;
       } else if (nextLevel === 'country' || nextLevel === 'province') {
         nextTrail = [ROOT_BREADCRUMB];
+      } else if (region.level === 'ward') {
+        nextTrail =
+          state.breadcrumbTrail.length > 0 ? state.breadcrumbTrail : [ROOT_BREADCRUMB];
       } else {
         const existingIdx = state.breadcrumbTrail.findIndex((b) => b.code === region.code);
         const entry: BreadcrumbItem = {
@@ -386,7 +387,11 @@ export const useMapStore = create<MapStore>((set) => ({
       }
 
       const nextParentCode =
-        nextLevel === 'country' || nextLevel === 'province' ? null : region.code;
+        nextLevel === 'country' || nextLevel === 'province'
+          ? null
+          : region.level === 'ward'
+          ? region.parentCode ?? state.drillParentCode
+          : region.code;
 
       return {
         activeAdminLevel: nextLevel,
@@ -406,7 +411,7 @@ export const useMapStore = create<MapStore>((set) => ({
       const target = state.breadcrumbTrail[clampedIndex] ?? ROOT_BREADCRUMB;
 
       if (clampedIndex === 0) {
-        // If already at provincial overview, toggle to unified country view; otherwise ascend to 63-province view
+        // If already at provincial overview, toggle to unified country view; otherwise ascend to 34-province view
         const nextLevel: AdminLevel =
           state.activeAdminLevel === 'province' && state.drillParentCode === null
             ? 'country'
@@ -424,7 +429,7 @@ export const useMapStore = create<MapStore>((set) => ({
         };
       }
 
-      if (target.level !== 'province' && target.level !== 'district') {
+      if (target.level !== 'province') {
         return {
           activeAdminLevel: 'province',
           drillParentCode: null,
@@ -438,10 +443,8 @@ export const useMapStore = create<MapStore>((set) => ({
         };
       }
 
-      const nextLevel: AdminLevel = target.level === 'province' ? 'district' : 'ward';
-
       return {
-        activeAdminLevel: nextLevel,
+        activeAdminLevel: 'ward',
         drillParentCode: target.code,
         breadcrumbTrail: state.breadcrumbTrail.slice(0, clampedIndex + 1),
         viewState: {
