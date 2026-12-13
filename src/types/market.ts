@@ -100,7 +100,7 @@ export interface PoiProperties {
   category: PoiCategory;
   brand?: string;                // Shopee, Tiki, GHTK, ViettelPost, WinMart, Aeon...
   address: string;
-  regionCode: string;            // Parent province or district code
+  regionCode: string;            // Official 2-digit GSO province code ("01".."96")
 }
 
 export interface PoiFeature {
