@@ -70,11 +70,11 @@ describe('buildFallbackReport', () => {
       assert.match(reportEn, /13,803,800/);
       assert.match(reportEn, /91\.1\/100/);
       assert.match(reportEn, /#1\/34/);
-      assert.match(reportEn, /63→34/);
+      assert.doesNotMatch(reportEn, /63→34|Data provenance|Nguồn dữ liệu/);
     }
   });
 
-  it('highlights ward parent-province transparency when isWardParentReference is true', () => {
+  it('includes neutral parent-province reference note when isWardParentReference is true', () => {
     const wardReport = buildFallbackReport({
       language: 'en',
       scenario: 'o2o_showroom',
@@ -91,7 +91,8 @@ describe('buildFallbackReport', () => {
       },
       siteEvaluation: null,
     });
-    assert.match(wardReport, /Ward transparency/i);
+    assert.match(wardReport, /parent province/i);
+    assert.doesNotMatch(wardReport, /Ward transparency/i);
     assert.match(wardReport, /Thành phố Hà Nội/);
   });
 
