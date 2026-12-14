@@ -59,10 +59,8 @@ export class DashboardPage {
     this.layerControlPanel = page
       .locator('div.w-64')
       .filter({ hasText: /Lớp Dữ Liệu Bản Đồ|Map Data Layers/i });
-    this.populationCard = page
-      .locator('div.w-60')
-      .filter({ hasText: /Trực Quan Dân Số \(Lớp 2\)|Population View \(Layer 2\)/i });
-    this.mapLegend = page.locator('main .absolute.bottom-6.left-4 > div');
+    this.populationCard = this.layerControlPanel.getByTestId('population-layer-controls');
+    this.mapLegend = page.getByTestId('map-legend');
 
     this.searchInput = this.header.getByRole('combobox');
     this.searchListbox = page.locator('#region-search-listbox');
@@ -128,7 +126,7 @@ export class DashboardPage {
 
   async setPopulationMetricMode(mode: 'density' | 'population'): Promise<void> {
     const pattern =
-      mode === 'density' ? /Mật độ|Density/i : /Quy mô dân số|Population/i;
+      mode === 'density' ? /Mật độ|Density/i : /Quy mô|Population/i;
     await this.populationCard.getByRole('button', { name: pattern }).click();
   }
 

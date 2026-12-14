@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Layer, Source, useMap } from 'react-map-gl/maplibre';
 import type { MapLayerMouseEvent } from 'maplibre-gl';
 import type { DemographicMetric, EcommerceMetric } from '@/types/market';
@@ -23,10 +23,8 @@ import {
   POPULATION_LAYER_3D_ID,
   POPULATION_LAYER_OUTLINE_ID,
   POPULATION_SOURCE_ID,
-  PopulationRenderMode,
 } from './populationConstants';
 import { PopulationHoverPopup } from './PopulationHoverPopup';
-import { PopulationControlCard } from './PopulationControlCard';
 
 /**
  * =============================================================================
@@ -51,7 +49,6 @@ export function PopulationLayer() {
   const assignCompareRegion = useMapStore((state) => state.assignCompareRegion);
   const setViewState = useMapStore((state) => state.setViewState);
   const renderMode = useMapStore((state) => state.populationRenderMode);
-  const setRenderMode = useMapStore((state) => state.setPopulationRenderMode);
   const metricMode = useMapStore((state) => state.populationMetricMode);
   const activeAdminLevel = useMapStore((state) => state.activeAdminLevel);
   const drillParentCode = useMapStore((state) => state.drillParentCode);
@@ -157,27 +154,28 @@ export function PopulationLayer() {
   const activeHeightExpr = metricMode === 'density' ? DENSITY_HEIGHT_EXPR : POPULATION_HEIGHT_EXPR;
   const selectedCode = selectedRegion?.code ?? '';
 
-  // Trigger smooth 650ms MapLibre camera easeTo and let BaseMap's onMove sync viewState.
-  // Only fall back to setViewState directly when map instance is unavailable.
-  const handleToggleRenderMode = useCallback(
-    (nextMode: PopulationRenderMode) => {
-      setRenderMode(nextMode);
-      const map = mapRef?.getMap();
-      const targetPitch = nextMode === '3d' ? 48 : 0;
-      const targetBearing = nextMode === '3d' ? -15 : 0;
+  const prevRenderModeRef = useRef(renderMode);
 
-      if (map) {
-        map.easeTo({
-          pitch: targetPitch,
-          bearing: targetBearing,
-          duration: 650,
-        });
-      } else {
-        setViewState({ pitch: targetPitch, bearing: targetBearing });
-      }
-    },
-    [mapRef, setRenderMode, setViewState]
-  );
+  // Trigger smooth 650ms MapLibre camera easeTo whenever renderMode toggles between 2D and 3D.
+  // Only fall back to setViewState directly when map instance is unavailable.
+  useEffect(() => {
+    if (prevRenderModeRef.current === renderMode) return;
+    prevRenderModeRef.current = renderMode;
+
+    const map = mapRef?.getMap();
+    const targetPitch = renderMode === '3d' ? 48 : 0;
+    const targetBearing = renderMode === '3d' ? -15 : 0;
+
+    if (map) {
+      map.easeTo({
+        pitch: targetPitch,
+        bearing: targetBearing,
+        duration: 650,
+      });
+    } else {
+      setViewState({ pitch: targetPitch, bearing: targetBearing });
+    }
+  }, [renderMode, mapRef, setViewState]);
 
   // Click handler for region inspection or Compare Mode assignment
   useEffect(() => {
@@ -295,12 +293,6 @@ export function PopulationLayer() {
 
       {/* Isolated Hover Listener + MapLibre Popup (does not re-render Source/Layer) */}
       <PopulationHoverPopup activeLayerId={activeLayerId} demoByCode={demoByCode} />
-
-      {/* Compact Layer 2 Control Card */}
-      <PopulationControlCard
-        unitCount={demographics.length}
-        onToggleRenderMode={handleToggleRenderMode}
-      />
     </>
   );
 }

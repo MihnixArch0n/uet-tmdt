@@ -24,18 +24,21 @@ export function AdminBreadcrumb() {
   const hasLeftDrawer = Boolean(selectedRegion && !isCompareMode);
 
   return (
-    <nav
-      aria-label={bt.breadcrumb.ariaLabel}
+    <div
       className={cn(
-        'absolute z-15 flex items-center gap-1 px-3 py-1.5 rounded-full bg-white/90 dark:bg-zinc-900/90 backdrop-blur-md shadow-lg border border-zinc-200 dark:border-zinc-800 text-xs max-w-[calc(100vw-2rem)] overflow-x-auto transition-all',
+        'pointer-events-none absolute inset-x-0 z-15 flex px-4 transition-all',
         isSiteSelectionActive ? 'top-16' : 'top-4',
         hasLeftDrawer
-          ? 'left-4 md:left-[calc(50%+72px)] md:-translate-x-1/2'
+          ? 'hidden lg:flex lg:justify-center lg:pl-[432px] lg:pr-[288px]'
           : isCompareMode
-          ? 'left-4 md:left-6 md:translate-x-0'
-          : 'left-4 md:left-1/2 md:-translate-x-1/2'
+          ? 'hidden md:flex md:justify-start md:pl-4 md:pr-[448px]'
+          : 'justify-start md:pl-4 md:pr-[288px] lg:justify-center lg:px-[288px]'
       )}
     >
+      <nav
+        aria-label={bt.breadcrumb.ariaLabel}
+        className="pointer-events-auto flex items-center gap-1 px-3 py-1.5 rounded-full bg-white/90 dark:bg-zinc-900/90 backdrop-blur-md shadow-lg border border-zinc-200 dark:border-zinc-800 text-xs max-w-full overflow-x-auto transition-colors"
+      >
       {breadcrumbTrail.map((item, idx) => {
         const isLast = idx === breadcrumbTrail.length - 1;
         const displayName = idx === 0 ? bt.breadcrumb.countryRoot : item.name;
@@ -116,6 +119,7 @@ export function AdminBreadcrumb() {
           </button>
         </div>
       )}
-    </nav>
+      </nav>
+    </div>
   );
 }

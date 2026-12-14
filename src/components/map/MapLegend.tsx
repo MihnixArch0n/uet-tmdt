@@ -78,7 +78,10 @@ export function MapLegend() {
     : POPULATION_DENSITY_LEGEND_TICKS;
 
   return (
-    <div className="bg-white/95 dark:bg-zinc-900/95 backdrop-blur-md rounded-xl p-3 shadow-xl border border-zinc-200 dark:border-zinc-800 text-xs w-60 transition-colors">
+    <div
+      data-testid="map-legend"
+      className="bg-white/95 dark:bg-zinc-900/95 backdrop-blur-md rounded-xl p-3 shadow-xl border border-zinc-200 dark:border-zinc-800 text-xs w-60 transition-colors"
+    >
       <div className="flex items-center justify-between gap-2 mb-2">
         <span className="font-semibold text-zinc-900 dark:text-zinc-100 truncate">
           {metricTitle}

@@ -45,6 +45,10 @@ export default function BaseMap() {
   const theme = useMapStore((s) => s.theme);
   const isSiteSelectionActive = useMapStore((s) => s.isSiteSelectionActive);
   const setSiteSelectionActive = useMapStore((s) => s.setSiteSelectionActive);
+  const selectedRegion = useMapStore((s) => s.selectedRegion);
+  const isCompareMode = useMapStore((s) => s.isCompareMode);
+
+  const isDrawerOpen = Boolean(selectedRegion && !isCompareMode);
 
   const { t } = useTranslation();
 
@@ -152,8 +156,12 @@ export default function BaseMap() {
         <LayerControl />
       </div>
 
-      {/* Map Legend on Bottom-Left */}
-      <div className="absolute bottom-6 left-4 z-10">
+      {/* Map Legend on Bottom-Left (shifts beside DetailDrawer when open) */}
+      <div
+        className={`absolute bottom-6 z-10 transition-all ${
+          isDrawerOpen ? 'hidden lg:block lg:left-[432px]' : 'left-4'
+        }`}
+      >
         <MapLegend />
       </div>
 
