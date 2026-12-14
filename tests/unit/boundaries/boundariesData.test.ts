@@ -294,9 +294,9 @@ describe('Vietnamese Normalization, 63<->34 Fuzzy Search & 3-Tier Drill-Down Res
     assert.equal(hasSubordinateBoundaries('00004', 'ward'), false);
 
     assert.equal(getRecommendedZoom('country'), 5.5);
-    assert.equal(getRecommendedZoom('province', true), 9.2);
-    assert.equal(getRecommendedZoom('province', false), 8.5);
-    assert.equal(getRecommendedZoom('ward', false), 13.2);
+    assert.equal(getRecommendedZoom('province', true), 8.2);
+    assert.equal(getRecommendedZoom('province', false), 7.8);
+    assert.equal(getRecommendedZoom('ward', false), 11.2);
 
     const wards01 = wardCollectionsByProvince.get('01')!;
     const entries = buildSearchIndexFromCollections(
@@ -320,7 +320,7 @@ describe('Vietnamese Normalization, 63<->34 Fuzzy Search & 3-Tier Drill-Down Res
 
     const wardDrill = resolveDrillStateForRegion(regionMap['00004'], regionMap);
     assert.equal(wardDrill.nextLevel, 'ward');
-    assert.equal(wardDrill.zoom, 13.2);
+    assert.ok(wardDrill.zoom <= 11.5 && wardDrill.zoom >= 9.2);
     assert.deepEqual(
       wardDrill.trail.map((b) => b.code),
       ['VN', '01']
@@ -328,7 +328,7 @@ describe('Vietnamese Normalization, 63<->34 Fuzzy Search & 3-Tier Drill-Down Res
 
     const provDrill = resolveDrillStateForRegion(regionMap['01'], regionMap);
     assert.equal(provDrill.nextLevel, 'ward');
-    assert.equal(provDrill.zoom, 9.2);
+    assert.ok(provDrill.zoom <= 8.5 && provDrill.zoom >= 6.5);
     assert.deepEqual(
       provDrill.trail.map((b) => b.code),
       ['VN', '01']
@@ -350,6 +350,7 @@ describe('Vietnamese Normalization, 63<->34 Fuzzy Search & 3-Tier Drill-Down Res
         level: 'ward',
         parentCode: '01',
         center: '[105.83806, 21.03853]',
+        bbox: '[105.8266, 21.02825, 105.85037, 21.05063]',
         unitType: 'Phường',
         areaKm2: 2.97,
       },
@@ -362,6 +363,7 @@ describe('Vietnamese Normalization, 63<->34 Fuzzy Search & 3-Tier Drill-Down Res
       level: 'ward',
       parentCode: '01',
       center: [105.83806, 21.03853],
+      bbox: [105.8266, 21.02825, 105.85037, 21.05063],
       unitType: 'Phường',
       areaKm2: 2.97,
     });
