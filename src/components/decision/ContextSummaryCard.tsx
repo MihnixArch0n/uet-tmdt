@@ -14,7 +14,6 @@ import {
 import { useTranslation } from '@/lib/i18n/useTranslation';
 import type {
   ConsultationRegionContext,
-  DataProvenance,
   SiteEvaluationContext,
 } from '@/types/ai-consultant';
 import type { AdminLevel } from '@/types/market';
@@ -40,45 +39,18 @@ function getTierLabel(
   }
 }
 
-function getProvenanceBadge(
-  provenance: DataProvenance,
-  t: ReturnType<typeof useTranslation>['t']
-): { label: string; className: string } {
-  if (provenance === 'official') {
-    return {
-      label: t.aiDialog.provenanceOfficial,
-      className:
-        'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800/50',
-    };
-  }
-  if (provenance === 'estimated') {
-    return {
-      label: t.aiDialog.provenanceEstimated,
-      className:
-        'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800/50',
-    };
-  }
-  return {
-    label: t.aiDialog.provenanceMissing,
-    className:
-      'bg-zinc-100 text-zinc-600 border-zinc-200 dark:bg-zinc-800 dark:text-zinc-400 dark:border-zinc-700',
-  };
-}
-
 function MetricTile({
   icon,
   label,
   value,
   isMissing,
   missingText,
-  provenanceBadge,
 }: {
   icon: React.ReactNode;
   label: string;
   value: string;
   isMissing: boolean;
   missingText: string;
-  provenanceBadge?: { label: string; className: string };
 }) {
   return (
     <div className="rounded-xl border border-zinc-200/80 dark:border-zinc-800 bg-zinc-50/80 dark:bg-zinc-800/40 p-2.5 space-y-1">
@@ -87,13 +59,6 @@ function MetricTile({
           {icon}
           <span className="truncate">{label}</span>
         </span>
-        {provenanceBadge && (
-          <span
-            className={`text-[9px] font-semibold px-1.5 py-0.5 rounded border shrink-0 ${provenanceBadge.className}`}
-          >
-            {provenanceBadge.label}
-          </span>
-        )}
       </div>
       <div
         className={`text-xs font-bold ${
@@ -118,9 +83,6 @@ export function ContextSummaryCard({
   const { demographics, ecommerce, poiSummary } = regionContext;
 
   const tierLabel = getTierLabel(regionContext.level, t);
-  const demoProv = getProvenanceBadge(demographics.provenance, t);
-  const ecomProv = getProvenanceBadge(ecommerce.provenance, t);
-  const poiProv = getProvenanceBadge(poiSummary.provenance, t);
 
   const populationValue =
     demographics.population !== null
@@ -145,17 +107,6 @@ export function ContextSummaryCard({
     ecommerce.avgOrderValue !== null
       ? `${ecommerce.avgOrderValue.toLocaleString('en-US')} VND`
       : '';
-  const isAovEstimated = Boolean(ecommerce.estimatedFields?.includes('avgOrderValue'));
-  const aovProv =
-    ecommerce.avgOrderValue === null
-      ? undefined
-      : isAovEstimated
-      ? {
-          label: t.aiDialog.provenanceEstimatedWeighted,
-          className:
-            'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800/50',
-        }
-      : undefined;
 
   const logisticsValue =
     poiSummary.logisticsCount !== null
@@ -217,7 +168,6 @@ export function ContextSummaryCard({
           value={populationValue}
           isMissing={demographics.population === null}
           missingText={t.aiDialog.noData}
-          provenanceBadge={demoProv}
         />
         <MetricTile
           icon={<ShoppingBag className="w-3.5 h-3.5 text-indigo-500 shrink-0" />}
@@ -225,7 +175,6 @@ export function ContextSummaryCard({
           value={ebiValue}
           isMissing={ecommerce.ebiScore === null}
           missingText={t.aiDialog.noData}
-          provenanceBadge={ecomProv}
         />
         <MetricTile
           icon={<ShoppingBag className="w-3.5 h-3.5 text-violet-500 shrink-0" />}
@@ -240,7 +189,6 @@ export function ContextSummaryCard({
           value={aovValue}
           isMissing={ecommerce.avgOrderValue === null}
           missingText={t.aiDialog.noData}
-          provenanceBadge={aovProv}
         />
         <MetricTile
           icon={<PackageCheck className="w-3.5 h-3.5 text-amber-500 shrink-0" />}
@@ -248,7 +196,6 @@ export function ContextSummaryCard({
           value={logisticsValue}
           isMissing={!poiSummary.hasPoiCoverage || poiSummary.logisticsCount === null}
           missingText={t.aiDialog.noData}
-          provenanceBadge={poiProv}
         />
         <MetricTile
           icon={<Building2 className="w-3.5 h-3.5 text-rose-500 shrink-0" />}
