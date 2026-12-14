@@ -66,7 +66,7 @@ Summing all 3,321 raw ward GeoJSON files under `vpd/json/geojson/*/wards/*.geojs
 ### Population-Weighted `63 -> 34` Aggregation for `ageGroups`
 - Neither GSO 2025 table publishes provincial 4-bracket age splits (`under18`, `genZ`, `workingAge`, `above45`).
 - Using the legacy 63-province `demographics.json` + `mapping_63_to_34.json` (`VN-*` -> `new34Code` `"01"`..`"96"`), compute population-weighted averages across each new province's constituent legacy provinces (`sum(legacy.pop * legacy.ageGroup[k]) / sum(legacy.pop)`), normalized to sum to `100.0%`.
-- **Transparency Tagging**: Explicitly set `dataSource: 'official'` (or `estimatedFields: ['ageGroups']`) with `referenceYear: 2025` and `sourceLabel: 'Cục Thống kê / GSO (Niên giám 2025); cơ cấu nhóm tuổi quy đổi 63→34 theo tỷ trọng dân số'`. Every record in `demographics.json` includes `estimatedFields: ['ageGroups']` so UI pills/footnotes surface exact field-level provenance.
+- **Internal Dataset Tagging**: Explicitly set `dataSource: 'official'` (and `estimatedFields: ['ageGroups']`) with `referenceYear: 2025` and `sourceLabel: 'Cục Thống kê / GSO (Niên giám 2025); cơ cấu nhóm tuổi quy đổi 63→34 theo tỷ trọng dân số'`. Every record in `demographics.json` retains `estimatedFields: ['ageGroups']` as internal dataset metadata in `public/data/` (not rendered as UI provenance badges).
 
 ### Population Scale Calibration
 - Post-merger TP. Hồ Chí Minh population is `13,803,800` (vs. `~9.5M` pre-merger).

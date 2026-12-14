@@ -6,7 +6,7 @@
 
 ## Summary
 
-Migrate AtlasIQ from the legacy 63-province 4-tier hierarchy (`country -> province -> district -> ward`, `VN-*` codes, 113 partial statistical rows) to Vietnam's official post-01/07/2025 **3-tier administrative hierarchy** (`country -> 34 provinces -> 3,321 wards/communes/special zones`) using official GSO / Decree `388/NQ-UBTVQH16` codes (`"VN"`, `"01"`–`"96"`, 5-digit ward codes). Replace monolithic boundary files with simplified `country.geojson`, `provinces.geojson`, 34 lazy-loaded per-province ward files (`wards/{provinceCode}.geojson`, each `< 2 MB`), geometry-free `search_index.json` (`3,356` units), and `mapping_63_to_34.json` (`63` legacy entries). Rebuild Layer 2 (`demographics.json`) and Layer 3 (`ecommerce.json`) to strictly 35 records (`VN` + 34 provinces) grounded in official GSO 2025 spreadsheets and VECOM EBI 2026 PDF rankings/sub-indices with explicit `estimatedFields` transparency, re-extract Layer 4 (`pois.geojson`) with 2-digit GSO `regionCode`s, enforce the **Strict No-Fabrication Ward UI Policy** in `DetailDrawer`, and update all store slices, map layers, site selection, AI consultant grounding, and unit + Playwright suites.
+Migrate AtlasIQ from the legacy 63-province 4-tier hierarchy (`country -> province -> district -> ward`, `VN-*` codes, 113 partial statistical rows) to Vietnam's official post-01/07/2025 **3-tier administrative hierarchy** (`country -> 34 provinces -> 3,321 wards/communes/special zones`) using official GSO / Decree `388/NQ-UBTVQH16` codes (`"VN"`, `"01"`–`"96"`, 5-digit ward codes). Replace monolithic boundary files with simplified `country.geojson`, `provinces.geojson`, 34 lazy-loaded per-province ward files (`wards/{provinceCode}.geojson`, each `< 2 MB`), geometry-free `search_index.json` (`3,356` units), and `mapping_63_to_34.json` (`63` legacy entries). Rebuild Layer 2 (`demographics.json`) and Layer 3 (`ecommerce.json`) to strictly 35 records (`VN` + 34 provinces) grounded in official GSO 2025 spreadsheets and VECOM EBI 2026 PDF rankings/sub-indices (retaining `estimatedFields` as internal dataset metadata), re-extract Layer 4 (`pois.geojson`) with 2-digit GSO `regionCode`s, enforce the **Strict No-Fabrication Ward UI Policy** in `DetailDrawer`, and update all store slices, map layers, site selection, AI consultant grounding, and unit + Playwright suites.
 
 ## Technical Context
 
@@ -26,16 +26,16 @@ Migrate AtlasIQ from the legacy 63-province 4-tier hierarchy (`country -> provin
 - Zero fabricated ward records in `demographics.json` / `ecommerce.json`; `DetailDrawer` strictly omits unavailable ward KPIs/charts
 - Never store GeoJSON collections in Zustand; use atomic selectors exclusively
 
-## Constitution Check (`v2.1.0`)
+## Constitution Check (`v2.2.0`)
 
 | Principle | Gate Requirement | Status | Design Verification |
 | :--- | :--- | :--- | :--- |
 | **I. Static-First GIS** | Pre-computed static assets under `public/data/`; client-side Turf scoring | PASS | All layers served from `public/data/`; `spatial.ts` runs 3-ring scoring client-side using lazy ward load + province metrics. |
 | **II. SSR Safety & `[lng, lat]`** | `'use client'` + `dynamic(..., { ssr: false })`, `[lng, lat]` | PASS | All map/layer components remain `'use client'` behind `dynamic(..., { ssr: false })`; all centroids & coordinates `[lng, lat]`. |
-| **III. Strict Schema Contracts** | Official GSO codes, `@turf/turf` `< 2 MB` lazy ward files, `estimatedFields`, `null` preservation | PASS | `src/types/market.ts` & `src/types/boundaries.ts` enforce `"VN"`, `"01"`..`"96"`, 5-digit ward codes, `estimatedFields`, `mapping_63_to_34.json`, and `< 2 MB/file`. |
+| **III. Strict Schema Contracts** | Official GSO codes, `@turf/turf` `< 2 MB` lazy ward files, internal `estimatedFields` metadata, `null` preservation | PASS | `src/types/market.ts` & `src/types/boundaries.ts` enforce `"VN"`, `"01"`..`"96"`, 5-digit ward codes, `estimatedFields`, `mapping_63_to_34.json`, and `< 2 MB/file`. |
 | **IV. Atomic State & 60fps** | Atomic Zustand selectors; no GeoJSON in store | PASS | `useMapStore.ts` stores only `activeAdminLevel`, `drillParentCode`, `breadcrumbTrail`, `selectedRegion`; GeoJSONs cached in `src/lib/boundaries.ts`. |
-| **V. Grounded AI Advisory** | Grounded in 4 layers + 3-ring score, graceful fallback | PASS | `src/lib/ai/*` drops `district`, aggregates `/^\d{2}$/` provinces, surfaces `estimatedFields`, and handles ward metadata + local POIs safely. |
-| **VI. 3-Tier, Sovereignty & Transparency** | `Country -> 34 Provinces -> 3,321 Wards`, Hoàng Sa/Trường Sa, Strict No-Fabrication Ward UI | PASS | `Đặc khu Hoàng Sa` (`20333`) & `Đặc khu Trường Sa` (`22736`) preserved; `demographics.json` & `ecommerce.json` strictly 35 records; `DetailDrawer` omits ward KPIs/charts. |
+| **V. Grounded AI Advisory** | Grounded in 4 layers + 3-ring score, graceful fallback | PASS | `src/lib/ai/*` drops `district`, aggregates `/^\d{2}$/` provinces, enforces null-safety & ward parent-province rules without `63->34` provenance disclaimers. |
+| **VI. 3-Tier, Sovereignty & Integrity** | `Country -> 34 Provinces -> 3,321 Wards`, Hoàng Sa/Trường Sa, Strict No-Fabrication Ward UI | PASS | `Đặc khu Hoàng Sa` (`20333`) & `Đặc khu Trường Sa` (`22736`) preserved; `demographics.json` & `ecommerce.json` strictly 35 records; `DetailDrawer` omits ward KPIs/charts and keeps UI clean of provenance clutter. |
 
 ## Project Structure
 
@@ -81,13 +81,13 @@ src/
 │   ├── i18n/{boundaryTranslations,translations,siteTranslations}.ts
 │   └── ai/{context,prompts,fallback,schema,siteAttachment}.ts
 └── components/
-    ├── analytics/{DetailDrawer,demographicHelpers}.tsx  # Ward No-Fabrication UI + EBI rank/subIndices + estimatedFields badges
+    ├── analytics/{DetailDrawer,demographicHelpers}.tsx  # Ward No-Fabrication UI + EBI rank/subIndices
     ├── layers/{BoundaryLayer,PopulationLayer,PopulationHoverPopup,populationConstants,EcommerceLayer}.tsx
     ├── layout/AdminBreadcrumb.tsx            # 3-tier breadcrumb (Country -> 34 Provinces -> Wards)
     ├── search/SearchBar.tsx                  # 3,356-unit Fuse.js + 63->34 alias badges + lazy ward selection
     ├── dashboard/ComparePanel.tsx            # 34-province comparison
     ├── filters/MarketFilterPanel.tsx         # 34-province market filtering
-    ├── decision/ContextSummaryCard.tsx       # 3-tier AI summary + estimatedFields pills
+    ├── decision/ContextSummaryCard.tsx       # 3-tier AI summary + ward parent-province note
     └── map/BaseMap.tsx                       # Lazy ward resolution during site-selection clicks
 tests/
 ├── ecommerce.test.mjs
@@ -97,4 +97,4 @@ tests/
 
 ## Complexity Tracking
 
-No Constitution violations. All principles in Constitution v2.1.0 are satisfied without exceptions.
+No Constitution violations. All principles in Constitution v2.2.0 are satisfied without exceptions.

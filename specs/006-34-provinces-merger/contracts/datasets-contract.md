@@ -1,4 +1,4 @@
-# Layers 2, 3, 4 & AI Contracts: Datasets, No-Fabrication Ward Policy & Transparency
+# Layers 2, 3, 4 & AI Contracts: Datasets, No-Fabrication Ward Policy & Data Integrity
 
 **Feature**: `006-34-provinces-merger` | **Date**: 2026-12-13
 
@@ -48,11 +48,11 @@ When `selectedRegion.level === 'ward'` (5-digit GSO code, where `demographics.js
 1. **MUST OMIT** all statistical Layer 2 & Layer 3 KPI tiles (`Population`, `Density`, `EBI Score`, `Core Age 18–45`, `Urbanization`, `Avg Monthly Income`, `Total Retail Sales`) and **MUST NOT** render `DemographicCharts` (no empty `"No data"` chart boxes).
 2. **MUST DISPLAY ONLY**:
    - Official ward header: `unitType` badge (`Phường` | `Xã` | `Đặc khu`), 5-digit GSO `code`, `name`, and `areaKm2` (when finite, formatted with `km²`).
-   - Explicit analytical notice explaining that official GSO 2025 & VECOM EBI 2026 indicators are published at Provincial (`34` provinces) and National (`VN`) levels rather than fabricated at Ward level.
    - Real local POIs matched within the ward polygon (from `pois.geojson` + ward geometry `turf.booleanPointInPolygon` when ward polygon is loaded, showing count by category and top nearby POIs—or explicit `"0 POIs mapped in OSM within this ward"`).
-   - **1-click "View Parent Province" button** (`parentCode` -> loads parent province `RegionProperties` + `demoByCode[parentCode]` + `ecomByCode[parentCode]` into `setSelectedRegion`, optionally adjusting breadcrumb/focus cleanly).
+   - **1-click "View Parent Province" button** (`parentCode` -> loads parent province `RegionProperties` + `demoByCode[parentCode]` + `ecomByCode[parentCode]` into `setSelectedRegion`, optionally adjusting breadcrumb/focus cleanly) and AI Consultant trigger button.
+   - *(Note: No separate yellow "Ward-Level Data Transparency" warning box is rendered in `DetailDrawer`.)*
 3. At **Country (`VN`)** and **Province (`"01"`..`"96"`)** levels:
-   - Render all Layer 2 & Layer 3 KPIs, `ebiRank` badge (e.g., `#1 / 34`) & `ebiSubIndices` breakdown (`Infra/HR`, `B2C`, `B2B`), all 4 `DemographicCharts`, and **field-level `estimatedFields` transparency cues** clearly marking official GSO 2025 / VECOM EBI 2026 metrics vs. `63 -> 34` population-weighted estimated fields (`ageGroups`, `monthlyOnlineOrders`, `avgOrderValue`, `topCategories`).
+   - Render all Layer 2 & Layer 3 KPIs, `ebiRank` badge (e.g., `#1 / 34`) & `ebiSubIndices` breakdown (`Infra/HR`, `B2C`, `B2B`), and all 4 `DemographicCharts` cleanly without rendering a "Data Transparency" provenance card, header `• 2025` reference-year tag, field-level `estimatedFields` pills, or bottom proxy footnote.
 
 ---
 
@@ -67,4 +67,4 @@ When `selectedRegion.level === 'ward'` (5-digit GSO code, where `demographics.js
   - `adminLevelSchema`: `z.enum(['country', 'province', 'ward'])` (no `'district'`).
   - `selectNationalSourceRows`: filters province rows via `/^\d{2}$/.test(item.code)` (instead of `item.code.startsWith('VN-')`).
   - `aggregatePoiSummary`: matches `regionCode === provinceCode` directly for provinces, and for wards filters POIs inside the ward polygon (when geometry available) or reports ward-level POI scope clearly.
-  - `prompts.ts` & `fallback.ts`: explicitly honor `estimatedFields` and never equate ward missing statistics with `0`.
+  - `prompts.ts` & `fallback.ts`: enforce strict null-safety (never equating missing ward/regional statistics with `0`) and ward parent-province reference rules without injecting `63 -> 34` or provenance disclaimers into AI output; `ContextSummaryCard.tsx` omits provenance pills on metric tiles while retaining the concise ward parent-province reference note.
