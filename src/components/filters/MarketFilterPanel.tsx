@@ -20,6 +20,7 @@ import {
   hasActiveMarketFilters,
 } from '@/lib/ecommerceFilter';
 import {
+  getRecommendedZoom,
   loadAllRegionProperties,
   resolveDrillStateForRegion,
 } from '@/lib/boundaries';
@@ -146,8 +147,16 @@ export function MarketFilterPanel() {
       level: inferAdminLevelFromCode(metric.code),
       center: [106.0, 16.0],
     };
-    const { nextLevel, trail, zoom } = resolveDrillStateForRegion(regionProps, regionsByCode);
-    drillDownTo(regionProps, nextLevel, zoom, trail);
+    const { layers } = useMapStore.getState();
+    const isThematicMode = layers.demographics || layers.ecommerce;
+    if (isThematicMode) {
+      const targetLevel = regionProps.level === 'country' ? 'country' : 'province';
+      const zoom = getRecommendedZoom(targetLevel, false);
+      drillDownTo(regionProps, targetLevel, zoom);
+    } else {
+      const { nextLevel, trail, zoom } = resolveDrillStateForRegion(regionProps, regionsByCode);
+      drillDownTo(regionProps, nextLevel, zoom, trail);
+    }
     setSelectedRegion(regionProps, demoByCode[metric.code] ?? null, metric);
   };
 

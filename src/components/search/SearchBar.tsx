@@ -10,6 +10,7 @@ import { getBoundaryTranslations } from '@/lib/i18n/boundaryTranslations';
 import {
   buildSearchIndex,
   createRegionSearchFuse,
+  getRecommendedZoom,
   loadAllRegionProperties,
   resolveDrillStateForRegion,
   searchRegions,
@@ -34,6 +35,9 @@ export function SearchBar() {
   const flyToRegion = useMapStore((s) => s.flyToRegion);
   const setSelectedRegion = useMapStore((s) => s.setSelectedRegion);
   const drillDownTo = useMapStore((s) => s.drillDownTo);
+  const showDemographics = useMapStore((s) => s.layers.demographics);
+  const showEcommerce = useMapStore((s) => s.layers.ecommerce);
+  const isThematicMode = showDemographics || showEcommerce;
 
   const { language } = useTranslation();
   const bt = getBoundaryTranslations(language);
@@ -72,18 +76,26 @@ export function SearchBar() {
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  const fuse = useMemo(() => createRegionSearchFuse(entries), [entries]);
+  const searchableEntries = useMemo(
+    () => (isThematicMode ? entries.filter((e) => e.level !== 'ward') : entries),
+    [entries, isThematicMode]
+  );
+
+  const fuse = useMemo(
+    () => createRegionSearchFuse(searchableEntries),
+    [searchableEntries]
+  );
 
   const results = useMemo<RegionSearchEntry[]>(() => {
     const trimmed = query.trim();
     if (!trimmed) {
-      const byCode = new Map(entries.map((e) => [e.code, e]));
+      const byCode = new Map(searchableEntries.map((e) => [e.code, e]));
       return QUICK_ACCESS_CODES.map((code) => byCode.get(code)).filter(
         (e): e is RegionSearchEntry => Boolean(e)
       );
     }
     return searchRegions(fuse, trimmed, 8);
-  }, [entries, fuse, query]);
+  }, [searchableEntries, fuse, query]);
 
   const clampedActiveIndex =
     results.length > 0 ? Math.min(activeIndex, results.length - 1) : 0;
@@ -99,14 +111,26 @@ export function SearchBar() {
       ...(entry.areaKm2 !== undefined ? { areaKm2: entry.areaKm2 } : {}),
     };
 
-    const { nextLevel, trail, zoom } = resolveDrillStateForRegion(region, allRegions);
-    drillDownTo(region, nextLevel, zoom, trail);
-    flyToRegion(entry.center, zoom);
-    setSelectedRegion(
-      region,
-      entry.level === 'ward' ? null : demoByCode[entry.code] ?? null,
-      entry.level === 'ward' ? null : ecomByCode[entry.code] ?? null
-    );
+    if (isThematicMode) {
+      const targetLevel = entry.level === 'country' ? 'country' : 'province';
+      const zoom = getRecommendedZoom(targetLevel, false);
+      drillDownTo(region, targetLevel, zoom);
+      flyToRegion(entry.center, zoom);
+      setSelectedRegion(
+        region,
+        demoByCode[entry.code] ?? null,
+        ecomByCode[entry.code] ?? null
+      );
+    } else {
+      const { nextLevel, trail, zoom } = resolveDrillStateForRegion(region, allRegions);
+      drillDownTo(region, nextLevel, zoom, trail);
+      flyToRegion(entry.center, zoom);
+      setSelectedRegion(
+        region,
+        entry.level === 'ward' ? null : demoByCode[entry.code] ?? null,
+        entry.level === 'ward' ? null : ecomByCode[entry.code] ?? null
+      );
+    }
 
     setQuery(entry.name);
     setIsOpen(false);
@@ -257,7 +281,7 @@ export function SearchBar() {
               </div>
               <div className="px-3 py-1.5 bg-zinc-50 dark:bg-zinc-950/60 border-t border-zinc-100 dark:border-zinc-800 text-[10px] text-zinc-400 flex items-center justify-between">
                 <span>{bt.search.keyboardHint}</span>
-                <span className="font-mono">{entries.length}</span>
+                <span className="font-mono">{searchableEntries.length}</span>
               </div>
             </>
           ) : (
