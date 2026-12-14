@@ -10,13 +10,18 @@ import { loadCachedPois, loadSiteScoringDatasets } from '@/lib/siteDataCache';
 import { analyzeSiteBuffer } from '@/lib/spatial';
 import { siteTranslations } from '@/lib/i18n/siteTranslations';
 import { SITE_EVALUATION_RADIUS_KM } from '@/types/site-selection';
+import {
+  POI_CLUSTER_LAYER_ID,
+  POI_LOGISTICS_LAYER_ID,
+  POI_RETAIL_LAYER_ID,
+} from '@/lib/mapInteractions';
 import type { PoiCategory, PoiProperties } from '@/types/market';
 
 const POI_SOURCE_ID = 'pois-source';
-const CLUSTER_LAYER_ID = 'poi-clusters';
+const CLUSTER_LAYER_ID = POI_CLUSTER_LAYER_ID;
 const CLUSTER_COUNT_LAYER_ID = 'poi-cluster-count';
-const LOGISTICS_LAYER_ID = 'poi-unclustered-logistics';
-const RETAIL_LAYER_ID = 'poi-unclustered-retail';
+const LOGISTICS_LAYER_ID = POI_LOGISTICS_LAYER_ID;
+const RETAIL_LAYER_ID = POI_RETAIL_LAYER_ID;
 
 const LOGISTICS_CATEGORIES: PoiCategory[] = [
   'warehouse',

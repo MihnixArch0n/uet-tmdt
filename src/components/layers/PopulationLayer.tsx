@@ -7,6 +7,7 @@ import type { DemographicMetric, EcommerceMetric } from '@/types/market';
 import { useMapStore } from '@/store/useMapStore';
 import { extractRegionProperties, loadFilteredBoundaries } from '@/lib/boundaries';
 import { loadEcommerceIndex } from '@/lib/ecommerceData';
+import { isPoiClickTarget } from '@/lib/mapInteractions';
 import { loadCachedDemographicsList } from '@/lib/siteDataCache';
 import {
   DemographicRecord,
@@ -184,6 +185,7 @@ export function PopulationLayer() {
 
     const handleClick = (e: MapLayerMouseEvent) => {
       if (isSiteSelectionActive) return;
+      if (isPoiClickTarget(map, e.point)) return;
 
       const feature = e.features?.[0];
       if (!feature?.properties) return;

@@ -16,6 +16,7 @@ import {
   NO_DATA_COLOR_LIGHT,
 } from '@/lib/ecommerceData';
 import { loadDemographicsIndex } from '@/lib/siteDataCache';
+import { isPoiClickTarget } from '@/lib/mapInteractions';
 
 interface HoveredRegion {
   longitude: number;
@@ -168,6 +169,7 @@ export function EcommerceLayer() {
 
     const handleClick = (e: MapLayerMouseEvent) => {
       if (isSiteSelectionActive) return;
+      if (isPoiClickTarget(map, e.point)) return;
       const feature = e.features?.[0];
       if (!feature?.properties) return;
       const region = extractRegionProperties(

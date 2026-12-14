@@ -2,11 +2,13 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   DRAWER_WIDTH_DESKTOP_PX,
+  ISLAND_SPECIAL_ZONE_MAX_ZOOM,
   MAX_ZOOM_BY_LEVEL,
   ZERO_PADDING,
   estimateZoomFromArea,
   executeRegionCamera,
   getCameraPadding,
+  getMaxZoomForRegion,
   type CameraPadding,
   type MapCameraDriver,
 } from '@/lib/camera';
@@ -142,6 +144,37 @@ describe('Camera framing utilities', () => {
     assert.equal(easeCalls.length, 0);
     assert.equal(flyCalls.length, 1);
     assert.equal(flyCalls[0]?.zoom, 11.5);
+    assert.equal(res.mode, 'fly');
+  });
+
+  it('allows island Đặc khu to zoom up to 13.5 while keeping mainland wards capped at 11.5', () => {
+    assert.equal(getMaxZoomForRegion('ward', 'Đặc khu'), ISLAND_SPECIAL_ZONE_MAX_ZOOM);
+    assert.equal(getMaxZoomForRegion('ward', 'Phường'), MAX_ZOOM_BY_LEVEL.ward);
+    assert.equal(getMaxZoomForRegion('ward', 'Xã'), MAX_ZOOM_BY_LEVEL.ward);
+    assert.equal(getMaxZoomForRegion('province'), MAX_ZOOM_BY_LEVEL.province);
+
+    const padding = getCameraPadding(true, 1440);
+    const { driver, flyCalls, boundsCalls } = createMockMapDriver(7.2, {
+      center: [107.73169, 20.13332],
+      zoom: 13.5,
+    });
+
+    const res = executeRegionCamera(
+      driver,
+      {
+        level: 'ward',
+        center: [107.73169, 20.13332],
+        bbox: [107.71693, 20.12308, 107.7431, 20.14605],
+        areaKm2: 3.07,
+        maxZoom: getMaxZoomForRegion('ward', 'Đặc khu'),
+        preserveCloserZoom: true,
+      },
+      padding
+    );
+
+    assert.equal(boundsCalls[0]?.options?.maxZoom, ISLAND_SPECIAL_ZONE_MAX_ZOOM);
+    assert.equal(flyCalls.length, 1);
+    assert.equal(flyCalls[0]?.zoom, ISLAND_SPECIAL_ZONE_MAX_ZOOM);
     assert.equal(res.mode, 'fly');
   });
 });

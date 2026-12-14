@@ -1,4 +1,4 @@
-import type { AdminLevel } from '@/types/market';
+import type { AdminLevel, WardUnitType } from '@/types/market';
 
 export type LngLatBbox = [number, number, number, number];
 
@@ -55,6 +55,23 @@ export const MAX_ZOOM_BY_LEVEL: Record<AdminLevel, number> = {
   ward: 11.5,
 };
 
+export const ISLAND_SPECIAL_ZONE_MAX_ZOOM = 13.5;
+
+/**
+ * Returns the maximum camera zoom cap for a region tier, allowing small island
+ * special zones (`Đặc khu`) to frame closer (~13.5) while keeping mainland
+ * wards capped at 11.5.
+ */
+export function getMaxZoomForRegion(
+  level: AdminLevel,
+  unitType?: WardUnitType
+): number {
+  if (level === 'ward' && unitType === 'Đặc khu') {
+    return ISLAND_SPECIAL_ZONE_MAX_ZOOM;
+  }
+  return MAX_ZOOM_BY_LEVEL[level];
+}
+
 export const MIN_ZOOM_BY_LEVEL: Record<AdminLevel, number> = {
   country: 5.0,
   province: 6.5,
@@ -95,13 +112,17 @@ export function getCameraPadding(
  */
 export function estimateZoomFromArea(
   level: AdminLevel,
-  areaKm2?: number | null
+  areaKm2?: number | null,
+  maxZoomOverride?: number
 ): number {
   if (level === 'country') {
     return COUNTRY_DEFAULT_ZOOM;
   }
 
-  const maxZoom = MAX_ZOOM_BY_LEVEL[level];
+  const maxZoom =
+    typeof maxZoomOverride === 'number' && Number.isFinite(maxZoomOverride)
+      ? maxZoomOverride
+      : MAX_ZOOM_BY_LEVEL[level];
   const minZoom = MIN_ZOOM_BY_LEVEL[level];
 
   if (typeof areaKm2 !== 'number' || !Number.isFinite(areaKm2) || areaKm2 <= 0) {
@@ -161,7 +182,10 @@ export function executeRegionCamera(
   const currentZoom = map.getZoom();
 
   let targetCenter: [number, number] = target.center;
-  let targetZoom = Math.min(estimateZoomFromArea(target.level, target.areaKm2), maxZoom);
+  let targetZoom = Math.min(
+    estimateZoomFromArea(target.level, target.areaKm2, maxZoom),
+    maxZoom
+  );
   let centerAlreadyPadded = false;
 
   if (isValidBbox(target.bbox)) {

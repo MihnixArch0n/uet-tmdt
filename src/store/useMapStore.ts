@@ -16,6 +16,7 @@ import {
   COUNTRY_DEFAULT_CENTER,
   COUNTRY_DEFAULT_ZOOM,
   MAX_ZOOM_BY_LEVEL,
+  getMaxZoomForRegion,
   type LngLatBbox,
 } from '@/lib/camera';
 
@@ -451,13 +452,12 @@ export const useMapStore = create<MapStore>((set) => ({
   breadcrumbTrail: [ROOT_BREADCRUMB],
   drillDownTo: (region, nextLevel, zoom, trailOverride) =>
     set((state) => {
+      const targetMaxZoom = getMaxZoomForRegion(region.level, region.unitType);
       const resolvedZoom =
         zoom ??
         (region.level === 'country'
           ? COUNTRY_DEFAULT_ZOOM
-          : region.level === 'province'
-          ? MAX_ZOOM_BY_LEVEL.province
-          : MAX_ZOOM_BY_LEVEL.ward);
+          : targetMaxZoom);
 
       let nextTrail: BreadcrumbItem[];
       if (trailOverride && trailOverride.length > 0) {
@@ -502,7 +502,7 @@ export const useMapStore = create<MapStore>((set) => ({
               center: region.center,
               bbox: region.bbox,
               areaKm2: region.areaKm2,
-              maxZoom: MAX_ZOOM_BY_LEVEL[region.level],
+              maxZoom: targetMaxZoom,
               preserveCloserZoom: region.level === 'ward',
             });
 
