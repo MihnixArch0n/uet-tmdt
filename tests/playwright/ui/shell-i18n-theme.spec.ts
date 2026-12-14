@@ -41,10 +41,13 @@ test.describe('Shell Layout, i18n & Theme Persistence', () => {
     const filterCompare = new FilterComparePage(page);
     const siteAi = new SiteAiPage(page);
 
-    // Default hydrated language is Vietnamese
+    // Default hydrated language is Vietnamese (boundary + pois active -> POI legend visible)
     await expect(dashboard.heading).toContainText('Bản Đồ Số TMĐT');
     await expect(dashboard.layerControlPanel).toContainText('Lớp Dữ Liệu Bản Đồ');
-    await expect(dashboard.mapLegend).toContainText('Mật độ Dân cư (người/km²)');
+    await expect(dashboard.layerControlPanel).toContainText('Lớp bản đồ (chọn 1)');
+    await expect(dashboard.layerControlPanel).toContainText('Lớp phủ điểm');
+    await expect(dashboard.mapLegend).toContainText('Kho / Bưu cục');
+    await expect(dashboard.mapLegend).toContainText('TTTM / Siêu thị');
 
     // Switch to English
     await dashboard.switchLanguage('en');
@@ -59,12 +62,13 @@ test.describe('Shell Layout, i18n & Theme Persistence', () => {
     await expect(dashboard.aiConsultantNavButton).toContainText('AI Consultant');
 
     await expect(dashboard.layerControlPanel).toContainText('Map Data Layers');
+    await expect(dashboard.layerControlPanel).toContainText('Map Layer (single)');
+    await expect(dashboard.layerControlPanel).toContainText('Point Overlay');
     await expect(dashboard.layerControlPanel).toContainText('Administrative Boundaries');
     await expect(dashboard.layerControlPanel).toContainText('Demographics & Population');
     await expect(dashboard.layerControlPanel).toContainText('Purchasing Power & EBI Score');
     await expect(dashboard.layerControlPanel).toContainText('Warehouses & Retail POIs');
 
-    await expect(dashboard.mapLegend).toContainText('Population Density (people/km²)');
     await expect(dashboard.mapLegend).toContainText('Hub / Post Office');
     await expect(dashboard.mapLegend).toContainText('Mall / Supermarket');
 
@@ -82,7 +86,7 @@ test.describe('Shell Layout, i18n & Theme Persistence', () => {
     await expect(dashboard.mapCanvas).toBeVisible({ timeout: 20_000 });
     await expect(dashboard.heading).toContainText('VN E-Commerce GIS');
     await expect(dashboard.layerControlPanel).toContainText('Map Data Layers');
-    await expect(dashboard.mapLegend).toContainText('Population Density (people/km²)');
+    await expect(dashboard.mapLegend).toContainText('Hub / Post Office');
     await expect(dashboard.searchInput).toHaveAttribute(
       'placeholder',
       'Search province, ward, special zone (e.g. ba dinh, HCM, Hue)...'
@@ -101,7 +105,6 @@ test.describe('Shell Layout, i18n & Theme Persistence', () => {
     await expect(dashboard.aiConsultantNavButton).toContainText('Cố vấn AI');
 
     await expect(dashboard.layerControlPanel).toContainText('Lớp Dữ Liệu Bản Đồ');
-    await expect(dashboard.mapLegend).toContainText('Mật độ Dân cư (người/km²)');
     await expect(dashboard.mapLegend).toContainText('Kho / Bưu cục');
     await expect(dashboard.mapLegend).toContainText('TTTM / Siêu thị');
     await expect(dashboard.searchInput).toHaveAttribute(
