@@ -5,6 +5,11 @@ import type {
   Province63To34Entry,
   RegionSearchEntry,
 } from '@/types/boundaries';
+import {
+  COUNTRY_DEFAULT_ZOOM,
+  estimateZoomFromArea,
+  type LngLatBbox,
+} from '@/lib/camera';
 
 export const BOUNDARY_URLS = {
   country: '/data/boundaries/country.geojson',
@@ -76,15 +81,45 @@ export function hasSubordinateBoundaries(_code: string, level: AdminLevel): bool
   return level === 'country' || level === 'province';
 }
 
-export function getRecommendedZoom(level: AdminLevel, hasChildren?: boolean): number {
-  switch (level) {
-    case 'country':
-      return 5.5;
-    case 'province':
-      return hasChildren === false ? 8.5 : 9.2;
-    case 'ward':
-      return 13.2;
+export function getRecommendedZoom(
+  level: AdminLevel,
+  hasChildren?: boolean,
+  areaKm2?: number | null
+): number {
+  if (level === 'country') {
+    return COUNTRY_DEFAULT_ZOOM;
   }
+  if (typeof areaKm2 === 'number' && Number.isFinite(areaKm2) && areaKm2 > 0) {
+    return estimateZoomFromArea(level, areaKm2);
+  }
+  switch (level) {
+    case 'province':
+      return hasChildren === false ? 7.8 : 8.2;
+    case 'ward':
+      return 11.2;
+  }
+}
+
+export function parseBbox(rawBbox: unknown): LngLatBbox | undefined {
+  let candidate: unknown = rawBbox;
+  if (typeof candidate === 'string') {
+    try {
+      candidate = JSON.parse(candidate) as unknown;
+    } catch {
+      return undefined;
+    }
+  }
+  if (Array.isArray(candidate) && candidate.length === 4) {
+    const nums = candidate.map((n) => Number(n));
+    if (
+      nums.every((n) => Number.isFinite(n)) &&
+      nums[2] >= nums[0] &&
+      nums[3] >= nums[1]
+    ) {
+      return [nums[0], nums[1], nums[2], nums[3]];
+    }
+  }
+  return undefined;
 }
 
 export function parseCenter(
@@ -165,12 +200,9 @@ export function extractRegionProperties(
     region.hasChildren = props.hasChildren;
   }
 
-  if (
-    Array.isArray(props.bbox) &&
-    props.bbox.length === 4 &&
-    props.bbox.every((n) => typeof n === 'number' && Number.isFinite(n))
-  ) {
-    region.bbox = props.bbox as [number, number, number, number];
+  const bbox = parseBbox(props.bbox);
+  if (bbox) {
+    region.bbox = bbox;
   }
 
   return region;
@@ -264,6 +296,38 @@ export async function loadFilteredBoundaries(
     return emptyFeatureCollection();
   }
   return loadWardsForProvince(parentCode);
+}
+
+/**
+ * Resolves the exact geographic bounding box `[minLng, minLat, maxLng, maxLat]`
+ * for a province or ward, reusing cached boundary GeoJSON collections whenever possible.
+ */
+export async function resolveRegionBbox(
+  region: Pick<RegionProperties, 'code' | 'level' | 'parentCode' | 'bbox'>
+): Promise<LngLatBbox | undefined> {
+  const direct = parseBbox(region.bbox);
+  if (direct) return direct;
+
+  if (region.level === 'country') {
+    return undefined;
+  }
+
+  try {
+    let collection: GeoJSON.FeatureCollection | null = null;
+    if (region.level === 'province') {
+      collection = await loadBoundaryCollection('province');
+    } else if (region.level === 'ward' && region.parentCode && PROVINCE_CODE_REGEX.test(region.parentCode)) {
+      collection = await loadWardsForProvince(region.parentCode);
+    }
+
+    if (!collection) return undefined;
+    const match = collection.features.find(
+      (f) => (f.properties as Record<string, unknown> | undefined)?.code === region.code
+    );
+    return parseBbox((match?.properties as Record<string, unknown> | undefined)?.bbox);
+  } catch {
+    return undefined;
+  }
 }
 
 /**
@@ -690,12 +754,19 @@ export function resolveDrillStateForRegion(
   }
 
   if (region.level === 'province') {
-    const zoom = getRecommendedZoom('province', true);
+    const zoom = getRecommendedZoom('province', true, region.areaKm2);
     return {
       nextLevel: 'ward',
       trail: [
         vnRoot,
-        { code: region.code, name: region.name, level: 'province', center: region.center, zoom },
+        {
+          code: region.code,
+          name: region.name,
+          level: 'province',
+          center: region.center,
+          zoom,
+          ...(region.bbox ? { bbox: region.bbox } : {}),
+        },
       ],
       zoom,
     };
@@ -710,13 +781,14 @@ export function resolveDrillStateForRegion(
       name: parentProv.name,
       level: 'province',
       center: parentProv.center,
-      zoom: getRecommendedZoom('province', true),
+      zoom: getRecommendedZoom('province', true, parentProv.areaKm2),
+      ...(parentProv.bbox ? { bbox: parentProv.bbox } : {}),
     });
   }
 
   return {
     nextLevel: 'ward',
     trail,
-    zoom: getRecommendedZoom('ward', false),
+    zoom: getRecommendedZoom('ward', false, region.areaKm2),
   };
 }

@@ -6,6 +6,7 @@ export interface BreadcrumbItem {
   level: AdminLevel;
   center: [number, number];
   zoom: number;
+  bbox?: [number, number, number, number];
 }
 
 export interface Province63To34Entry {
