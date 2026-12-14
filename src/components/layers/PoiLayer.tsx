@@ -334,6 +334,38 @@ export function PoiLayer() {
     };
   }, [mapRef, pois]);
 
+  // Dismiss POI popup on outside map click or Escape key
+  useEffect(() => {
+    if (!selectedPoi || !mapRef) return;
+    const nativeMap = mapRef.getMap();
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setSelectedPoi(null);
+      }
+    };
+
+    const handleMapClick = (e: MapLayerMouseEvent) => {
+      const existingPoiLayers = [LOGISTICS_LAYER_ID, RETAIL_LAYER_ID].filter((id) =>
+        Boolean(nativeMap.getLayer(id))
+      );
+      if (existingPoiLayers.length > 0) {
+        const hits = nativeMap.queryRenderedFeatures(e.point, {
+          layers: existingPoiLayers,
+        });
+        if (hits.length > 0) return;
+      }
+      setSelectedPoi(null);
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    nativeMap.on('click', handleMapClick);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      nativeMap.off('click', handleMapClick);
+    };
+  }, [selectedPoi, mapRef]);
+
   const handleEvaluateAtPoi = async (coords: [number, number]) => {
     try {
       const datasets = await loadSiteScoringDatasets();
@@ -474,10 +506,11 @@ export function PoiLayer() {
           latitude={selectedPoi.lngLat[1]}
           anchor="bottom"
           offset={14}
+          maxWidth="none"
           closeButton={false}
           closeOnClick={false}
           onClose={() => setSelectedPoi(null)}
-          className="poi-detail-popup"
+          className="gis-map-popup poi-detail-popup z-30"
         >
           <div className="w-64 rounded-xl bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100 border border-zinc-200 dark:border-zinc-700 shadow-xl p-3 space-y-2 text-xs">
             <div className="flex items-start justify-between gap-2">

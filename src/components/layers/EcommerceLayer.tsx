@@ -268,11 +268,12 @@ export function EcommerceLayer() {
           closeOnClick={false}
           anchor="bottom"
           offset={10}
-          className="z-30"
+          maxWidth="none"
+          className="gis-map-popup gis-map-popup-hover z-30"
         >
-          <div className="px-2 py-1 text-xs">
-            <div className="font-semibold text-zinc-900">{hovered.name}</div>
-            <div className="text-zinc-600">{hovered.valueText}</div>
+          <div className="rounded-xl bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100 border border-zinc-200 dark:border-zinc-700 shadow-lg px-3 py-2 text-xs">
+            <div className="font-semibold text-zinc-900 dark:text-zinc-100">{hovered.name}</div>
+            <div className="text-zinc-600 dark:text-zinc-400">{hovered.valueText}</div>
           </div>
         </Popup>
       )}

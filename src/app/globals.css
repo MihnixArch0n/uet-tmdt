@@ -50,6 +50,7 @@
 }
 
 :root {
+  --map-popup-bg: #ffffff;
   --background: oklch(1 0 0);
   --foreground: oklch(0.145 0 0);
   --card: oklch(1 0 0);
@@ -85,6 +86,7 @@
 }
 
 .dark {
+  --map-popup-bg: var(--color-zinc-900, #18181b);
   --background: oklch(0.145 0 0);
   --foreground: oklch(0.985 0 0);
   --card: oklch(0.205 0 0);
@@ -128,4 +130,44 @@
   html {
     @apply font-sans;
   }
+}
+
+/* Unified MapLibre GL Popup chrome reset + Dark/Light themed tip */
+.gis-map-popup.maplibregl-popup .maplibregl-popup-content {
+  background: transparent !important;
+  padding: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+}
+
+.gis-map-popup-hover.maplibregl-popup .maplibregl-popup-content {
+  pointer-events: none !important;
+}
+
+.gis-map-popup.maplibregl-popup .maplibregl-popup-tip {
+  border-width: 7px !important;
+}
+
+.gis-map-popup.maplibregl-popup-anchor-top .maplibregl-popup-tip,
+.gis-map-popup.maplibregl-popup-anchor-top-left .maplibregl-popup-tip,
+.gis-map-popup.maplibregl-popup-anchor-top-right .maplibregl-popup-tip {
+  border-bottom-color: var(--map-popup-bg) !important;
+  margin-bottom: -1px;
+}
+
+.gis-map-popup.maplibregl-popup-anchor-bottom .maplibregl-popup-tip,
+.gis-map-popup.maplibregl-popup-anchor-bottom-left .maplibregl-popup-tip,
+.gis-map-popup.maplibregl-popup-anchor-bottom-right .maplibregl-popup-tip {
+  border-top-color: var(--map-popup-bg) !important;
+  margin-top: -1px;
+}
+
+.gis-map-popup.maplibregl-popup-anchor-left .maplibregl-popup-tip {
+  border-right-color: var(--map-popup-bg) !important;
+  margin-right: -1px;
+}
+
+.gis-map-popup.maplibregl-popup-anchor-right .maplibregl-popup-tip {
+  border-left-color: var(--map-popup-bg) !important;
+  margin-left: -1px;
 }

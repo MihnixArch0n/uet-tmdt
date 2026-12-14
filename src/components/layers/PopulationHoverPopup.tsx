@@ -158,27 +158,32 @@ export function PopulationHoverPopup({ activeLayerId, demoByCode }: PopulationHo
       closeOnClick={false}
       anchor="bottom"
       offset={12}
-      className="z-30"
+      maxWidth="none"
+      className="gis-map-popup gis-map-popup-hover z-30"
     >
-      <div className="w-56 text-xs text-zinc-900">
-        <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-zinc-200">
-          <span className="font-semibold text-zinc-900 truncate">{hoverInfo.name}</span>
-          <span className="text-[10px] font-mono text-zinc-500 shrink-0">{hoverInfo.code}</span>
+      <div className="w-56 rounded-xl bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100 border border-zinc-200 dark:border-zinc-700 shadow-lg p-3 text-xs">
+        <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-zinc-200 dark:border-zinc-700">
+          <span className="font-semibold text-zinc-900 dark:text-zinc-100 truncate">
+            {hoverInfo.name}
+          </span>
+          <span className="text-[10px] font-mono text-zinc-500 dark:text-zinc-400 shrink-0">
+            {hoverInfo.code}
+          </span>
         </div>
         <div className="mt-1.5 space-y-1 text-[11px]">
           <div className="flex justify-between gap-2">
-            <span className="text-zinc-500">
+            <span className="text-zinc-500 dark:text-zinc-400">
               {language === 'vi' ? 'Dân số:' : 'Population:'}
             </span>
-            <span className="font-semibold text-zinc-900">
+            <span className="font-semibold text-zinc-900 dark:text-zinc-100">
               {formatCount(hoverInfo.population, language)}
             </span>
           </div>
           <div className="flex justify-between gap-2">
-            <span className="text-zinc-500">
+            <span className="text-zinc-500 dark:text-zinc-400">
               {language === 'vi' ? 'Mật độ:' : 'Density:'}
             </span>
-            <span className="font-semibold text-orange-600">
+            <span className="font-semibold text-orange-600 dark:text-orange-400">
               {hoverInfo.density !== null
                 ? `${formatCount(hoverInfo.density, language)} ${
                     language === 'vi' ? 'ng/km²' : 'ppl/km²'
@@ -187,10 +192,10 @@ export function PopulationHoverPopup({ activeLayerId, demoByCode }: PopulationHo
             </span>
           </div>
           <div className="flex justify-between gap-2">
-            <span className="text-zinc-500">
+            <span className="text-zinc-500 dark:text-zinc-400">
               {language === 'vi' ? 'Đô thị hóa:' : 'Urbanization:'}
             </span>
-            <span className="font-semibold text-emerald-600">
+            <span className="font-semibold text-emerald-600 dark:text-emerald-400">
               {formatPercent(hoverInfo.urbanizationRate, language)}
             </span>
           </div>
