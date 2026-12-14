@@ -149,15 +149,15 @@ export function MarketFilterPanel() {
     };
     const { layers } = useMapStore.getState();
     const isThematicMode = layers.demographics || layers.ecommerce;
+    setSelectedRegion(regionProps, demoByCode[metric.code] ?? null, metric);
     if (isThematicMode) {
       const targetLevel = regionProps.level === 'country' ? 'country' : 'province';
-      const zoom = getRecommendedZoom(targetLevel, false);
+      const zoom = getRecommendedZoom(targetLevel, false, regionProps.areaKm2);
       drillDownTo(regionProps, targetLevel, zoom);
     } else {
       const { nextLevel, trail, zoom } = resolveDrillStateForRegion(regionProps, regionsByCode);
       drillDownTo(regionProps, nextLevel, zoom, trail);
     }
-    setSelectedRegion(regionProps, demoByCode[metric.code] ?? null, metric);
   };
 
   const minIncomeMillions =

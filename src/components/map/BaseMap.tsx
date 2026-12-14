@@ -15,7 +15,14 @@ import { EcommerceLayer } from '../layers/EcommerceLayer';
 import { PoiLayer } from '../layers/PoiLayer';
 import { SiteBufferLayer } from '../layers/SiteBufferLayer';
 import { analyzeSiteBuffer, resolveLocationMarketMetrics } from '@/lib/spatial';
-import { loadWardsForProvince } from '@/lib/boundaries';
+import { loadWardsForProvince, resolveRegionBbox } from '@/lib/boundaries';
+import {
+  COUNTRY_DEFAULT_CENTER,
+  COUNTRY_DEFAULT_ZOOM,
+  ZERO_PADDING,
+  executeRegionCamera,
+  getCameraPadding,
+} from '@/lib/camera';
 import { loadSiteScoringDatasets } from '@/lib/siteDataCache';
 import { SITE_EVALUATION_RADIUS_KM } from '@/types/site-selection';
 
@@ -38,6 +45,7 @@ export default function BaseMap() {
   // Atomic Zustand selectors (prevents unnecessary re-renders during pan/zoom)
   const viewState = useMapStore((s) => s.viewState);
   const setViewState = useMapStore((s) => s.setViewState);
+  const cameraCommand = useMapStore((s) => s.cameraCommand);
   const showBoundary = useMapStore((s) => s.layers.boundary);
   const showDemographics = useMapStore((s) => s.layers.demographics);
   const showEcommerce = useMapStore((s) => s.layers.ecommerce);
@@ -50,6 +58,7 @@ export default function BaseMap() {
 
   const isDrawerOpen = Boolean(selectedRegion && !isCompareMode);
   const wasDemographicsRef = useRef(showDemographics);
+  const lastCameraSeqRef = useRef(0);
 
   const { t } = useTranslation();
 
@@ -59,6 +68,71 @@ export default function BaseMap() {
       isMountedRef.current = false;
     };
   }, []);
+
+  // Execute unified, bbox-aware, drawer-padded camera commands smoothly
+  useEffect(() => {
+    if (!cameraCommand || cameraCommand.seq === lastCameraSeqRef.current) return;
+    lastCameraSeqRef.current = cameraCommand.seq;
+
+    const map = mapRef.current?.getMap();
+    if (!map) return;
+
+    if (cameraCommand.kind === 'reset') {
+      map.flyTo({
+        center: COUNTRY_DEFAULT_CENTER,
+        zoom: COUNTRY_DEFAULT_ZOOM,
+        padding: ZERO_PADDING,
+        duration: cameraCommand.duration ?? 750,
+        essential: true,
+      });
+      return;
+    }
+
+    let cancelled = false;
+    const run = async () => {
+      const resolvedBbox =
+        cameraCommand.bbox ??
+        (cameraCommand.code
+          ? await resolveRegionBbox({
+              code: cameraCommand.code,
+              level: cameraCommand.level,
+              parentCode: cameraCommand.parentCode,
+              bbox: cameraCommand.bbox,
+            })
+          : undefined);
+
+      if (cancelled || !isMountedRef.current) return;
+
+      const activeMap = mapRef.current?.getMap();
+      if (!activeMap) return;
+
+      const { selectedRegion: activeRegion, isCompareMode: activeCompare } =
+        useMapStore.getState();
+      const hasLeftDrawer = Boolean(activeRegion && !activeCompare);
+      const viewportWidth = typeof window !== 'undefined' ? window.innerWidth : 1280;
+      const padding = getCameraPadding(hasLeftDrawer, viewportWidth);
+
+      executeRegionCamera(
+        activeMap,
+        {
+          level: cameraCommand.level,
+          center: cameraCommand.center,
+          bbox: resolvedBbox,
+          areaKm2: cameraCommand.areaKm2,
+          maxZoom: cameraCommand.maxZoom,
+          preserveCloserZoom: cameraCommand.preserveCloserZoom,
+          duration: cameraCommand.duration,
+        },
+        padding
+      );
+    };
+
+    void run();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [cameraCommand]);
 
   // Smoothly flatten 3D camera when leaving the demographics layer
   useEffect(() => {

@@ -7,10 +7,10 @@ import type { DemographicMetric, EcommerceMetric } from '@/types/market';
 import { useMapStore } from '@/store/useMapStore';
 import {
   extractRegionProperties,
-  getRecommendedZoom,
   hasSubordinateBoundaries,
   loadFilteredBoundaries,
 } from '@/lib/boundaries';
+import { MAX_ZOOM_BY_LEVEL } from '@/lib/camera';
 import { loadEcommerceIndex } from '@/lib/ecommerceData';
 import { loadDemographicsIndex } from '@/lib/siteDataCache';
 
@@ -34,7 +34,7 @@ export function BoundaryLayer() {
   const theme = useMapStore((s) => s.theme);
   const setSelectedRegion = useMapStore((s) => s.setSelectedRegion);
   const drillDownTo = useMapStore((s) => s.drillDownTo);
-  const flyToRegion = useMapStore((s) => s.flyToRegion);
+  const requestCamera = useMapStore((s) => s.requestCamera);
 
   const [rawGeoData, setRawGeoData] = useState<GeoJSON.FeatureCollection | null>(null);
   const [demoByCode, setDemoByCode] = useState<Record<string, DemographicMetric>>({});
@@ -147,28 +147,40 @@ export function BoundaryLayer() {
       setSelectedRegion(region, demo, ecom);
 
       if (region.level === 'country') {
-        drillDownTo(region, 'province', 5.5);
-        map.flyTo({ center: [106.0, 16.0], zoom: 5.5, duration: 850 });
+        drillDownTo(region, 'province');
         return;
       }
 
       if (region.level === 'province') {
         if (hasSubordinateBoundaries(region.code, 'province')) {
-          const zoom = getRecommendedZoom('province', true);
-          drillDownTo(region, 'ward', zoom);
-          map.flyTo({ center: region.center, zoom, duration: 900 });
+          drillDownTo(region, 'ward');
         } else {
-          const zoom = getRecommendedZoom('province', false);
-          flyToRegion(region.center, zoom);
-          map.flyTo({ center: region.center, zoom, duration: 750 });
+          requestCamera({
+            kind: 'region',
+            level: 'province',
+            code: region.code,
+            center: region.center,
+            bbox: region.bbox,
+            areaKm2: region.areaKm2,
+            maxZoom: MAX_ZOOM_BY_LEVEL.province,
+            preserveCloserZoom: false,
+          });
         }
         return;
       }
 
-      // Ward leaf tier: smooth focus onto selected ward (no fabricated stats)
-      const wardZoom = getRecommendedZoom('ward', false);
-      flyToRegion(region.center, wardZoom);
-      map.flyTo({ center: region.center, zoom: wardZoom, duration: 700 });
+      // Ward leaf tier: fit bbox up to maxZoom (11.5), or gently pan if already zoomed closer
+      requestCamera({
+        kind: 'region',
+        level: 'ward',
+        code: region.code,
+        parentCode: region.parentCode,
+        center: region.center,
+        bbox: region.bbox,
+        areaKm2: region.areaKm2,
+        maxZoom: MAX_ZOOM_BY_LEVEL.ward,
+        preserveCloserZoom: true,
+      });
     };
 
     map.on('mousemove', BOUNDARY_FILL_LAYER_ID, handleMouseMove);
@@ -194,7 +206,7 @@ export function BoundaryLayer() {
     ecomByCode,
     setSelectedRegion,
     drillDownTo,
-    flyToRegion,
+    requestCamera,
   ]);
 
   if (!indexedGeoData) return null;

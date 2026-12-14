@@ -32,7 +32,6 @@ export function SearchBar() {
 
   const containerRef = useRef<HTMLDivElement>(null);
 
-  const flyToRegion = useMapStore((s) => s.flyToRegion);
   const setSelectedRegion = useMapStore((s) => s.setSelectedRegion);
   const drillDownTo = useMapStore((s) => s.drillDownTo);
   const showDemographics = useMapStore((s) => s.layers.demographics);
@@ -113,23 +112,21 @@ export function SearchBar() {
 
     if (isThematicMode) {
       const targetLevel = entry.level === 'country' ? 'country' : 'province';
-      const zoom = getRecommendedZoom(targetLevel, false);
-      drillDownTo(region, targetLevel, zoom);
-      flyToRegion(entry.center, zoom);
+      const zoom = getRecommendedZoom(targetLevel, false, region.areaKm2);
       setSelectedRegion(
         region,
         demoByCode[entry.code] ?? null,
         ecomByCode[entry.code] ?? null
       );
+      drillDownTo(region, targetLevel, zoom);
     } else {
       const { nextLevel, trail, zoom } = resolveDrillStateForRegion(region, allRegions);
-      drillDownTo(region, nextLevel, zoom, trail);
-      flyToRegion(entry.center, zoom);
       setSelectedRegion(
         region,
         entry.level === 'ward' ? null : demoByCode[entry.code] ?? null,
         entry.level === 'ward' ? null : ecomByCode[entry.code] ?? null
       );
+      drillDownTo(region, nextLevel, zoom, trail);
     }
 
     setQuery(entry.name);
