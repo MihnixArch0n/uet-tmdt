@@ -15,6 +15,32 @@ import { Language } from '@/lib/i18n/translations';
 
 export type ThemeMode = 'light' | 'dark';
 
+export const EXCLUSIVE_BASE_LAYERS = ['boundary', 'demographics', 'ecommerce'] as const;
+export type ExclusiveBaseLayer = (typeof EXCLUSIVE_BASE_LAYERS)[number];
+
+function isExclusiveBaseLayer(layer: keyof LayerVisibilityState): layer is ExclusiveBaseLayer {
+  return layer === 'boundary' || layer === 'demographics' || layer === 'ecommerce';
+}
+
+export function applyExclusiveLayerVisibility(
+  current: LayerVisibilityState,
+  target: keyof LayerVisibilityState,
+  visible: boolean
+): LayerVisibilityState {
+  if (!isExclusiveBaseLayer(target)) {
+    return { ...current, [target]: visible };
+  }
+  if (!visible) {
+    return { ...current, [target]: false };
+  }
+  return {
+    ...current,
+    boundary: target === 'boundary',
+    demographics: target === 'demographics',
+    ecommerce: target === 'ecommerce',
+  };
+}
+
 export interface ViewState {
   longitude: number;
   latitude: number;
@@ -164,6 +190,39 @@ function applyLanguagePreference(lang: Language, persist: boolean): void {
   }
 }
 
+function buildLayerTransitionPatch(
+  state: MapStore,
+  target: keyof LayerVisibilityState,
+  visible: boolean
+): Partial<MapStore> {
+  const nextLayers = applyExclusiveLayerVisibility(state.layers, target, visible);
+  const patch: Partial<MapStore> = { layers: nextLayers };
+
+  if (state.layers.demographics && !nextLayers.demographics && state.populationRenderMode !== '2d') {
+    patch.populationRenderMode = '2d';
+  }
+
+  if ((nextLayers.demographics || nextLayers.ecommerce) && state.activeAdminLevel === 'ward') {
+    patch.activeAdminLevel = 'province';
+    patch.drillParentCode = null;
+    patch.breadcrumbTrail = [ROOT_BREADCRUMB];
+    patch.viewState = {
+      ...state.viewState,
+      longitude: ROOT_BREADCRUMB.center[0],
+      latitude: ROOT_BREADCRUMB.center[1],
+      zoom: ROOT_BREADCRUMB.zoom,
+    };
+
+    if (state.selectedRegion?.level === 'ward') {
+      patch.selectedRegion = null;
+      patch.selectedDemographics = null;
+      patch.selectedEcommerce = null;
+    }
+  }
+
+  return patch;
+}
+
 export const useMapStore = create<MapStore>((set) => ({
   theme: 'dark',
   language: 'vi',
@@ -219,18 +278,14 @@ export const useMapStore = create<MapStore>((set) => ({
 
   layers: {
     boundary: true,
-    demographics: true,
+    demographics: false,
     ecommerce: false,
     pois: true,
   },
   toggleLayer: (layer) =>
-    set((state) => ({
-      layers: { ...state.layers, [layer]: !state.layers[layer] },
-    })),
+    set((state) => buildLayerTransitionPatch(state, layer, !state.layers[layer])),
   setLayer: (layer, visible) =>
-    set((state) => ({
-      layers: { ...state.layers, [layer]: visible },
-    })),
+    set((state) => buildLayerTransitionPatch(state, layer, visible)),
 
   selectedRegion: null,
   selectedDemographics: null,
@@ -251,11 +306,18 @@ export const useMapStore = create<MapStore>((set) => ({
   setCompareRegion: (region) => set({ compareRegion: region }),
   isCompareMode: false,
   setCompareMode: (enabled) =>
-    set((state) => ({
-      isCompareMode: enabled,
-      compareFeedback: null,
-      layers: enabled ? { ...state.layers, ecommerce: true } : state.layers,
-    })),
+    set((state) =>
+      enabled
+        ? {
+            ...buildLayerTransitionPatch(state, 'ecommerce', true),
+            isCompareMode: true,
+            compareFeedback: null,
+          }
+        : {
+            isCompareMode: false,
+            compareFeedback: null,
+          }
+    ),
   compareRegions: [null, null],
   compareSlotRegions: [null, null],
   activeCompareSlot: 0,

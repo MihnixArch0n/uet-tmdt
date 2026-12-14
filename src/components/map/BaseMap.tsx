@@ -49,6 +49,7 @@ export default function BaseMap() {
   const isCompareMode = useMapStore((s) => s.isCompareMode);
 
   const isDrawerOpen = Boolean(selectedRegion && !isCompareMode);
+  const wasDemographicsRef = useRef(showDemographics);
 
   const { t } = useTranslation();
 
@@ -58,6 +59,26 @@ export default function BaseMap() {
       isMountedRef.current = false;
     };
   }, []);
+
+  // Smoothly flatten 3D camera when leaving the demographics layer
+  useEffect(() => {
+    const wasActive = wasDemographicsRef.current;
+    wasDemographicsRef.current = showDemographics;
+
+    if (!wasActive || showDemographics) return;
+
+    const map = mapRef.current?.getMap();
+    if (map) {
+      if (Math.abs(map.getPitch()) > 0.01 || Math.abs(map.getBearing()) > 0.01) {
+        map.easeTo({ pitch: 0, bearing: 0, duration: 650 });
+      }
+    } else {
+      const { pitch, bearing } = useMapStore.getState().viewState;
+      if (pitch !== 0 || bearing !== 0) {
+        setViewState({ pitch: 0, bearing: 0 });
+      }
+    }
+  }, [showDemographics, setViewState]);
 
   // Warm cached scoring datasets as soon as Site Selection Mode is activated
   useEffect(() => {

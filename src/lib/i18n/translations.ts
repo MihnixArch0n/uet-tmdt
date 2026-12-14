@@ -17,6 +17,8 @@ export interface TranslationDictionary {
   };
   layers: {
     panelTitle: string;
+    baseLayersGroup: string;
+    overlayLayersGroup: string;
     boundary: string;
     demographics: string;
     ecommerce: string;
@@ -256,6 +258,8 @@ export const translations: Record<Language, TranslationDictionary> = {
     },
     layers: {
       panelTitle: 'Lớp Dữ Liệu Bản Đồ',
+      baseLayersGroup: 'Lớp bản đồ (chọn 1)',
+      overlayLayersGroup: 'Lớp phủ điểm',
       boundary: 'Ranh giới hành chính',
       demographics: 'Dân số & Nhân khẩu học',
       ecommerce: 'Sức mua & Chỉ số EBI',
@@ -506,6 +510,8 @@ export const translations: Record<Language, TranslationDictionary> = {
     },
     layers: {
       panelTitle: 'Map Data Layers',
+      baseLayersGroup: 'Map Layer (single)',
+      overlayLayersGroup: 'Point Overlay',
       boundary: 'Administrative Boundaries',
       demographics: 'Demographics & Population',
       ecommerce: 'Purchasing Power & EBI Score',
