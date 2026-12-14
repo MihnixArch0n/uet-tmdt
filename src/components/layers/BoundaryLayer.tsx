@@ -19,9 +19,9 @@ const BOUNDARY_FILL_LAYER_ID = 'boundary-fill';
 const BOUNDARY_LINE_LAYER_ID = 'boundary-line';
 
 /**
- * LAYER 1: Administrative Boundaries (Country -> Province -> District -> Ward)
- * Handles 4-tier geojson rendering, MapLibre hover feature-state highlights,
- * active-selection outlines, and subordinate-aware drill-down navigation.
+ * LAYER 1: Administrative Boundaries (Country -> Province -> Ward)
+ * Handles 3-tier geojson rendering, MapLibre hover feature-state highlights,
+ * active-selection outlines, and lazy per-province ward drill-down navigation.
  */
 export function BoundaryLayer() {
   const { current: mapRef } = useMap();
@@ -142,8 +142,8 @@ export function BoundaryLayer() {
       );
       if (!region) return;
 
-      const demo = demoByCode[region.code] ?? null;
-      const ecom = ecomByCode[region.code] ?? null;
+      const demo = region.level === 'ward' ? null : (demoByCode[region.code] ?? null);
+      const ecom = region.level === 'ward' ? null : (ecomByCode[region.code] ?? null);
       setSelectedRegion(region, demo, ecom);
 
       if (region.level === 'country') {
@@ -155,7 +155,7 @@ export function BoundaryLayer() {
       if (region.level === 'province') {
         if (hasSubordinateBoundaries(region.code, 'province')) {
           const zoom = getRecommendedZoom('province', true);
-          drillDownTo(region, 'district', zoom);
+          drillDownTo(region, 'ward', zoom);
           map.flyTo({ center: region.center, zoom, duration: 900 });
         } else {
           const zoom = getRecommendedZoom('province', false);
@@ -165,20 +165,7 @@ export function BoundaryLayer() {
         return;
       }
 
-      if (region.level === 'district') {
-        if (hasSubordinateBoundaries(region.code, 'district')) {
-          const zoom = getRecommendedZoom('district', true);
-          drillDownTo(region, 'ward', zoom);
-          map.flyTo({ center: region.center, zoom, duration: 900 });
-        } else {
-          const zoom = getRecommendedZoom('district', false);
-          flyToRegion(region.center, zoom);
-          map.flyTo({ center: region.center, zoom, duration: 750 });
-        }
-        return;
-      }
-
-      // Ward leaf tier: smooth focus onto selected ward
+      // Ward leaf tier: smooth focus onto selected ward (no fabricated stats)
       const wardZoom = getRecommendedZoom('ward', false);
       flyToRegion(region.center, wardZoom);
       map.flyTo({ center: region.center, zoom: wardZoom, duration: 700 });

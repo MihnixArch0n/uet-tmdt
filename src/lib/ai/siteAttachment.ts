@@ -3,7 +3,7 @@ import { loadAllBoundaryFeaturesCollection } from '@/lib/boundaries';
 import type { RegionProperties } from '@/types/market';
 
 /**
- * Fetches and caches all 4-tier boundary GeoJSON features for client-side containment checks.
+ * Fetches and caches 3-tier boundary GeoJSON features for client-side containment checks.
  */
 export const loadCachedBoundaryGeoJson = loadAllBoundaryFeaturesCollection;
 

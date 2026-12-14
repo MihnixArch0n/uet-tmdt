@@ -36,11 +36,11 @@ export const POPULATION_TOTAL_STOPS: readonly PopulationColorStop[] = [
   { value: 1500000, color: '#4ade80', label: '1.5M' },
   { value: 3000000, color: '#16a34a', label: '3M' },
   { value: 6000000, color: '#15803d', label: '6M' },
-  { value: 9500000, color: '#14532d', label: '9.5M+' },
+  { value: 14000000, color: '#14532d', label: '14M+' },
 ] as const;
 
 export const POPULATION_DENSITY_LEGEND_TICKS = ['0', '500', '2.5k', '10k+'] as const;
-export const POPULATION_TOTAL_LEGEND_TICKS = ['0', '1.5M', '6M', '9.5M+'] as const;
+export const POPULATION_TOTAL_LEGEND_TICKS = ['0', '1.5M', '6M', '14M+'] as const;
 
 export function buildLinearGradientCss(stops: readonly PopulationColorStop[]): string {
   return `linear-gradient(to right, ${stops.map((s) => s.color).join(', ')})`;
@@ -111,8 +111,8 @@ export const POPULATION_HEIGHT_EXPR: ExpressionSpecification = [
     55000,
     6000000,
     92000,
-    9500000,
-    135000,
+    14000000,
+    145000,
   ],
   1200,
 ];

@@ -4,7 +4,7 @@ export interface SiteScoringDatasets {
   poisGeoJson: GeoJSON.FeatureCollection | null;
   demographics: DemographicMetric[];
   ecommerce: EcommerceMetric[];
-  boundaries: GeoJSON.FeatureCollection[]; // Ordered finest-first: [wards, districts, provinces]
+  boundaries: GeoJSON.FeatureCollection[]; // Ordered finest-first (e.g. [provinces] or [wardsOfProvince, provinces])
 }
 
 let cachedPois: GeoJSON.FeatureCollection | null = null;
@@ -105,8 +105,8 @@ export async function loadCachedEcommerceList(): Promise<EcommerceMetric[]> {
 }
 
 /**
- * Loads available Layer 1 boundary GeoJSONs ordered finest-first:
- * wards -> districts -> provinces (with fallback to provinces_sample.geojson).
+ * Loads the baseline Layer 1 34-province GeoJSON upfront for site-scoring containment.
+ * Ward polygons are lazy-loaded per province on click via `loadWardsForProvince`.
  */
 export async function loadCachedBoundaryHierarchy(): Promise<
   GeoJSON.FeatureCollection[]
@@ -115,20 +115,11 @@ export async function loadCachedBoundaryHierarchy(): Promise<
   if (inFlightBoundaries) return inFlightBoundaries;
 
   inFlightBoundaries = (async () => {
-    const [wards, districts, provinces] = await Promise.all([
-      fetchJsonSafe<GeoJSON.FeatureCollection>('/data/boundaries/wards.geojson'),
-      fetchJsonSafe<GeoJSON.FeatureCollection>('/data/boundaries/districts.geojson'),
-      fetchJsonSafe<GeoJSON.FeatureCollection>('/data/boundaries/provinces.geojson'),
-    ]);
+    const provinces = await fetchJsonSafe<GeoJSON.FeatureCollection>(
+      '/data/boundaries/provinces.geojson'
+    );
 
-    let resolvedProvinces = provinces;
-    if (!resolvedProvinces || !Array.isArray(resolvedProvinces.features)) {
-      resolvedProvinces = await fetchJsonSafe<GeoJSON.FeatureCollection>(
-        '/data/boundaries/provinces_sample.geojson'
-      );
-    }
-
-    const ordered = [wards, districts, resolvedProvinces].filter(
+    const ordered = [provinces].filter(
       (col): col is GeoJSON.FeatureCollection =>
         Boolean(col && Array.isArray(col.features) && col.features.length > 0)
     );

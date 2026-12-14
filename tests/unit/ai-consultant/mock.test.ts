@@ -14,13 +14,15 @@ import type {
 } from '@/types/ai-consultant';
 
 const sampleRegion: ConsultationRegionContext = {
-  code: 'VN-HN',
-  name: 'Hà Nội',
+  code: '01',
+  name: 'Thành phố Hà Nội',
   level: 'province',
+  areaKm2: 3359.84,
   isNationalFallback: false,
   demographics: {
-    population: 8435700,
-    density: 2511,
+    areaKm2: 3359.84,
+    population: 8857530,
+    density: 2636.3,
     genderRatio: { male: 49.6, female: 50.4 },
     ageGroups: {
       under18: 22.5,
@@ -30,16 +32,21 @@ const sampleRegion: ConsultationRegionContext = {
     },
     urbanizationRate: 49.2,
     provenance: 'official',
+    estimatedFields: ['ageGroups'],
   },
   ecommerce: {
     ebiScore: 87.5,
-    avgMonthlyIncome: 8374000,
+    ebiRank: 2,
+    ebiSubIndices: { humanResourcesInfra: 92.4, b2c: 92.6, b2b: 79.9 },
+    avgMonthlyIncome: 8374250,
+    totalRetailSales: 780610.2,
     monthlyOnlineOrders: 4.9,
     avgOrderValue: 310000,
     topCategories: [
       { category: 'FMCG & Mỹ phẩm', marketShare: 31, growthRate: 29.8 },
     ],
     provenance: 'official',
+    estimatedFields: ['monthlyOnlineOrders', 'avgOrderValue', 'topCategories'],
   },
   poiSummary: {
     logisticsCount: 14,
@@ -50,7 +57,7 @@ const sampleRegion: ConsultationRegionContext = {
 };
 
 const nullRegion: ConsultationRegionContext = {
-  code: 'VN-99',
+  code: '00004',
   name: 'Vùng thiếu dữ liệu',
   level: 'ward',
   isNationalFallback: false,

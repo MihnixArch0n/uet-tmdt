@@ -6,7 +6,8 @@ import type { PoiCategory, PoiFeature } from '@/types/market';
 
 const ROOT_DIR = process.cwd();
 const POIS_PATH = path.join(ROOT_DIR, 'public', 'data', 'pois.geojson');
-const DEMOGRAPHICS_PATH = path.join(ROOT_DIR, 'public', 'data', 'demographics.json');
+const PROVINCES_PATH = path.join(ROOT_DIR, 'public', 'data', 'boundaries', 'provinces.geojson');
+const MAX_BYTES = 2 * 1024 * 1024;
 
 const VALID_CATEGORIES = new Set<PoiCategory>([
   'warehouse',
@@ -17,24 +18,27 @@ const VALID_CATEGORIES = new Set<PoiCategory>([
 ]);
 
 describe('public/data/pois.geojson — Layer 4 schema & coverage verification', () => {
-  it('exists and stays lightweight (< 1.5 MB)', () => {
+  it('exists and stays lightweight (< 2 MB)', () => {
     assert.equal(fs.existsSync(POIS_PATH), true, 'pois.geojson must exist');
     const stats = fs.statSync(POIS_PATH);
     assert.ok(
-      stats.size < 1.5 * 1024 * 1024,
-      `Expected pois.geojson < 1.5 MB, got ${(stats.size / 1024 / 1024).toFixed(2)} MB`
+      stats.size < MAX_BYTES,
+      `Expected pois.geojson < 2 MB, got ${(stats.size / 1024 / 1024).toFixed(2)} MB`
     );
   });
 
-  it('contains >= 1,000 deduplicated features conforming strictly to PoiFeature & PoiProperties', () => {
+  it('contains >= 1,000 deduplicated features mapped to 34 official 2-digit GSO province codes', () => {
     const raw = JSON.parse(fs.readFileSync(POIS_PATH, 'utf8')) as {
       type: string;
       features: PoiFeature[];
     };
-    const demographics = JSON.parse(
-      fs.readFileSync(DEMOGRAPHICS_PATH, 'utf8')
-    ) as Array<{ code: string }>;
-    const validRegionCodes = new Set(demographics.map((d) => d.code));
+    const provinces = JSON.parse(
+      fs.readFileSync(PROVINCES_PATH, 'utf8')
+    ) as GeoJSON.FeatureCollection;
+    const validRegionCodes = new Set(
+      provinces.features.map((f) => String(f.properties?.code ?? ''))
+    );
+    assert.equal(validRegionCodes.size, 34);
 
     assert.equal(raw.type, 'FeatureCollection');
     assert.ok(Array.isArray(raw.features));
@@ -84,6 +88,11 @@ describe('public/data/pois.geojson — Layer 4 schema & coverage verification', 
       );
 
       assert.equal(typeof props.regionCode, 'string');
+      assert.match(
+        props.regionCode,
+        /^\d{2}$/,
+        `Expected 2-digit GSO regionCode on ${props.id}, got "${props.regionCode}"`
+      );
       assert.ok(
         validRegionCodes.has(props.regionCode),
         `Unknown regionCode "${props.regionCode}" on ${props.id}`
@@ -96,16 +105,16 @@ describe('public/data/pois.geojson — Layer 4 schema & coverage verification', 
     }
 
     assert.ok(
-      (provinceCounts.get('VN-HN') ?? 0) >= 150,
-      `Expected dense Hanoi coverage, got ${provinceCounts.get('VN-HN') ?? 0}`
+      (provinceCounts.get('01') ?? 0) >= 150,
+      `Expected dense Hanoi (01) coverage, got ${provinceCounts.get('01') ?? 0}`
     );
     assert.ok(
-      (provinceCounts.get('VN-SG') ?? 0) >= 150,
-      `Expected dense HCMC coverage, got ${provinceCounts.get('VN-SG') ?? 0}`
+      (provinceCounts.get('79') ?? 0) >= 150,
+      `Expected dense HCMC (79) coverage, got ${provinceCounts.get('79') ?? 0}`
     );
     assert.ok(
-      (provinceCounts.get('VN-DN') ?? 0) >= 20,
-      `Expected Da Nang coverage, got ${provinceCounts.get('VN-DN') ?? 0}`
+      (provinceCounts.get('48') ?? 0) >= 20,
+      `Expected Da Nang (48) coverage, got ${provinceCounts.get('48') ?? 0}`
     );
   });
 

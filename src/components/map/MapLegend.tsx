@@ -22,6 +22,7 @@ export function MapLegend() {
   const showPois = useMapStore((s) => s.layers.pois);
   const activeEcommerceMetric = useMapStore((s) => s.activeEcommerceMetric);
   const populationMetricMode = useMapStore((s) => s.populationMetricMode);
+  const activeAdminLevel = useMapStore((s) => s.activeAdminLevel);
   const { t, language } = useTranslation();
 
   const [records, setRecords] = useState<EcommerceMetric[]>([]);
@@ -39,9 +40,17 @@ export function MapLegend() {
     };
   }, [showEcommerce]);
 
+  const scopedRecords = useMemo(
+    () =>
+      activeAdminLevel === 'country'
+        ? records.filter((r) => r.code === 'VN')
+        : records.filter((r) => r.code !== 'VN'),
+    [records, activeAdminLevel]
+  );
+
   const scale = useMemo(
-    () => computeChoroplethScale(records, activeEcommerceMetric),
-    [records, activeEcommerceMetric]
+    () => computeChoroplethScale(scopedRecords, activeEcommerceMetric),
+    [scopedRecords, activeEcommerceMetric]
   );
 
   const isPopulationTotal = populationMetricMode === 'population';

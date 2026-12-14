@@ -1,28 +1,34 @@
 import Fuse from 'fuse.js';
-import type { AdminLevel, RegionProperties } from '@/types/market';
+import type { AdminLevel, RegionProperties, WardUnitType } from '@/types/market';
 import type {
   BreadcrumbItem,
   Province63To34Entry,
   RegionSearchEntry,
 } from '@/types/boundaries';
 
-const BOUNDARY_URLS: Record<AdminLevel, string> = {
+export const BOUNDARY_URLS = {
   country: '/data/boundaries/country.geojson',
   province: '/data/boundaries/provinces.geojson',
-  district: '/data/boundaries/districts.geojson',
-  ward: '/data/boundaries/wards.geojson',
-};
+} as const;
 
+const SEARCH_INDEX_URL = '/data/boundaries/search_index.json';
 const MAPPING_63_TO_34_URL = '/data/boundaries/mapping_63_to_34.json';
 
-const PROVINCES_WITH_CHILDREN = new Set(['VN-HN', 'VN-DN', 'VN-SG']);
-const DISTRICTS_WITH_CHILDREN = new Set(['005', '006', '760', '778']);
+const ADMIN_PREFIX_REGEX = /^(Thành phố|Tỉnh|Phường|Xã|Đặc khu)\s+/i;
+const NORMALIZED_ADMIN_PREFIX_REGEX = /^(thanh pho|tinh|phuong|xa|dac khu)\s+/;
+const PROVINCE_CODE_REGEX = /^\d{2}$/;
 
-const boundaryCache = new Map<AdminLevel, GeoJSON.FeatureCollection>();
-const boundaryPromises = new Map<AdminLevel, Promise<GeoJSON.FeatureCollection>>();
+const boundaryCache = new Map<'country' | 'province', GeoJSON.FeatureCollection>();
+const boundaryPromises = new Map<'country' | 'province', Promise<GeoJSON.FeatureCollection>>();
+
+const wardCache = new Map<string, GeoJSON.FeatureCollection>();
+const wardPromises = new Map<string, Promise<GeoJSON.FeatureCollection>>();
 
 let mappingCache: Province63To34Entry[] | null = null;
 let mappingPromise: Promise<Province63To34Entry[]> | null = null;
+
+let searchIndexMetadataCache: RegionSearchEntry[] | null = null;
+let searchIndexMetadataPromise: Promise<RegionSearchEntry[]> | null = null;
 
 let regionPropsCache: Record<string, RegionProperties> | null = null;
 let regionPropsPromise: Promise<Record<string, RegionProperties>> | null = null;
@@ -32,6 +38,18 @@ let searchIndexPromise: Promise<RegionSearchEntry[]> | null = null;
 
 let combinedCollectionCache: GeoJSON.FeatureCollection | null = null;
 let combinedCollectionPromise: Promise<GeoJSON.FeatureCollection> | null = null;
+
+function emptyFeatureCollection(): GeoJSON.FeatureCollection {
+  return { type: 'FeatureCollection', features: [] };
+}
+
+function stripAdminPrefix(name: string): string {
+  return name.replace(ADMIN_PREFIX_REGEX, '').trim();
+}
+
+function stripNormalizedAdminPrefix(normalized: string): string {
+  return normalized.replace(NORMALIZED_ADMIN_PREFIX_REGEX, '').trim();
+}
 
 /**
  * Normalizes Vietnamese strings into accent-folded lowercase ASCII for consistent
@@ -48,11 +66,14 @@ export function normalizeVietnameseText(input: string): string {
     .trim();
 }
 
-export function hasSubordinateBoundaries(code: string, level: AdminLevel): boolean {
-  if (level === 'country') return true;
-  if (level === 'province') return PROVINCES_WITH_CHILDREN.has(code);
-  if (level === 'district') return DISTRICTS_WITH_CHILDREN.has(code);
-  return false;
+export function inferAdminLevelFromCode(code: string): AdminLevel {
+  if (code === 'VN') return 'country';
+  if (PROVINCE_CODE_REGEX.test(code)) return 'province';
+  return 'ward';
+}
+
+export function hasSubordinateBoundaries(_code: string, level: AdminLevel): boolean {
+  return level === 'country' || level === 'province';
 }
 
 export function getRecommendedZoom(level: AdminLevel, hasChildren?: boolean): number {
@@ -60,17 +81,15 @@ export function getRecommendedZoom(level: AdminLevel, hasChildren?: boolean): nu
     case 'country':
       return 5.5;
     case 'province':
-      return hasChildren ? 10.5 : 8.5;
-    case 'district':
-      return hasChildren ? 13.2 : 12.5;
+      return hasChildren === false ? 8.5 : 9.2;
     case 'ward':
-      return 14.5;
+      return 13.2;
   }
 }
 
 export function parseCenter(
   rawCenter: unknown,
-  fallback: [number, number] = [106.5, 16.0]
+  fallback: [number, number] = [106.0, 16.0]
 ): [number, number] {
   if (Array.isArray(rawCenter) && rawCenter.length >= 2) {
     const lng = Number(rawCenter[0]);
@@ -96,33 +115,69 @@ export function parseAdminLevel(
   raw: unknown,
   fallback: AdminLevel = 'province'
 ): AdminLevel {
-  if (raw === 'country' || raw === 'province' || raw === 'district' || raw === 'ward') {
+  if (raw === 'country' || raw === 'province' || raw === 'ward') {
     return raw;
   }
   return fallback;
 }
 
+function parseWardUnitType(raw: unknown): WardUnitType | undefined {
+  if (raw === 'Phường' || raw === 'Xã' || raw === 'Đặc khu') {
+    return raw;
+  }
+  return undefined;
+}
+
 export function extractRegionProperties(
   props: Record<string, unknown> | null | undefined,
   fallbackLevel: AdminLevel = 'province',
-  fallbackCenter: [number, number] = [106.5, 16.0]
+  fallbackCenter: [number, number] = [106.0, 16.0]
 ): RegionProperties | null {
   if (!props) return null;
   const code = typeof props.code === 'string' ? props.code : '';
   const name = typeof props.name === 'string' ? props.name : code;
   if (!code) return null;
 
-  return {
+  const region: RegionProperties = {
     code,
     name,
     level: parseAdminLevel(props.level, fallbackLevel),
     parentCode: typeof props.parentCode === 'string' ? props.parentCode : undefined,
     center: parseCenter(props.center, fallbackCenter),
   };
+
+  if (typeof props.areaKm2 === 'number' && Number.isFinite(props.areaKm2)) {
+    region.areaKm2 = props.areaKm2;
+  } else if (props.areaKm2 === null) {
+    region.areaKm2 = null;
+  }
+
+  const unitType = parseWardUnitType(props.unitType);
+  if (unitType) {
+    region.unitType = unitType;
+  }
+
+  if (typeof props.wardCount === 'number' && Number.isFinite(props.wardCount)) {
+    region.wardCount = props.wardCount;
+  }
+
+  if (typeof props.hasChildren === 'boolean') {
+    region.hasChildren = props.hasChildren;
+  }
+
+  if (
+    Array.isArray(props.bbox) &&
+    props.bbox.length === 4 &&
+    props.bbox.every((n) => typeof n === 'number' && Number.isFinite(n))
+  ) {
+    region.bbox = props.bbox as [number, number, number, number];
+  }
+
+  return region;
 }
 
 export async function loadBoundaryCollection(
-  level: AdminLevel
+  level: 'country' | 'province'
 ): Promise<GeoJSON.FeatureCollection> {
   const cached = boundaryCache.get(level);
   if (cached) return cached;
@@ -130,16 +185,17 @@ export async function loadBoundaryCollection(
   const inflight = boundaryPromises.get(level);
   if (inflight) return inflight;
 
-  const promise = fetch(BOUNDARY_URLS[level])
+  const url = BOUNDARY_URLS[level];
+  const promise = fetch(url)
     .then((res) => {
       if (!res.ok) {
-        throw new Error(`Failed to fetch ${BOUNDARY_URLS[level]}: ${res.status}`);
+        throw new Error(`Failed to fetch ${url}: ${res.status}`);
       }
       return res.json() as Promise<GeoJSON.FeatureCollection>;
     })
     .then((data) => {
       if (!data || data.type !== 'FeatureCollection' || !Array.isArray(data.features)) {
-        throw new Error(`Invalid GeoJSON FeatureCollection at ${BOUNDARY_URLS[level]}`);
+        throw new Error(`Invalid GeoJSON FeatureCollection at ${url}`);
       }
       boundaryCache.set(level, data);
       return data;
@@ -152,23 +208,67 @@ export async function loadBoundaryCollection(
   return promise;
 }
 
+/**
+ * Lazy-loads the ward GeoJSON collection for a single 2-digit GSO province code.
+ * Cached in module memory with inflight request deduplication; never stored in Zustand.
+ */
+export async function loadWardsForProvince(
+  provinceCode: string
+): Promise<GeoJSON.FeatureCollection> {
+  if (!PROVINCE_CODE_REGEX.test(provinceCode)) {
+    return emptyFeatureCollection();
+  }
+
+  const cached = wardCache.get(provinceCode);
+  if (cached) return cached;
+
+  const inflight = wardPromises.get(provinceCode);
+  if (inflight) return inflight;
+
+  const url = `/data/boundaries/wards/${provinceCode}.geojson`;
+  const promise = fetch(url)
+    .then((res) => {
+      if (!res.ok) {
+        throw new Error(`Failed to fetch ${url}: ${res.status}`);
+      }
+      return res.json() as Promise<GeoJSON.FeatureCollection>;
+    })
+    .then((data) => {
+      if (!data || data.type !== 'FeatureCollection' || !Array.isArray(data.features)) {
+        throw new Error(`Invalid GeoJSON FeatureCollection at ${url}`);
+      }
+      wardCache.set(provinceCode, data);
+      return data;
+    })
+    .finally(() => {
+      wardPromises.delete(provinceCode);
+    });
+
+  wardPromises.set(provinceCode, promise);
+  return promise;
+}
+
+export const loadProvinceWards = loadWardsForProvince;
+
 export async function loadFilteredBoundaries(
   level: AdminLevel,
   parentCode?: string | null
 ): Promise<GeoJSON.FeatureCollection> {
-  const collection = await loadBoundaryCollection(level);
-  if (!parentCode || level === 'country' || level === 'province') {
-    return collection;
+  if (level === 'country') {
+    return loadBoundaryCollection('country');
   }
-
-  return {
-    type: 'FeatureCollection',
-    features: collection.features.filter(
-      (feature) => String(feature.properties?.parentCode ?? '') === parentCode
-    ),
-  };
+  if (level === 'province') {
+    return loadBoundaryCollection('province');
+  }
+  if (!parentCode || !PROVINCE_CODE_REGEX.test(parentCode)) {
+    return emptyFeatureCollection();
+  }
+  return loadWardsForProvince(parentCode);
 }
 
+/**
+ * Returns country + 34-province GeoJSON features without eagerly fetching 34 ward files.
+ */
 export async function loadAllBoundaryFeaturesCollection(): Promise<GeoJSON.FeatureCollection> {
   if (combinedCollectionCache) return combinedCollectionCache;
   if (combinedCollectionPromise) return combinedCollectionPromise;
@@ -176,18 +276,11 @@ export async function loadAllBoundaryFeaturesCollection(): Promise<GeoJSON.Featu
   combinedCollectionPromise = Promise.all([
     loadBoundaryCollection('country'),
     loadBoundaryCollection('province'),
-    loadBoundaryCollection('district'),
-    loadBoundaryCollection('ward'),
   ])
-    .then(([country, provinces, districts, wards]) => {
+    .then(([country, provinces]) => {
       combinedCollectionCache = {
         type: 'FeatureCollection',
-        features: [
-          ...country.features,
-          ...provinces.features,
-          ...districts.features,
-          ...wards.features,
-        ],
+        features: [...country.features, ...provinces.features],
       };
       return combinedCollectionCache;
     })
@@ -198,27 +291,60 @@ export async function loadAllBoundaryFeaturesCollection(): Promise<GeoJSON.Featu
   return combinedCollectionPromise;
 }
 
+/**
+ * Fetches the lightweight geometry-free 3,356-unit search index metadata.
+ */
+export async function loadSearchIndexMetadata(): Promise<RegionSearchEntry[]> {
+  if (searchIndexMetadataCache) return searchIndexMetadataCache;
+  if (searchIndexMetadataPromise) return searchIndexMetadataPromise;
+
+  searchIndexMetadataPromise = fetch(SEARCH_INDEX_URL)
+    .then((res) => {
+      if (!res.ok) {
+        throw new Error(`Failed to fetch ${SEARCH_INDEX_URL}: ${res.status}`);
+      }
+      return res.json() as Promise<RegionSearchEntry[]>;
+    })
+    .then((data) => {
+      searchIndexMetadataCache = Array.isArray(data) ? data : [];
+      return searchIndexMetadataCache;
+    })
+    .finally(() => {
+      searchIndexMetadataPromise = null;
+    });
+
+  return searchIndexMetadataPromise;
+}
+
+/**
+ * Builds an O(1) lookup of all 3,356 administrative units from lightweight `search_index.json`
+ * so startup never downloads all 34 ward GeoJSON files.
+ */
 export async function loadAllRegionProperties(): Promise<Record<string, RegionProperties>> {
   if (regionPropsCache) return regionPropsCache;
   if (regionPropsPromise) return regionPropsPromise;
 
-  regionPropsPromise = Promise.all([
-    loadBoundaryCollection('country'),
-    loadBoundaryCollection('province'),
-    loadBoundaryCollection('district'),
-    loadBoundaryCollection('ward'),
-  ])
-    .then((collections) => {
+  regionPropsPromise = loadSearchIndexMetadata()
+    .then((entries) => {
       const map: Record<string, RegionProperties> = {};
-      for (const col of collections) {
-        for (const feature of col.features) {
-          const region = extractRegionProperties(
-            feature.properties as Record<string, unknown> | undefined
-          );
-          if (region) {
-            map[region.code] = region;
-          }
+      for (const entry of entries) {
+        if (!entry || typeof entry.code !== 'string' || !entry.code) continue;
+        const level = parseAdminLevel(entry.level, inferAdminLevelFromCode(entry.code));
+        const region: RegionProperties = {
+          code: entry.code,
+          name: entry.name,
+          level,
+          parentCode: entry.parentCode,
+          center: parseCenter(entry.center),
+          hasChildren: hasSubordinateBoundaries(entry.code, level),
+        };
+        if (entry.unitType) {
+          region.unitType = entry.unitType;
         }
+        if (entry.areaKm2 !== undefined) {
+          region.areaKm2 = entry.areaKm2;
+        }
+        map[entry.code] = region;
       }
       regionPropsCache = map;
       return map;
@@ -252,11 +378,62 @@ export async function loadProvince63To34Mapping(): Promise<Province63To34Entry[]
   return mappingPromise;
 }
 
-function buildExtraAliasesForUnit(region: RegionProperties, mappingEntry?: Province63To34Entry): string[] {
-  const aliases = new Set<string>();
-  const stripped = region.name
-    .replace(/^(Thành phố|Tỉnh|Quận|Huyện|Thị xã|Phường|Xã|Thị trấn)\s+/i, '')
-    .trim();
+interface MappingLookup {
+  byNew34Code: Map<string, Province63To34Entry[]>;
+  byNew34Name: Map<string, Province63To34Entry[]>;
+  byLegacyCode: Map<string, Province63To34Entry>;
+}
+
+function buildMappingLookup(mapping63To34: Province63To34Entry[]): MappingLookup {
+  const byNew34Code = new Map<string, Province63To34Entry[]>();
+  const byNew34Name = new Map<string, Province63To34Entry[]>();
+  const byLegacyCode = new Map<string, Province63To34Entry>();
+
+  for (const m of mapping63To34) {
+    if (!m) continue;
+    if (m.code) byLegacyCode.set(m.code, m);
+    if (m.new34Code) {
+      const list = byNew34Code.get(m.new34Code) ?? [];
+      list.push(m);
+      byNew34Code.set(m.new34Code, list);
+    }
+    const normNewName = normalizeVietnameseText(m.new34NameVi);
+    if (normNewName) {
+      const list = byNew34Name.get(normNewName) ?? [];
+      list.push(m);
+      byNew34Name.set(normNewName, list);
+    }
+  }
+
+  return { byNew34Code, byNew34Name, byLegacyCode };
+}
+
+function resolveMappingsForProvince(
+  code: string,
+  name: string,
+  lookup: MappingLookup
+): Province63To34Entry[] {
+  const results = new Map<string, Province63To34Entry>();
+  for (const m of lookup.byNew34Code.get(code) ?? []) {
+    results.set(m.code, m);
+  }
+  const normName = normalizeVietnameseText(name);
+  for (const m of lookup.byNew34Name.get(normName) ?? []) {
+    results.set(m.code, m);
+  }
+  const legacy = lookup.byLegacyCode.get(code);
+  if (legacy) {
+    results.set(legacy.code, legacy);
+  }
+  return Array.from(results.values());
+}
+
+function buildAliasesAndMergedFrom(
+  region: { code: string; name: string; level: AdminLevel; aliases?: string[] },
+  matchedMappings: Province63To34Entry[]
+): { aliases: string[]; normalizedAliases: string[]; mergedFrom?: string[] } {
+  const aliases = new Set<string>(region.aliases ?? []);
+  const stripped = stripAdminPrefix(region.name);
   if (stripped && stripped !== region.name) {
     aliases.add(stripped);
   }
@@ -268,42 +445,74 @@ function buildExtraAliasesForUnit(region: RegionProperties, mappingEntry?: Provi
     aliases.add('Toàn quốc');
   }
 
-  if (mappingEntry) {
-    aliases.add(mappingEntry.new34NameVi);
-    aliases.add(mappingEntry.gsoCode);
-    for (const a of mappingEntry.aliases) {
+  const mergedFromSet = new Set<string>();
+  const normRegionName = normalizeVietnameseText(region.name);
+
+  for (const m of matchedMappings) {
+    if (m.nameVi) {
+      aliases.add(m.nameVi);
+      const strippedLegacy = stripAdminPrefix(m.nameVi);
+      if (strippedLegacy) aliases.add(strippedLegacy);
+      if (normalizeVietnameseText(m.nameVi) !== normRegionName) {
+        mergedFromSet.add(m.nameVi);
+      }
+    }
+    if (m.new34NameVi) aliases.add(m.new34NameVi);
+    if (m.gsoCode) aliases.add(m.gsoCode);
+    if (m.code) aliases.add(m.code);
+    for (const a of m.aliases ?? []) {
       if (a) aliases.add(a);
     }
   }
 
-  if (region.level === 'district') {
-    const qMatch = region.name.match(/^Quận\s+(\d+)$/i);
-    if (qMatch) {
-      aliases.add(`Q${qMatch[1]}`);
-      aliases.add(`Q.${qMatch[1]}`);
-      aliases.add(`District ${qMatch[1]}`);
-    }
-    if (region.code === '769') {
-      aliases.add('TP Thủ Đức');
-      aliases.add('Thu Duc City');
-    }
-  }
+  const aliasList = Array.from(aliases);
+  const normalizedAliases = Array.from(
+    new Set(aliasList.map((a) => normalizeVietnameseText(a)).filter(Boolean))
+  );
+  const mergedFrom = mergedFromSet.size > 0 ? Array.from(mergedFromSet) : undefined;
 
-  return Array.from(aliases);
+  return { aliases: aliasList, normalizedAliases, mergedFrom };
 }
 
 /**
- * Pure builder for the 113-entry fuzzy search index.
+ * Attaches legacy 63-to-34 province aliases and `mergedFrom` provenance onto pre-built
+ * `search_index.json` entries without altering geometry-free metadata.
+ */
+export function enrichSearchIndexEntries(
+  entries: RegionSearchEntry[],
+  mapping63To34: Province63To34Entry[]
+): RegionSearchEntry[] {
+  const lookup = buildMappingLookup(mapping63To34);
+
+  return entries.map((entry) => {
+    const matchedMappings =
+      entry.level === 'province'
+        ? resolveMappingsForProvince(entry.code, entry.name, lookup)
+        : [];
+    const { aliases, normalizedAliases, mergedFrom } = buildAliasesAndMergedFrom(
+      entry,
+      matchedMappings
+    );
+    const mergedList = Array.from(new Set([...(entry.mergedFrom ?? []), ...(mergedFrom ?? [])]));
+
+    return {
+      ...entry,
+      normalizedName: entry.normalizedName || normalizeVietnameseText(entry.name),
+      aliases,
+      normalizedAliases,
+      ...(mergedList.length > 0 ? { mergedFrom: mergedList } : {}),
+    };
+  });
+}
+
+/**
+ * Pure builder for the fuzzy search index from GeoJSON feature collections.
  */
 export function buildSearchIndexFromCollections(
   collections: GeoJSON.FeatureCollection[],
   mapping63To34: Province63To34Entry[]
 ): RegionSearchEntry[] {
-  const mappingByCode = new Map<string, Province63To34Entry>();
-  for (const m of mapping63To34) {
-    mappingByCode.set(m.code, m);
-  }
-
+  const lookup = buildMappingLookup(mapping63To34);
   const regionsByCode = new Map<string, RegionProperties>();
   const orderedRegions: RegionProperties[] = [];
 
@@ -321,14 +530,17 @@ export function buildSearchIndexFromCollections(
 
   return orderedRegions.map((region) => {
     const parent = region.parentCode ? regionsByCode.get(region.parentCode) : undefined;
-    const mappingEntry = mappingByCode.get(region.code);
-    const aliases = buildExtraAliasesForUnit(region, mappingEntry);
-    const normalizedAliases = Array.from(
-      new Set(aliases.map((a) => normalizeVietnameseText(a)).filter(Boolean))
+    const matchedMappings =
+      region.level === 'province'
+        ? resolveMappingsForProvince(region.code, region.name, lookup)
+        : [];
+    const { aliases, normalizedAliases, mergedFrom } = buildAliasesAndMergedFrom(
+      region,
+      matchedMappings
     );
-
     const hasChildren = hasSubordinateBoundaries(region.code, region.level);
-    return {
+
+    const entry: RegionSearchEntry = {
       code: region.code,
       name: region.name,
       normalizedName: normalizeVietnameseText(region.name),
@@ -340,6 +552,12 @@ export function buildSearchIndexFromCollections(
       center: region.center,
       zoom: getRecommendedZoom(region.level, hasChildren),
     };
+
+    if (region.unitType) entry.unitType = region.unitType;
+    if (region.areaKm2 !== undefined) entry.areaKm2 = region.areaKm2;
+    if (mergedFrom && mergedFrom.length > 0) entry.mergedFrom = mergedFrom;
+
+    return entry;
   });
 }
 
@@ -348,17 +566,11 @@ export async function buildSearchIndex(): Promise<RegionSearchEntry[]> {
   if (searchIndexPromise) return searchIndexPromise;
 
   searchIndexPromise = Promise.all([
-    loadBoundaryCollection('country'),
-    loadBoundaryCollection('province'),
-    loadBoundaryCollection('district'),
-    loadBoundaryCollection('ward'),
-    loadProvince63To34Mapping(),
+    loadSearchIndexMetadata(),
+    loadProvince63To34Mapping().catch(() => [] as Province63To34Entry[]),
   ])
-    .then(([country, provinces, districts, wards, mapping]) => {
-      searchIndexCache = buildSearchIndexFromCollections(
-        [country, provinces, districts, wards],
-        mapping
-      );
+    .then(([entries, mapping]) => {
+      searchIndexCache = enrichSearchIndexEntries(entries, mapping);
       return searchIndexCache;
     })
     .finally(() => {
@@ -367,6 +579,8 @@ export async function buildSearchIndex(): Promise<RegionSearchEntry[]> {
 
   return searchIndexPromise;
 }
+
+export const loadSearchIndex = buildSearchIndex;
 
 export function createRegionSearchFuse(entries: RegionSearchEntry[]): Fuse<RegionSearchEntry> {
   return new Fuse(entries, {
@@ -384,9 +598,40 @@ export function createRegionSearchFuse(entries: RegionSearchEntry[]): Fuse<Regio
   });
 }
 
+function computeRankScore(
+  item: RegionSearchEntry,
+  rawScore: number,
+  trimmedQuery: string,
+  normalizedQuery: string
+): number {
+  let adjustment = 0;
+
+  if (item.code === trimmedQuery) {
+    adjustment -= 0.45;
+  } else {
+    const strippedNorm = stripNormalizedAdminPrefix(item.normalizedName);
+    if (item.normalizedName === normalizedQuery || strippedNorm === normalizedQuery) {
+      adjustment -= 0.4;
+    } else if (item.normalizedAliases.includes(normalizedQuery)) {
+      adjustment -= 0.25;
+    } else if (strippedNorm.startsWith(normalizedQuery)) {
+      adjustment -= 0.1;
+    }
+  }
+
+  if (item.level === 'country') {
+    adjustment -= 0.12;
+  } else if (item.level === 'province') {
+    adjustment -= 0.1;
+  }
+
+  return rawScore + adjustment;
+}
+
 /**
  * Queries Fuse with both raw and Vietnamese-normalized text so accented queries match
- * unaccented aliases (and vice versa) while preserving ranked order.
+ * unaccented aliases (and vice versa), prioritizing exact/strong country & province matches
+ * over similarly named wards among 3,321 wards.
  */
 export function searchRegions(
   fuse: Fuse<RegionSearchEntry>,
@@ -396,19 +641,21 @@ export function searchRegions(
   const trimmed = rawQuery.trim();
   if (!trimmed) return [];
 
+  const candidateLimit = Math.max(limit * 6, 40);
   const normalized = normalizeVietnameseText(trimmed);
-  const rawResults = fuse.search(trimmed, { limit: limit * 2 });
+  const rawResults = fuse.search(trimmed, { limit: candidateLimit });
   const normResults =
     normalized && normalized !== trimmed.toLowerCase()
-      ? fuse.search(normalized, { limit: limit * 2 })
+      ? fuse.search(normalized, { limit: candidateLimit })
       : [];
 
   const bestByCode = new Map<string, { item: RegionSearchEntry; score: number }>();
   for (const res of [...rawResults, ...normResults]) {
-    const score = res.score ?? 1;
+    const rawScore = res.score ?? 1;
+    const rankScore = computeRankScore(res.item, rawScore, trimmed, normalized);
     const prev = bestByCode.get(res.item.code);
-    if (!prev || score < prev.score) {
-      bestByCode.set(res.item.code, { item: res.item, score });
+    if (!prev || rankScore < prev.score) {
+      bestByCode.set(res.item.code, { item: res.item, score: rankScore });
     }
   }
 
@@ -419,8 +666,8 @@ export function searchRegions(
 }
 
 /**
- * Resolves the full breadcrumb path and target drill-down tier for any selected region,
- * used by SearchBar when jumping directly to a province, district, or ward.
+ * Resolves the full breadcrumb path and target drill-down tier for any selected region
+ * in the 3-tier Country -> Province -> Ward hierarchy.
  */
 export function resolveDrillStateForRegion(
   region: RegionProperties,
@@ -443,51 +690,19 @@ export function resolveDrillStateForRegion(
   }
 
   if (region.level === 'province') {
-    const hasChildren = hasSubordinateBoundaries(region.code, 'province');
-    const zoom = getRecommendedZoom('province', hasChildren);
-    if (hasChildren) {
-      return {
-        nextLevel: 'district',
-        trail: [
-          vnRoot,
-          { code: region.code, name: region.name, level: 'province', center: region.center, zoom },
-        ],
-        zoom,
-      };
-    }
-    return { nextLevel: 'province', trail: [vnRoot], zoom };
+    const zoom = getRecommendedZoom('province', true);
+    return {
+      nextLevel: 'ward',
+      trail: [
+        vnRoot,
+        { code: region.code, name: region.name, level: 'province', center: region.center, zoom },
+      ],
+      zoom,
+    };
   }
 
-  if (region.level === 'district') {
-    const parentProv = region.parentCode ? allRegions[region.parentCode] : undefined;
-    const hasChildren = hasSubordinateBoundaries(region.code, 'district');
-    const zoom = getRecommendedZoom('district', hasChildren);
-    const trail: BreadcrumbItem[] = [vnRoot];
-    if (parentProv) {
-      trail.push({
-        code: parentProv.code,
-        name: parentProv.name,
-        level: 'province',
-        center: parentProv.center,
-        zoom: getRecommendedZoom('province', true),
-      });
-    }
-    if (hasChildren) {
-      trail.push({
-        code: region.code,
-        name: region.name,
-        level: 'district',
-        center: region.center,
-        zoom,
-      });
-      return { nextLevel: 'ward', trail, zoom };
-    }
-    return { nextLevel: 'district', trail, zoom };
-  }
-
-  // Ward level: trail is [VN, Province, District] so AdminBreadcrumb displays parent hierarchy
-  const parentDist = region.parentCode ? allRegions[region.parentCode] : undefined;
-  const parentProv = parentDist?.parentCode ? allRegions[parentDist.parentCode] : undefined;
+  // Ward level: trail is [VN, ParentProvince] so AdminBreadcrumb displays parent hierarchy
+  const parentProv = region.parentCode ? allRegions[region.parentCode] : undefined;
   const trail: BreadcrumbItem[] = [vnRoot];
   if (parentProv) {
     trail.push({
@@ -496,15 +711,6 @@ export function resolveDrillStateForRegion(
       level: 'province',
       center: parentProv.center,
       zoom: getRecommendedZoom('province', true),
-    });
-  }
-  if (parentDist) {
-    trail.push({
-      code: parentDist.code,
-      name: parentDist.name,
-      level: 'district',
-      center: parentDist.center,
-      zoom: getRecommendedZoom('district', true),
     });
   }
 

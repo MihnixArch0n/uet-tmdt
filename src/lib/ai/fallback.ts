@@ -24,27 +24,37 @@ function provenanceNote(region: ConsultationRegionContext, language: Language): 
   const hasMissing = flags.includes('missing');
   const hasEstimated = flags.includes('estimated');
 
+  const hasWeightedEstimates =
+    (region.demographics.estimatedFields?.length ?? 0) > 0 ||
+    (region.ecommerce.estimatedFields?.length ?? 0) > 0;
+
   if (language === 'vi') {
+    if (region.isWardParentReference) {
+      return `Minh bạch cấp Phường/Xã: Không giả lập thống kê cấp Phường/Xã; các chỉ số dân số/EBI/thu nhập bên dưới là số liệu tham chiếu của Tỉnh/Thành chủ quản (${region.parentProvinceName ?? region.parentCode ?? ''}), còn diện tích và POI phản ánh trực tiếp địa bàn phường/xã.`;
+    }
     if (hasMissing && hasEstimated) {
       return 'Lưu ý độ tin cậy: Một phần dữ liệu là ước tính và có lớp chưa có dữ liệu.';
     }
     if (hasMissing) {
       return 'Lưu ý độ tin cậy: Một số lớp dữ liệu hiện ở trạng thái Chưa có dữ liệu — tránh suy diễn thành 0.';
     }
-    if (hasEstimated) {
-      return 'Lưu ý độ tin cậy: Bao gồm chỉ báo ước tính/tổng hợp từ vùng mẫu.';
+    if (hasEstimated || hasWeightedEstimates) {
+      return 'Nguồn dữ liệu: GSO 2025 & VECOM EBI 2026 chính thức, kèm một số chỉ tiêu ước lượng tỷ trọng dân số (63→34).';
     }
     return 'Nguồn dữ liệu: Số liệu chính thức đã chuẩn hóa.';
   }
 
+  if (region.isWardParentReference) {
+    return `Ward transparency: Ward-level GSO/EBI figures are never fabricated; demographic & EBI metrics below serve as parent-province reference (${region.parentProvinceName ?? region.parentCode ?? ''}), while area and POIs reflect the ward directly.`;
+  }
   if (hasMissing && hasEstimated) {
     return 'Confidence note: Includes estimated figures alongside missing layers.';
   }
   if (hasMissing) {
     return 'Confidence note: Some data layers report No data — do not treat missing figures as 0.';
   }
-  if (hasEstimated) {
-    return 'Confidence note: Includes estimated/interpolated regional aggregates.';
+  if (hasEstimated || hasWeightedEstimates) {
+    return 'Data provenance: Official GSO 2025 & VECOM EBI 2026 indicators with 63→34 population-weighted estimates on selected fields.';
   }
   return 'Data provenance: Standardized official figures.';
 }
@@ -71,12 +81,25 @@ export function buildFallbackReport(params: {
   const genZText = fmt(demo.ageGroups?.genZ ?? null, language, '%');
   const workingText = fmt(demo.ageGroups?.workingAge ?? null, language, '%');
   const urbanText = fmt(demo.urbanizationRate, language, '%');
-  const ebiText = ecom.ebiScore !== null ? `${ecom.ebiScore}/100` : noData(language);
+  const ebiText =
+    ecom.ebiScore !== null
+      ? `${ecom.ebiScore}/100${typeof ecom.ebiRank === 'number' ? ` (#${ecom.ebiRank}/34)` : ''}`
+      : noData(language);
   const incomeText = fmt(ecom.avgMonthlyIncome, language, ' VND');
+  const retailSalesText = fmt(
+    ecom.totalRetailSales ?? null,
+    language,
+    language === 'vi' ? ' tỷ VND' : ' B VND'
+  );
   const ordersText = fmt(ecom.monthlyOnlineOrders, language, language === 'vi' ? ' đơn/tháng' : ' orders/mo');
   const aovText = fmt(ecom.avgOrderValue, language, ' VND');
   const logisticsText = fmt(poi.logisticsCount, language);
   const retailText = fmt(poi.retailCount, language);
+  const areaText = fmt(
+    regionContext.areaKm2 ?? demo.areaKm2 ?? null,
+    language,
+    ' km²'
+  );
 
   const topCategoriesBullets =
     ecom.topCategories && ecom.topCategories.length > 0
@@ -146,22 +169,22 @@ export function buildFallbackReport(params: {
   if (language === 'vi') {
     return [
       `## 1. Tóm tắt điều hành`,
-      `- **Khu vực**: ${regionContext.name} (${regionContext.code}, cấp \`${regionContext.level}\`) — **Kịch bản**: ${label}.`,
-      `- **Quy mô & Sức cầu đại diện**: Dân số **${popText}**, mật độ **${densityText}**, chỉ số EBI **${ebiText}**, AOV **${aovText}**.`,
+      `- **Khu vực**: ${regionContext.name} (${regionContext.code}, cấp \`${regionContext.level}\`, diện tích **${areaText}**) — **Kịch bản**: ${label}.`,
+      `- **Quy mô & Sức cầu đại diện**: Dân số **${popText}**, mật độ **${densityText}**, chỉ số EBI **${ebiText}**, tổng mức bán lẻ **${retailSalesText}**, AOV **${aovText}**.`,
       `- ${confidence}`,
       ``,
       `## 2. Đánh giá thị trường (Nhu cầu – Mong muốn – Sức cầu – Hành vi)`,
       `- **Nhu cầu (Needs)**: Quy mô dân số **${popText}** và tỷ lệ đô thị hóa **${urbanText}** phản ánh nền tảng nhu cầu tiêu dùng địa bàn (chỉ báo quy mô, không đồng nhất hoàn toàn với sức mua trực tuyến).`,
       `- **Mong muốn (Wants)**: Nhóm Gen Z (18–25) chiếm **${genZText}**, độ tuổi lao động (26–45) chiếm **${workingText}** cho thấy mức độ tiếp nhận xu hướng mua sắm số và sản phẩm theo phong cách sống.`,
-      `- **Sức cầu (Demand — Proxy)**: Thu nhập bình quân **${incomeText}**, chỉ số EBI **${ebiText}** đóng vai trò chỉ báo đại diện cho khả năng chi trả và mức độ sẵn sàng TMĐT.`,
+      `- **Sức cầu (Demand — Proxy)**: Thu nhập bình quân **${incomeText}**, tổng mức bán lẻ **${retailSalesText}**, chỉ số EBI **${ebiText}** đóng vai trò chỉ báo đại diện cho khả năng chi trả và mức độ sẵn sàng TMĐT.`,
       `- **Hành vi (Behavior)**: Tần suất mua sắm trực tuyến **${ordersText}** với giá trị đơn trung bình **${aovText}**.`,
       ``,
       `## 3. Ngành hàng & Phân khúc ưu tiên`,
       topCategoriesBullets,
       ``,
       `## 4. Hạ tầng Logistics, Cạnh tranh & Điểm vị trí`,
-      `- **Kho bãi / Bưu cục (Lớp 4)**: **${logisticsText}**${!poi.hasPoiCoverage ? ' (ngoài phạm vi dữ liệu POI mẫu)' : ''}.`,
-      `- **TTTM / Siêu thị cạnh tranh (Lớp 4)**: **${retailText}**${!poi.hasPoiCoverage ? ' (ngoài phạm vi dữ liệu POI mẫu)' : ''}.`,
+      `- **Kho bãi / Bưu cục (Lớp 4)**: **${logisticsText}**${!poi.hasPoiCoverage ? ' (ngoài phạm vi dữ liệu POI OSM)' : ''}.`,
+      `- **TTTM / Siêu thị cạnh tranh (Lớp 4)**: **${retailText}**${!poi.hasPoiCoverage ? ' (ngoài phạm vi dữ liệu POI OSM)' : ''}.`,
       siteSection,
       ``,
       `## 5. Khuyến nghị hành động & Danh mục cần khảo sát thực địa`,
@@ -171,22 +194,22 @@ export function buildFallbackReport(params: {
 
   return [
     `## 1. Executive Summary`,
-    `- **Region**: ${regionContext.name} (${regionContext.code}, tier \`${regionContext.level}\`) — **Scenario**: ${label}.`,
-    `- **Scale & Demand Proxies**: Population **${popText}**, density **${densityText}**, EBI **${ebiText}**, AOV **${aovText}**.`,
+    `- **Region**: ${regionContext.name} (${regionContext.code}, tier \`${regionContext.level}\`, area **${areaText}**) — **Scenario**: ${label}.`,
+    `- **Scale & Demand Proxies**: Population **${popText}**, density **${densityText}**, EBI **${ebiText}**, total retail sales **${retailSalesText}**, AOV **${aovText}**.`,
     `- ${confidence}`,
     ``,
     `## 2. Market Evaluation (Needs – Wants – Demand – Behavior)`,
     `- **Needs**: Population of **${popText}** and urbanization rate of **${urbanText}** establish baseline consumer scale (macro scale indicator, not 1:1 online demand).`,
     `- **Wants**: Gen Z (18–25) share at **${genZText}** and working-age (26–45) at **${workingText}** shape preference for digital-first brands and convenience.`,
-    `- **Demand (Proxies)**: Average monthly income of **${incomeText}** and EBI score of **${ebiText}** serve as quantitative demand proxies for online purchasing power.`,
+    `- **Demand (Proxies)**: Average monthly income of **${incomeText}**, total retail sales of **${retailSalesText}**, and EBI score of **${ebiText}** serve as quantitative demand proxies for online purchasing power.`,
     `- **Behavior**: Observed order frequency of **${ordersText}** with an average order value of **${aovText}**.`,
     ``,
     `## 3. Priority Segments & Product Categories`,
     topCategoriesBullets,
     ``,
     `## 4. Logistics Infrastructure, Competition & Site Score`,
-    `- **Logistics Hubs / Post Offices (Layer 4)**: **${logisticsText}**${!poi.hasPoiCoverage ? ' (outside demo POI dataset coverage)' : ''}.`,
-    `- **Competing Malls / Supermarkets (Layer 4)**: **${retailText}**${!poi.hasPoiCoverage ? ' (outside demo POI dataset coverage)' : ''}.`,
+    `- **Logistics Hubs / Post Offices (Layer 4)**: **${logisticsText}**${!poi.hasPoiCoverage ? ' (outside OSM POI dataset coverage)' : ''}.`,
+    `- **Competing Malls / Supermarkets (Layer 4)**: **${retailText}**${!poi.hasPoiCoverage ? ' (outside OSM POI dataset coverage)' : ''}.`,
     siteSection,
     ``,
     `## 5. Actionable Recommendations & Field-Verification Checklist`,

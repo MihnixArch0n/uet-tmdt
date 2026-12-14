@@ -12,21 +12,27 @@ function createBaseRegionContext(
   overrides: Partial<ConsultationRegionContext> = {}
 ): ConsultationRegionContext {
   return {
-    code: 'VN-HN',
+    code: '01',
     name: 'Thành phố Hà Nội',
     level: 'province',
+    areaKm2: 3359.84,
     isNationalFallback: false,
     demographics: {
-      population: 8_500_000,
-      density: 2_530,
+      areaKm2: 3359.84,
+      population: 8_857_530,
+      density: 2_636.3,
       genderRatio: { male: 49.5, female: 50.5 },
       ageGroups: { under18: 24.0, genZ: 14.5, workingAge: 36.5, above45: 25.0 },
       urbanizationRate: 49.2,
       provenance: 'official',
+      estimatedFields: ['ageGroups'],
     },
     ecommerce: {
       ebiScore: 87.5,
-      avgMonthlyIncome: 8_374_000,
+      ebiRank: 2,
+      ebiSubIndices: { humanResourcesInfra: 92.4, b2c: 92.6, b2b: 79.9 },
+      avgMonthlyIncome: 8_374_250,
+      totalRetailSales: 780_610.2,
       monthlyOnlineOrders: 4.9,
       avgOrderValue: 310_000,
       topCategories: [
@@ -34,6 +40,7 @@ function createBaseRegionContext(
         { category: 'Thời trang & Phụ kiện', marketShare: 28, growthRate: 36.5 },
       ],
       provenance: 'official',
+      estimatedFields: ['monthlyOnlineOrders', 'avgOrderValue', 'topCategories'],
     },
     poiSummary: {
       logisticsCount: 142,
@@ -129,6 +136,16 @@ test.describe('POST /api/analyze — input validation (400)', () => {
     });
     expect(emptyMessagesRes.status()).toBe(400);
     expect(((await emptyMessagesRes.json()) as { code: string }).code).toBe('VALIDATION_ERROR');
+
+    const legacyDistrictRes = await request.post('/api/analyze', {
+      data: createBasePayload({
+        regionContext: createBaseRegionContext({
+          level: 'district' as unknown as ConsultationRegionContext['level'],
+        }),
+      }),
+    });
+    expect(legacyDistrictRes.status()).toBe(400);
+    expect(((await legacyDistrictRes.json()) as { code: string }).code).toBe('VALIDATION_ERROR');
   });
 
   test('rejects follow-up message exceeding 500 characters', async ({ request }) => {
@@ -369,9 +386,13 @@ test.describe('POST /api/analyze — null-safety & site exclusion in fallback re
     request,
   }) => {
     const missingRegion = createBaseRegionContext({
-      code: '00211',
-      name: 'Phường Kim Mã',
+      code: '00004',
+      name: 'Phường Ba Đình',
       level: 'ward',
+      parentCode: '01',
+      parentProvinceName: 'Thành phố Hà Nội',
+      unitType: 'Phường',
+      areaKm2: 2.97,
       demographics: {
         population: null,
         density: null,

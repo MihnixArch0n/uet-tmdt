@@ -25,9 +25,12 @@ export const businessScenarioSchema = z.enum([
 
 export const dataProvenanceSchema = z.enum(['official', 'estimated', 'missing']);
 
-export const adminLevelSchema = z.enum(['country', 'province', 'district', 'ward']);
+export const adminLevelSchema = z.enum(['country', 'province', 'ward']);
+
+export const wardUnitTypeSchema = z.enum(['Phường', 'Xã', 'Đặc khu']);
 
 export const consultationDemographicsSchema = z.object({
+  areaKm2: z.number().finite().nonnegative().nullable().optional(),
   population: z.number().finite().nonnegative().nullable(),
   density: z.number().finite().nonnegative().nullable(),
   genderRatio: z
@@ -46,6 +49,7 @@ export const consultationDemographicsSchema = z.object({
     .nullable(),
   urbanizationRate: z.number().finite().min(0).max(100).nullable(),
   provenance: dataProvenanceSchema,
+  estimatedFields: z.array(z.string().trim().min(1).max(64)).max(20).optional(),
 });
 
 export const hotCategorySchema = z.object({
@@ -54,13 +58,23 @@ export const hotCategorySchema = z.object({
   growthRate: z.number().finite(),
 });
 
+export const ebiSubIndicesSchema = z.object({
+  humanResourcesInfra: z.number().finite().min(0).max(100).nullable(),
+  b2c: z.number().finite().min(0).max(100).nullable(),
+  b2b: z.number().finite().min(0).max(100).nullable(),
+});
+
 export const consultationEcommerceSchema = z.object({
   ebiScore: z.number().finite().min(0).max(100).nullable(),
+  ebiRank: z.number().finite().int().min(1).max(34).nullable().optional(),
+  ebiSubIndices: ebiSubIndicesSchema.nullable().optional(),
   avgMonthlyIncome: z.number().finite().nonnegative().nullable(),
+  totalRetailSales: z.number().finite().nonnegative().nullable().optional(),
   monthlyOnlineOrders: z.number().finite().nonnegative().nullable(),
   avgOrderValue: z.number().finite().nonnegative().nullable(),
   topCategories: z.array(hotCategorySchema).max(20).nullable(),
   provenance: dataProvenanceSchema,
+  estimatedFields: z.array(z.string().trim().min(1).max(64)).max(20).optional(),
 });
 
 export const consultationPoiSummarySchema = z.object({
@@ -74,6 +88,11 @@ export const regionContextSchema = z.object({
   code: z.string().trim().min(1).max(64),
   name: z.string().trim().min(1).max(160),
   level: adminLevelSchema,
+  parentCode: z.string().trim().min(1).max(64).optional(),
+  parentProvinceName: z.string().trim().min(1).max(160).optional(),
+  areaKm2: z.number().finite().nonnegative().nullable().optional(),
+  unitType: wardUnitTypeSchema.optional(),
+  isWardParentReference: z.boolean().optional(),
   isNationalFallback: z.boolean(),
   demographics: consultationDemographicsSchema,
   ecommerce: consultationEcommerceSchema,

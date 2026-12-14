@@ -3,21 +3,31 @@
 // Shared schema across all 5 members to prevent integration discrepancies
 // ==============================================================================
 
-// 1. Administrative hierarchy levels
-export type AdminLevel = 'country' | 'province' | 'district' | 'ward';
+// 1. Official post-01/07/2025 3-tier administrative hierarchy
+export type AdminLevel = 'country' | 'province' | 'ward';
+
+export type WardUnitType = 'Phường' | 'Xã' | 'Đặc khu';
+
+export type DataSourceKind = 'official' | 'estimated';
 
 // Standard properties for an administrative or geographical unit
 export interface RegionProperties {
-  code: string;            // Identifier code (e.g. "VN-HN", "001", "00001")
-  name: string;            // Region name (e.g. "Hà Nội", "Quận Cầu Giấy")
+  code: string;            // "VN" | 2-digit GSO ("01".."96") | 5-digit GSO ("00004".."32248")
+  name: string;            // Region name (e.g. "Việt Nam", "Thành phố Hà Nội", "Phường Ba Đình")
   level: AdminLevel;
-  parentCode?: string;     // Parent administrative code
+  parentCode?: string;     // Parent administrative code ("VN" for provinces, 2-digit GSO for wards)
   center: [number, number]; // [lng, lat]
+  areaKm2?: number | null;
+  unitType?: WardUnitType;
+  wardCount?: number;
+  hasChildren?: boolean;
+  bbox?: [number, number, number, number];
 }
 
 // 2. LAYER 2: Population & Demographics (Owned by Member 3)
 export interface DemographicMetric {
   code: string;                  // Foreign key referencing RegionProperties.code
+  areaKm2?: number | null;       // Official area (km2)
   population: number;            // Total population count
   density: number;               // Population density (people/km2)
   genderRatio: {
@@ -31,12 +41,22 @@ export interface DemographicMetric {
     above45: number;             // Above 45 %
   };
   urbanizationRate: number;      // Urbanization percentage (%)
+  dataSource?: DataSourceKind;
+  sourceLabel?: string;
+  referenceYear?: number;
+  estimatedFields?: string[];
 }
 
 // 3. LAYER 3: Purchasing Power & E-Commerce Readiness (Owned by Member 4)
 export type EcommerceMetricKey = 'ebiScore' | 'avgMonthlyIncome' | 'totalRetailSales';
 
 export type ProductCategoryKey = 'F&B' | 'Fashion' | 'Tech' | 'FMCG';
+
+export interface EbiSubIndices {
+  humanResourcesInfra: number | null;
+  b2c: number | null;
+  b2b: number | null;
+}
 
 export interface HotCategory {
   category: string;              // Category name (Fashion, FMCG, Tech, Mom & Baby, etc.)
@@ -47,11 +67,17 @@ export interface HotCategory {
 export interface EcommerceMetric {
   code: string;                  // Foreign key referencing RegionProperties.code
   ebiScore: number;              // Vietnam E-business Index score (scale 0-100)
+  ebiRank?: number | null;       // Official VECOM EBI 2026 rank (1..34 for provinces; null for "VN")
+  ebiSubIndices?: EbiSubIndices | null; // Official VECOM EBI 2026 sub-indices (null for "VN")
   avgMonthlyIncome: number;      // Average monthly income per capita (VND/month)
   totalRetailSales?: number | null; // Total retail sales of goods and services (Billion VND), null if unavailable
   monthlyOnlineOrders: number;   // Average monthly orders per consumer
   avgOrderValue: number;         // Average Order Value (AOV in VND)
   topCategories: HotCategory[];  // Top selling categories
+  dataSource?: DataSourceKind;
+  sourceLabel?: string;
+  referenceYear?: number;
+  estimatedFields?: string[];
 }
 
 export type CompareSelection = [string | null, string | null];
@@ -74,7 +100,7 @@ export interface PoiProperties {
   category: PoiCategory;
   brand?: string;                // Shopee, Tiki, GHTK, ViettelPost, WinMart, Aeon...
   address: string;
-  regionCode: string;            // Parent province or district code
+  regionCode: string;            // Official 2-digit GSO province code ("01".."96")
 }
 
 export interface PoiFeature {

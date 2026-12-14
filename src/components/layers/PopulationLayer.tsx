@@ -80,6 +80,10 @@ export function PopulationLayer() {
   }, []);
 
   useEffect(() => {
+    if (activeAdminLevel === 'ward') {
+      return;
+    }
+
     let isCancelled = false;
 
     loadFilteredBoundaries(activeAdminLevel, drillParentCode)
@@ -107,7 +111,7 @@ export function PopulationLayer() {
 
   // Join boundary geometries with demographic attributes by administrative code
   const joinedGeoJson = useMemo<GeoJSON.FeatureCollection | null>(() => {
-    if (!boundaries) return null;
+    if (!boundaries || activeAdminLevel === 'ward') return null;
 
     return {
       type: 'FeatureCollection',
@@ -146,7 +150,7 @@ export function PopulationLayer() {
         };
       }),
     };
-  }, [boundaries, demoByCode, minPopulation]);
+  }, [boundaries, demoByCode, minPopulation, activeAdminLevel]);
 
   const activeLayerId = renderMode === '3d' ? POPULATION_LAYER_3D_ID : POPULATION_LAYER_2D_ID;
   const activeColorExpr = metricMode === 'density' ? DENSITY_COLOR_EXPR : POPULATION_COLOR_EXPR;
@@ -199,8 +203,10 @@ export function PopulationLayer() {
         return;
       }
 
-      const demo = (demoByCode.get(region.code) ?? null) as DemographicMetric | null;
-      const ecom = ecomByCode[region.code] ?? null;
+      const demo = (
+        region.level === 'ward' ? null : demoByCode.get(region.code) ?? null
+      ) as DemographicMetric | null;
+      const ecom = region.level === 'ward' ? null : ecomByCode[region.code] ?? null;
 
       setSelectedRegion(region, demo, ecom);
     };
@@ -222,7 +228,7 @@ export function PopulationLayer() {
     setSelectedRegion,
   ]);
 
-  if (!joinedGeoJson) return null;
+  if (activeAdminLevel === 'ward' || !joinedGeoJson) return null;
 
   return (
     <>

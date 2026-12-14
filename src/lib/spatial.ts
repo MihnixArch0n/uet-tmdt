@@ -20,7 +20,7 @@ export interface SiteScoringContextData {
   poisGeoJson?: GeoJSON.FeatureCollection | null;
   demographics?: DemographicMetric[] | null;
   ecommerce?: EcommerceMetric[] | null;
-  boundaries?: GeoJSON.FeatureCollection[] | null; // ordered finest-first: [wards, districts, provinces]
+  boundaries?: GeoJSON.FeatureCollection[] | null; // ordered finest-first: [wards, provinces]
   weights?: Partial<SiteWeights>;
   locale?: 'vi' | 'en';
 }
@@ -110,8 +110,8 @@ function isFinitePositiveOrZero(v: unknown): v is number {
 
 /**
  * Resolves local population density (people/km2) and EBI score (0-100) for a point
- * by inspecting boundaries finest-first (ward -> district -> province) and falling
- * back up parentCode if an attribute is null/missing.
+ * by inspecting boundaries finest-first (ward -> province) and falling back up
+ * parentCode to the 34-province official metrics when ward stats are absent.
  */
 export function resolveLocationMarketMetrics(
   centerLngLat: [number, number],

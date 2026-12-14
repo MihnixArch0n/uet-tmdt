@@ -102,7 +102,7 @@ export function MarketFilterPanel() {
   const isFilterActive = hasActiveMarketFilters(filters);
 
   const filterResult = useMemo(
-    () => evaluateMarketFilters(recordsByCode, 'all', filters),
+    () => evaluateMarketFilters(recordsByCode, 'province', filters),
     [recordsByCode, filters]
   );
 
@@ -319,7 +319,7 @@ export function MarketFilterPanel() {
               </div>
             ) : (
               <div className="max-h-40 overflow-y-auto space-y-1 pr-1">
-                {filterResult.matchingRecords.slice(0, 25).map((rec) => {
+                {filterResult.matchingRecords.slice(0, 34).map((rec) => {
                   const label = regionsByCode[rec.code]?.name ?? rec.code;
                   return (
                     <button

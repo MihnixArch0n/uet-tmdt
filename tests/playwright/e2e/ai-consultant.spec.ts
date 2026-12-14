@@ -3,7 +3,7 @@ import { DashboardPage } from '../pages/DashboardPage';
 import { SiteAiPage } from '../pages/SiteAiPage';
 
 test.describe('AI Strategic Consultant End-to-End Flow (E2E)', () => {
-  test('streams report for VN-HN, handles follow-up Q&A, attaches site analysis, and recovers via MockControlsPanel fallbacks', async ({
+  test('streams report for province 01, handles follow-up Q&A, attaches site analysis, and recovers via MockControlsPanel fallbacks', async ({
     page,
     gotoApp,
   }) => {
@@ -15,7 +15,7 @@ test.describe('AI Strategic Consultant End-to-End Flow (E2E)', () => {
     // 1. Open /?aiDebug=1 so MockControlsPanel is visible inside AiConsultantDialog
     await gotoApp('/?aiDebug=1');
 
-    // 2. Select VN-HN via SearchBar and open AI Consultant from DetailDrawer
+    // 2. Select 01 via SearchBar and open AI Consultant from DetailDrawer
     await dashboard.searchAndSelect('Ha Noi', /Thành phố Hà Nội/);
     await expect(dashboard.detailDrawer).toBeVisible();
 
@@ -24,6 +24,7 @@ test.describe('AI Strategic Consultant End-to-End Flow (E2E)', () => {
     await expect(siteAi.mockControlsPanel).toBeVisible({ timeout: 10_000 });
     await expect(siteAi.aiDialog).toContainText('Thành phố Hà Nội');
     await expect(siteAi.aiDialog).toContainText(/87\.5\/100/);
+    await expect(siteAi.aiDialog).toContainText('#2/34');
 
     // 3. Switch scenario to sme_retail, generate report (success), wait for stream completion, test Copy
     await siteAi.selectScenario('sme_retail');

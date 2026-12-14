@@ -72,7 +72,7 @@ export function AdminBreadcrumb() {
         );
       })}
 
-      {/* Quick toggle between Country (VN) and 63 Provinces when at national overview */}
+      {/* Quick toggle between Country (VN) and 34 Provinces when at national overview */}
       {isAtRoot && (
         <div className="flex items-center gap-1 pl-1.5 ml-1 border-l border-zinc-200 dark:border-zinc-700 shrink-0">
           <button

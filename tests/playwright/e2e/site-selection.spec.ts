@@ -11,7 +11,7 @@ test.describe('3-Concentric-Ring Site Selection Scoring (E2E)', () => {
     const siteAi = new SiteAiPage(page);
     await gotoApp('/');
 
-    // 1. Search & select Thành phố Hà Nội (VN-HN) to fly camera to central Hanoi
+    // 1. Search & select Thành phố Hà Nội (01) to fly camera to central Hanoi
     await dashboard.searchAndSelect('Ha Noi', /Thành phố Hà Nội/);
     await expect(dashboard.detailDrawer).toBeVisible();
 

@@ -5,7 +5,7 @@ Offline Layer 4 POI Extractor for AtlasIQ.
 Reads local Geofabrik Vietnam OSM PBF directly via pyosmium (zero Overpass API calls),
 classifies into PoiCategory ('warehouse' | 'post_office' | 'logistics_hub' | 'mall' | 'supermarket'),
 normalizes brands and addresses, deduplicates spatially nearby entries, assigns Layer 1-3
-parent province regionCode (VN-*), and outputs lightweight public/data/pois.geojson.
+parent province regionCode (official 2-digit GSO "01".."96"), and outputs lightweight public/data/pois.geojson.
 """
 
 from __future__ import annotations
@@ -27,79 +27,6 @@ import osmium
 DEFAULT_PBF_PATH = Path(
     "/home/hplab/nocow/proj_clones/web/data/layer4/geofabrik_vietnam-261211.osm.pbf"
 )
-DEFAULT_FALLBACK_BOUNDARIES = Path(
-    "/home/hplab/nocow/proj_clones/web/data/layer1/Free-GIS-Data/"
-    "Vietnam Administrative Divisions (Pre-2025) - Đơn vị hành chính Việt Nam (Trước 2025)/"
-    "Provinces_included_Paracel_SpratlyIslands.geojson"
-)
-
-# Authoritative Free-GIS Pre-2025 Name -> (ISO VN-* code matching demographics.json, Vietnamese display name)
-FREE_GIS_PROVINCE_MAP: dict[str, tuple[str, str]] = {
-    "Lai Chau": ("VN-01", "Tỉnh Lai Châu"),
-    "Lao Cai": ("VN-02", "Tỉnh Lào Cai"),
-    "Ha Giang": ("VN-03", "Tỉnh Hà Giang"),
-    "Cao Bang": ("VN-04", "Tỉnh Cao Bằng"),
-    "Son La": ("VN-05", "Tỉnh Sơn La"),
-    "Yen Bai": ("VN-06", "Tỉnh Yên Bái"),
-    "Tuyen Quang": ("VN-07", "Tỉnh Tuyên Quang"),
-    "Lang Son": ("VN-09", "Tỉnh Lạng Sơn"),
-    "Quang Ninh": ("VN-13", "Tỉnh Quảng Ninh"),
-    "Hoa Binh": ("VN-14", "Tỉnh Hòa Bình"),
-    "Ninh Binh": ("VN-18", "Tỉnh Ninh Bình"),
-    "Thai Binh": ("VN-20", "Tỉnh Thái Bình"),
-    "Thanh Hoa": ("VN-21", "Tỉnh Thanh Hóa"),
-    "Nghe An": ("VN-22", "Tỉnh Nghệ An"),
-    "Ha Tinh": ("VN-23", "Tỉnh Hà Tĩnh"),
-    "Quang Binh": ("VN-24", "Tỉnh Quảng Bình"),
-    "Quang Tri": ("VN-25", "Tỉnh Quảng Trị"),
-    "Thua Thien - Hue": ("VN-26", "Tỉnh Thừa Thiên Huế"),
-    "Quang Nam": ("VN-27", "Tỉnh Quảng Nam"),
-    "Kon Tum": ("VN-28", "Tỉnh Kon Tum"),
-    "Quang Ngai": ("VN-29", "Tỉnh Quảng Ngai"),
-    "Gia Lai": ("VN-30", "Tỉnh Gia Lai"),
-    "Binh Dinh": ("VN-31", "Tỉnh Bình Định"),
-    "Phu Yen": ("VN-32", "Tỉnh Phú Yên"),
-    "Dak Lak": ("VN-33", "Tỉnh Đắk Lắk"),
-    "Khanh Hoa": ("VN-34", "Tỉnh Khánh Hòa"),
-    "Lam Dong": ("VN-35", "Tỉnh Lâm Đồng"),
-    "Ninh Thuan": ("VN-36", "Tỉnh Ninh Thuận"),
-    "Tay Ninh": ("VN-37", "Tỉnh Tây Ninh"),
-    "Dong Nai": ("VN-39", "Tỉnh Đồng Nai"),
-    "Binh Thuan": ("VN-40", "Tỉnh Bình Thuận"),
-    "Long An": ("VN-41", "Tỉnh Long An"),
-    "Ba Ria - Vung Tau": ("VN-43", "Tỉnh Bà Rịa - Vũng Tàu"),
-    "An Giang": ("VN-44", "Tỉnh An Giang"),
-    "Dong Thap": ("VN-45", "Tỉnh Đồng Tháp"),
-    "Tien Giang": ("VN-46", "Tỉnh Tiền Giang"),
-    "Kien Giang": ("VN-47", "Tỉnh Kiên Giang"),
-    "Vinh Long": ("VN-49", "Tỉnh Vĩnh Long"),
-    "Ben Tre": ("VN-50", "Tỉnh Bến Tre"),
-    "Tra Vinh": ("VN-51", "Tỉnh Trà Vinh"),
-    "Soc Trang": ("VN-52", "Tỉnh Sóc Trăng"),
-    "Bac Kan": ("VN-53", "Tỉnh Bắc Kạn"),
-    "Bac Giang": ("VN-54", "Tỉnh Bắc Giang"),
-    "Bac Lieu": ("VN-55", "Tỉnh Bạc Liêu"),
-    "Bac Ninh": ("VN-56", "Tỉnh Bắc Ninh"),
-    "Binh Duong": ("VN-57", "Tỉnh Bình Dương"),
-    "Binh Phuoc": ("VN-58", "Tỉnh Bình Phước"),
-    "Ca Mau": ("VN-59", "Tỉnh Cà Mau"),
-    "Hai Duong": ("VN-61", "Tỉnh Hải Dương"),
-    "Ha Nam": ("VN-63", "Tỉnh Hà Nam"),
-    "Hung Yen": ("VN-66", "Tỉnh Hưng Yên"),
-    "Nam Dinh": ("VN-67", "Tỉnh Nam Định"),
-    "Phu Tho": ("VN-68", "Tỉnh Phú Thọ"),
-    "Thai Nguyen": ("VN-69", "Tỉnh Thái Nguyên"),
-    "Vinh Phuc": ("VN-70", "Tỉnh Vĩnh Phúc"),
-    "Dien Bien": ("VN-71", "Tỉnh Điện Biên"),
-    "Dak Nong": ("VN-72", "Tỉnh Đắk Nông"),
-    "Hau Giang": ("VN-73", "Tỉnh Hậu Giang"),
-    "Can Tho city": ("VN-CT", "Thành phố Cần Thơ"),
-    "Da Nang city": ("VN-DN", "Thành phố Đà Nẵng"),
-    "Ha Noi city": ("VN-HN", "Thành phố Hà Nội"),
-    "Hai Phong city": ("VN-HP", "Thành phố Hải Phòng"),
-    "Ho Chi Minh city": ("VN-SG", "Thành phố Hồ Chí Minh"),
-}
-
 BRAND_PATTERNS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"\bviettel\s*post\b|\bbưu cục viettel\b", re.I), "Viettel Post"),
     (re.compile(r"\bvn\s*post\b|\bvietnam\s*post\b|\bbưu điện\b", re.I), "VNPost"),
@@ -229,7 +156,6 @@ class ProvinceLookup:
             candidates.append(custom_path)
         else:
             candidates.append(repo_root / "public/data/boundaries/provinces.geojson")
-            candidates.append(DEFAULT_FALLBACK_BOUNDARIES)
 
         chosen: Path | None = None
         for cand in candidates:
@@ -238,7 +164,10 @@ class ProvinceLookup:
                 break
 
         if chosen is None:
-            raise FileNotFoundError("No province boundary GeoJSON found for regionCode lookup")
+            raise FileNotFoundError(
+                "34-province boundary GeoJSON (public/data/boundaries/provinces.geojson) not found; "
+                "run `node scripts/build-boundaries.mjs` first."
+            )
 
         data = json.loads(chosen.read_text(encoding="utf-8"))
         polygons: list[dict[str, Any]] = []
@@ -251,15 +180,11 @@ class ProvinceLookup:
             if gtype not in ("Polygon", "MultiPolygon") or not coords:
                 continue
 
-            if "code" in props and str(props["code"]).startswith("VN-"):
-                code = str(props["code"])
-                vi_name = str(props.get("name") or code)
-            else:
-                raw_name = str(props.get("Name") or "").strip()
-                mapped = FREE_GIS_PROVINCE_MAP.get(raw_name)
-                if mapped is None:
-                    continue
-                code, vi_name = mapped
+            raw_code = str(props.get("code") or "").strip()
+            if not re.fullmatch(r"\d{2}", raw_code):
+                continue
+            code = raw_code
+            vi_name = str(props.get("name") or code)
 
             poly_list = [coords] if gtype == "Polygon" else coords
             xs: list[float] = []
@@ -582,13 +507,23 @@ def run_extraction(pbf_path: Path, boundaries_path: Path | None, output_path: Pa
         encoding="utf-8",
     )
 
+    size_bytes = output_path.stat().st_size
+    if size_bytes >= 2 * 1024 * 1024:
+        raise RuntimeError(f"Output {output_path} exceeds 2 MB ({size_bytes} bytes)")
+
+    valid_codes = {item["code"] for item in lookup.polygons}
+    for feat in features:
+        rc = feat["properties"]["regionCode"]
+        if not re.fullmatch(r"\d{2}", rc) or rc not in valid_codes:
+            raise RuntimeError(f"Invalid POI regionCode: {rc}")
+
     elapsed = time.time() - t0
-    size_kb = output_path.stat().st_size / 1024
+    size_kb = size_bytes / 1024
     cat_counts = Counter(f["properties"]["category"] for f in features)
     prov_counts = Counter(f["properties"]["regionCode"] for f in features)
 
     print(
-        f"Extracted {len(features)} POIs in {elapsed:.2f}s -> {output_path} ({size_kb:.1f} KB)"
+        f"Extracted {len(features)} POIs across {len(prov_counts)} provinces in {elapsed:.2f}s -> {output_path} ({size_kb:.1f} KB)"
     )
     print(f"Categories: {dict(cat_counts)}")
     print(f"Top provinces: {prov_counts.most_common(10)}")

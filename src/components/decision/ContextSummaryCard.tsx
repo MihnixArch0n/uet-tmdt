@@ -37,9 +37,6 @@ function getTierLabel(
       return t.aiDialog.tierProvince;
     case 'ward':
       return t.aiDialog.tierWard;
-    case 'district':
-    default:
-      return t.aiDialog.tierDistrict;
   }
 }
 
@@ -134,7 +131,12 @@ export function ContextSummaryCard({
         }`
       : '';
 
-  const ebiValue = ecommerce.ebiScore !== null ? `${ecommerce.ebiScore}/100` : '';
+  const ebiValue =
+    ecommerce.ebiScore !== null
+      ? `${ecommerce.ebiScore}/100${
+          typeof ecommerce.ebiRank === 'number' ? ` (#${ecommerce.ebiRank}/34)` : ''
+        }`
+      : '';
   const incomeValue =
     ecommerce.avgMonthlyIncome !== null
       ? `${ecommerce.avgMonthlyIncome.toLocaleString('en-US')} VND`
@@ -143,6 +145,17 @@ export function ContextSummaryCard({
     ecommerce.avgOrderValue !== null
       ? `${ecommerce.avgOrderValue.toLocaleString('en-US')} VND`
       : '';
+  const isAovEstimated = Boolean(ecommerce.estimatedFields?.includes('avgOrderValue'));
+  const aovProv =
+    ecommerce.avgOrderValue === null
+      ? undefined
+      : isAovEstimated
+      ? {
+          label: t.aiDialog.provenanceEstimatedWeighted,
+          className:
+            'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800/50',
+        }
+      : undefined;
 
   const logisticsValue =
     poiSummary.logisticsCount !== null
@@ -159,19 +172,36 @@ export function ContextSummaryCard({
       className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900/70 p-3.5 space-y-3"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2 min-w-0">
+        <div className="flex items-center gap-2 min-w-0 flex-wrap">
           <MapPin className="w-4 h-4 text-indigo-500 shrink-0" />
           <span className="text-xs font-bold text-zinc-900 dark:text-zinc-100 truncate">
             {regionContext.name}
           </span>
           <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 border border-indigo-200/70 dark:border-indigo-800/60">
-            {tierLabel}
+            {regionContext.unitType ?? tierLabel}
           </span>
+          {typeof regionContext.areaKm2 === 'number' &&
+            Number.isFinite(regionContext.areaKm2) && (
+              <span className="text-[10px] font-mono text-zinc-500 dark:text-zinc-400">
+                {regionContext.areaKm2.toFixed(regionContext.areaKm2 < 100 ? 2 : 0)} km²
+              </span>
+            )}
         </div>
         <span className="text-[11px] font-medium text-zinc-500 dark:text-zinc-400">
           {t.aiDialog.systemContextTitle}
         </span>
       </div>
+
+      {regionContext.isWardParentReference && (
+        <div className="flex items-start gap-2 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200/70 dark:border-amber-800/40 px-3 py-2 text-xs text-amber-800 dark:text-amber-300">
+          <Info className="w-4 h-4 shrink-0 mt-0.5" />
+          <span>
+            {language === 'vi'
+              ? `Phường/Xã không có thống kê GSO/EBI riêng. Các chỉ số Dân số, EBI, Thu nhập dưới đây tham chiếu từ Tỉnh/Thành chủ quản (${regionContext.parentProvinceName ?? regionContext.parentCode ?? ''}); diện tích & POI phản ánh trực tiếp địa bàn.`
+              : `No ward-level GSO/EBI table exists. Population, EBI, and Income below reference the parent province (${regionContext.parentProvinceName ?? regionContext.parentCode ?? ''}), while area and POIs reflect this ward directly.`}
+          </span>
+        </div>
+      )}
 
       {regionContext.isNationalFallback && (
         <div className="flex items-start gap-2 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200/70 dark:border-amber-800/40 px-3 py-2 text-xs text-amber-800 dark:text-amber-300">
@@ -210,6 +240,7 @@ export function ContextSummaryCard({
           value={aovValue}
           isMissing={ecommerce.avgOrderValue === null}
           missingText={t.aiDialog.noData}
+          provenanceBadge={aovProv}
         />
         <MetricTile
           icon={<PackageCheck className="w-3.5 h-3.5 text-amber-500 shrink-0" />}

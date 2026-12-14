@@ -10,13 +10,15 @@ import {
 import type { ConsultationRegionContext } from '@/types/ai-consultant';
 
 const baseRegionContext: ConsultationRegionContext = {
-  code: 'VN-HN',
-  name: 'Hà Nội',
+  code: '01',
+  name: 'Thành phố Hà Nội',
   level: 'province',
+  areaKm2: 3359.84,
   isNationalFallback: false,
   demographics: {
-    population: 8435700,
-    density: 2511,
+    areaKm2: 3359.84,
+    population: 8857530,
+    density: 2636.3,
     genderRatio: { male: 49.6, female: 50.4 },
     ageGroups: {
       under18: 22.5,
@@ -26,16 +28,21 @@ const baseRegionContext: ConsultationRegionContext = {
     },
     urbanizationRate: 49.2,
     provenance: 'official',
+    estimatedFields: ['ageGroups'],
   },
   ecommerce: {
     ebiScore: 87.5,
-    avgMonthlyIncome: 8374000,
+    ebiRank: 2,
+    ebiSubIndices: { humanResourcesInfra: 92.4, b2c: 92.6, b2b: 79.9 },
+    avgMonthlyIncome: 8374250,
+    totalRetailSales: 780610.2,
     monthlyOnlineOrders: 4.9,
     avgOrderValue: 310000,
     topCategories: [
       { category: 'FMCG & Mỹ phẩm', marketShare: 31, growthRate: 29.8 },
     ],
     provenance: 'official',
+    estimatedFields: ['monthlyOnlineOrders', 'avgOrderValue', 'topCategories'],
   },
   poiSummary: {
     logisticsCount: 2,
@@ -54,9 +61,62 @@ function makeMessage(role: 'user' | 'assistant', text: string, idx: number) {
 }
 
 describe('validateAnalyzeRequest', () => {
+  it('accepts 3-tier fields (totalRetailSales, ebiRank, ebiSubIndices, estimatedFields, isWardParentReference) and rejects legacy district level', () => {
+    const validProv = validateAnalyzeRequest({
+      language: 'vi',
+      scenario: 'o2o_showroom',
+      regionContext: baseRegionContext,
+      siteEvaluation: null,
+      messages: [makeMessage('user', 'Generate report', 0)],
+    });
+    assert.equal(validProv.ok, true);
+    if (validProv.ok) {
+      assert.equal(validProv.data.regionContext.ecommerce.ebiRank, 2);
+      assert.equal(validProv.data.regionContext.ecommerce.totalRetailSales, 780610.2);
+      assert.deepEqual(validProv.data.regionContext.demographics.estimatedFields, ['ageGroups']);
+    }
+
+    const validWard = validateAnalyzeRequest({
+      language: 'vi',
+      scenario: 'o2o_showroom',
+      regionContext: {
+        ...baseRegionContext,
+        code: '00004',
+        name: 'Phường Ba Đình',
+        level: 'ward',
+        parentCode: '01',
+        parentProvinceName: 'Thành phố Hà Nội',
+        unitType: 'Phường',
+        areaKm2: 2.97,
+        isWardParentReference: true,
+      },
+      siteEvaluation: null,
+      messages: [makeMessage('user', 'Analyze ward', 0)],
+    });
+    assert.equal(validWard.ok, true);
+    if (validWard.ok) {
+      assert.equal(validWard.data.regionContext.isWardParentReference, true);
+    }
+
+    const legacyDistrict = validateAnalyzeRequest({
+      language: 'vi',
+      scenario: 'o2o_showroom',
+      regionContext: {
+        ...baseRegionContext,
+        level: 'district',
+      },
+      siteEvaluation: null,
+      messages: [makeMessage('user', 'Analyze district', 0)],
+    });
+    assert.equal(legacyDistrict.ok, false);
+    if (!legacyDistrict.ok) {
+      assert.equal(legacyDistrict.code, 'VALIDATION_ERROR');
+    }
+  });
+
   it('preserves null metrics without coercing them to 0', () => {
     const nullRegion: ConsultationRegionContext = {
-      code: 'VN-99',
+      code: '00004',
       name: 'Vùng thiếu dữ liệu',
       level: 'ward',
       isNationalFallback: false,

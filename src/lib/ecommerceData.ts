@@ -135,6 +135,44 @@ export function validateEcommerceRecords(data: unknown): {
     if (!Array.isArray(rec.topCategories)) {
       errors.push(`Record[${idx}].topCategories must be an array.`);
     }
+
+    if (
+      rec.ebiRank !== undefined &&
+      rec.ebiRank !== null &&
+      (typeof rec.ebiRank !== 'number' ||
+        !Number.isInteger(rec.ebiRank) ||
+        rec.ebiRank < 1 ||
+        rec.ebiRank > 34)
+    ) {
+      errors.push(`Record[${idx}].ebiRank must be undefined, null, or an integer between 1 and 34.`);
+    }
+
+    if (rec.ebiSubIndices !== undefined && rec.ebiSubIndices !== null) {
+      if (typeof rec.ebiSubIndices !== 'object' || Array.isArray(rec.ebiSubIndices)) {
+        errors.push(`Record[${idx}].ebiSubIndices must be undefined, null, or an object.`);
+      } else {
+        const sub = rec.ebiSubIndices as Record<string, unknown>;
+        for (const subKey of ['humanResourcesInfra', 'b2c', 'b2b'] as const) {
+          const val = sub[subKey];
+          if (
+            val !== null &&
+            (typeof val !== 'number' || !Number.isFinite(val) || val < 0 || val > 100)
+          ) {
+            errors.push(
+              `Record[${idx}].ebiSubIndices.${subKey} must be null or a number between 0 and 100.`
+            );
+          }
+        }
+      }
+    }
+
+    if (
+      rec.estimatedFields !== undefined &&
+      (!Array.isArray(rec.estimatedFields) ||
+        rec.estimatedFields.some((f) => typeof f !== 'string' || f.trim() === ''))
+    ) {
+      errors.push(`Record[${idx}].estimatedFields must be an array of non-empty strings.`);
+    }
   });
 
   return { valid: errors.length === 0, errors };
@@ -177,12 +215,12 @@ export function normalizeCategoryTag(rawCategory: string): ProductCategoryKey | 
 }
 
 /**
- * Infers administrative level from standard Vietnam GIS region code format.
+ * Infers administrative level from official post-01/07/2025 Vietnam GSO code format.
  */
 export function inferAdminLevelFromCode(code: string): AdminLevel {
   if (code === 'VN') return 'country';
-  if (code.startsWith('VN-')) return 'province';
-  if (/^\d{3}$/.test(code)) return 'district';
+  if (/^\d{2}$/.test(code)) return 'province';
+  if (/^\d{5}$/.test(code)) return 'ward';
   return 'ward';
 }
 

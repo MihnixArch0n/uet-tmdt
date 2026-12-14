@@ -1,30 +1,47 @@
 import { test, expect } from '../fixtures/app.fixture';
 import { DashboardPage } from '../pages/DashboardPage';
 
-test.describe('Administrative Drill-Down & DetailDrawer Inspection (E2E)', () => {
-  test('drills down from national view to province and district, inspects DetailDrawer metrics and Recharts, and resets via breadcrumb', async ({
+test.describe('3-Tier Administrative Drill-Down & No-Fabrication Ward DetailDrawer (E2E)', () => {
+  test('drills down Country -> Province (01) -> Ward (00004), enforces Ward No-Fabrication UI, jumps to parent province, and resets', async ({
     page,
     gotoApp,
   }) => {
+    const wardRequests: string[] = [];
+    page.on('response', (res) => {
+      if (res.url().includes('/data/boundaries/wards/') && res.status() === 200) {
+        wardRequests.push(res.url());
+      }
+    });
+
     const dashboard = new DashboardPage(page);
     await gotoApp('/');
 
-    // Wait for search index & map controls to hydrate
     await expect(dashboard.breadcrumbNav).toBeVisible();
     await expect(dashboard.breadcrumbRootButton).toBeVisible();
+    await expect(dashboard.adminLevelToggleButton).toHaveText(/34 Tỉnh\/Thành|34 Provinces/);
 
-    // 1. Search "Ha Noi" and select Thành phố Hà Nội (VN-HN)
+    // 1. Search "Ha Noi" and select Thành phố Hà Nội (01)
     await dashboard.searchAndSelect('Ha Noi', /Thành phố Hà Nội/);
 
-    // AdminBreadcrumb updates to show root -> Thành phố Hà Nội (plus Reset button = 3 buttons)
+    // Lazy-loads wards/01.geojson on province drill-down
+    await expect
+      .poll(() => wardRequests.some((u) => u.endsWith('/data/boundaries/wards/01.geojson')))
+      .toBe(true);
+
+    // AdminBreadcrumb updates to show Việt Nam -> Thành phố Hà Nội (+ Reset button = 3 buttons)
     await expect(
       dashboard.breadcrumbNav.getByRole('button', { name: /Thành phố Hà Nội/ })
     ).toBeVisible();
     await expect(dashboard.breadcrumbNav.getByRole('button')).toHaveCount(3);
+    await expect(
+      dashboard.breadcrumbNav.getByText(/Phường\/Xã|Ward/, { exact: true })
+    ).toBeVisible();
 
-    // DetailDrawer opens with VN-HN metadata, provenance pills, KPI grid, top categories, and Recharts
+    // DetailDrawer opens with official GSO 2025, EBI 2026 rank/sub-indices, and 63->34 transparency
     await expect(dashboard.detailDrawer).toBeVisible();
-    await expect(dashboard.detailDrawer.getByText('VN-HN', { exact: true })).toBeVisible();
+    await expect(dashboard.detailDrawer.getByText('01', { exact: true })).toBeVisible();
+    await expect(dashboard.detailDrawer.getByText('#2/34').first()).toBeVisible();
+    await expect(dashboard.detailDrawer.getByText(/Ước lượng \(63→34\)|Estimated \(63→34\)/).first()).toBeVisible();
     await expect(
       dashboard.detailDrawer.getByText(/Lớp 2 \(Dân số\)|Layer 2 \(Demographics\)/)
     ).toBeVisible();
@@ -32,8 +49,14 @@ test.describe('Administrative Drill-Down & DetailDrawer Inspection (E2E)', () =>
       dashboard.detailDrawer.getByText(/Lớp 3 \(Sức mua \/ EBI\)|Layer 3 \(EBI \/ Demand\)/)
     ).toBeVisible();
 
-    // KPI Grid checks (Population, EBI Score, Core Age 18-45, Urbanization, Avg Income, Total Retail Sales)
+    // KPI Grid + EBI 2026 Sub-Indices checks
     await expect(dashboard.detailDrawer.getByText(/87\.5\s*\/\s*100/)).toBeVisible();
+    await expect(
+      dashboard.detailDrawer.getByText(/Chỉ số thành phần EBI 2026|EBI 2026 Sub-Indices/)
+    ).toBeVisible();
+    await expect(
+      dashboard.detailDrawer.getByText(/Hạ tầng & Nhân lực|Infra & HR/)
+    ).toBeVisible();
     await expect(
       dashboard.detailDrawer.getByText(/Nhóm 18–45 tuổi|Core Age 18–45/)
     ).toBeVisible();
@@ -46,69 +69,91 @@ test.describe('Administrative Drill-Down & DetailDrawer Inspection (E2E)', () =>
     await expect(
       dashboard.detailDrawer.getByText(/Tổng mức bán lẻ HH & DV|Total Retail Sales/)
     ).toBeVisible();
+    await expect(dashboard.detailDrawer.getByText(/780\.6 nghìn tỷ đ|780\.6T VND/)).toBeVisible();
 
-    // Top online categories tags
-    await expect(
-      dashboard.detailDrawer.getByText(/Ngành hàng tiềm năng|Top Online Categories/)
-    ).toBeVisible();
-    await expect(dashboard.detailDrawer.getByText(/FMCG & Mỹ phẩm/)).toBeVisible();
-
-    // Recharts <svg> containers render inside DetailDrawer
+    // Recharts <svg> containers render inside Province DetailDrawer
     const charts = dashboard.detailDrawerCharts();
     await expect(charts.first()).toBeVisible();
     expect(await charts.count()).toBeGreaterThanOrEqual(3);
     await expect(charts.first().locator('svg').first()).toBeVisible();
 
-    // 2. Search and select district Quận Cầu Giấy (005) -> 3-tier breadcrumb
-    await dashboard.searchAndSelect('Cau Giay', /Quận Cầu Giấy/);
+    // 2. Search & select Phường Ba Đình (00004) -> Strict No-Fabrication Ward DetailDrawer
+    await dashboard.searchAndSelect('Phường Ba Đình', /Phường Ba Đình/);
 
+    // 3-tier breadcrumb stays [Việt Nam, Thành phố Hà Nội] + Reset (zero District tier!)
     await expect(
-      dashboard.breadcrumbNav.getByRole('button', { name: /Quận Cầu Giấy/ })
+      dashboard.breadcrumbNav.getByRole('button', { name: /Thành phố Hà Nội/ })
     ).toBeVisible();
-    // 3 tiers: Việt Nam -> Thành phố Hà Nội -> Quận Cầu Giấy (plus Reset button = 4 buttons)
-    await expect(dashboard.breadcrumbNav.getByRole('button')).toHaveCount(4);
-    await expect(dashboard.detailDrawer.getByText('005', { exact: true })).toBeVisible();
-    await expect(dashboard.detailDrawer.getByText(/94\.6\s*\/\s*100/)).toBeVisible();
+    await expect(dashboard.breadcrumbNav.getByRole('button')).toHaveCount(3);
+    await expect(
+      dashboard.breadcrumbNav.getByText(/Phường\/Xã|Ward/, { exact: true })
+    ).toBeVisible();
 
-    // 3. Reset to national overview via breadcrumb Reset button
+    await expect(dashboard.detailDrawer).toBeVisible();
+    await expect(dashboard.detailDrawer.getByText('Phường Ba Đình')).toBeVisible();
+    await expect(dashboard.detailDrawer.getByText('00004', { exact: true })).toBeVisible();
+    await expect(dashboard.detailDrawer.getByText(/Trực thuộc|Parent Province/)).toBeVisible();
+    await expect(dashboard.detailDrawer.getByText(/2[.,]97 km²/)).toBeVisible();
+    await expect(
+      dashboard.detailDrawer.getByText(/Hạ tầng Logistics & Bán lẻ thực tế tại địa bàn|Local Logistics & Retail POIs/)
+    ).toBeVisible();
+    await expect(
+      dashboard.detailDrawer.getByText(/Minh bạch dữ liệu cấp Phường \/ Xã \/ Đặc khu|Ward \/ Commune Data Transparency/)
+    ).toBeVisible();
+
+    // Strict No-Fabrication Ward UI Policy: NO Layer 2/3 KPIs and ZERO Recharts charts!
+    await expect(
+      dashboard.detailDrawer.getByText(/Điểm số EBI|EBI Score/)
+    ).toHaveCount(0);
+    await expect(
+      dashboard.detailDrawer.getByText(/Tổng mức bán lẻ HH & DV|Total Retail Sales/)
+    ).toHaveCount(0);
+    await expect(dashboard.detailDrawerCharts()).toHaveCount(0);
+
+    // 3. 1-click "Inspect Parent Province" button jumps cleanly back to Thành phố Hà Nội (01)
+    const inspectParentBtn = dashboard.detailDrawer.getByRole('button', {
+      name: /Xem thống kê cấp Tỉnh\/Thành chủ quản|Inspect Parent Province Analytics/i,
+    });
+    await expect(inspectParentBtn).toBeVisible();
+    await inspectParentBtn.click();
+
+    await expect(dashboard.detailDrawer.getByText('01', { exact: true })).toBeVisible();
+    await expect(dashboard.detailDrawer.getByText(/87\.5\s*\/\s*100/)).toBeVisible();
+    await expect(dashboard.detailDrawerCharts().first()).toBeVisible();
+
+    // 4. Reset to 34-province national overview via breadcrumb Reset button
     await dashboard.breadcrumbResetButton.click();
     await expect(dashboard.breadcrumbResetButton).toBeHidden();
     await expect(dashboard.adminLevelToggleButton).toBeVisible();
-    await expect(dashboard.adminLevelToggleButton).toHaveText(/63 Tỉnh\/Thành|63 Provinces/);
+    await expect(dashboard.adminLevelToggleButton).toHaveText(/34 Tỉnh\/Thành|34 Provinces/);
 
-    // 4. Toggle Country <-> 63 Provinces view in AdminBreadcrumb
+    // 5. Toggle Country <-> 34 Provinces view in AdminBreadcrumb
     await dashboard.adminLevelToggleButton.click();
     await expect(dashboard.adminLevelToggleButton).toHaveText(/Toàn quốc|Country/);
 
     await dashboard.adminLevelToggleButton.click();
-    await expect(dashboard.adminLevelToggleButton).toHaveText(/63 Tỉnh\/Thành|63 Provinces/);
+    await expect(dashboard.adminLevelToggleButton).toHaveText(/34 Tỉnh\/Thành|34 Provinces/);
   });
 
-  test('can drill to ward level (4 tiers) and return via root breadcrumb button', async ({
+  test('navigates cleanly back from ward selection via root breadcrumb button', async ({
     page,
     gotoApp,
   }) => {
     const dashboard = new DashboardPage(page);
     await gotoApp('/');
 
-    // Search and select Phường Nghĩa Đô (ward under Quận Cầu Giấy -> Hà Nội)
-    await dashboard.searchAndSelect('Nghia Do', /Phường Nghĩa Đô/);
+    await dashboard.searchAndSelect('Hoang Sa', /Đặc khu Hoàng Sa/);
 
-    // For a ward selection, AdminBreadcrumb shows its 3 parent tiers (Việt Nam -> Hà Nội -> Cầu Giấy) + ward badge
     await expect(
-      dashboard.breadcrumbNav.getByRole('button', { name: /Quận Cầu Giấy/ })
-    ).toBeVisible();
-    await expect(dashboard.breadcrumbNav.getByRole('button')).toHaveCount(4);
-    await expect(
-      dashboard.breadcrumbNav.getByText(/Phường\/Xã|Ward/, { exact: true })
+      dashboard.breadcrumbNav.getByRole('button', { name: /Thành phố Đà Nẵng/ })
     ).toBeVisible();
     await expect(dashboard.detailDrawer).toBeVisible();
-    await expect(dashboard.detailDrawer.getByText('Phường Nghĩa Đô')).toBeVisible();
-    await expect(dashboard.detailDrawer.getByText('00157', { exact: true })).toBeVisible();
+    await expect(dashboard.detailDrawer.getByText('Đặc khu Hoàng Sa')).toBeVisible();
+    await expect(dashboard.detailDrawer.getByText('20333', { exact: true })).toBeVisible();
+    await expect(dashboard.detailDrawerCharts()).toHaveCount(0);
 
-    // Ascend back to national overview via root breadcrumb button
     await dashboard.breadcrumbRootButton.click();
     await expect(dashboard.adminLevelToggleButton).toBeVisible();
-    await expect(dashboard.adminLevelToggleButton).toHaveText(/63 Tỉnh\/Thành|63 Provinces/);
+    await expect(dashboard.adminLevelToggleButton).toHaveText(/34 Tỉnh\/Thành|34 Provinces/);
   });
 });

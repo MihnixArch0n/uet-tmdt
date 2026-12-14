@@ -1,5 +1,10 @@
 import type { UIMessage } from 'ai';
-import type { AdminLevel, HotCategory } from '@/types/market';
+import type {
+  AdminLevel,
+  EbiSubIndices,
+  HotCategory,
+  WardUnitType,
+} from '@/types/market';
 
 /**
  * Target business scenario governing AI consultation framing and suggested follow-ups.
@@ -18,6 +23,7 @@ export type DataProvenance = 'official' | 'estimated' | 'missing';
  * Layer 2 demographic indicators with strict null-safety (never coerced to 0).
  */
 export interface ConsultationDemographics {
+  areaKm2?: number | null;
   population: number | null;
   density: number | null;
   genderRatio: { male: number | null; female: number | null } | null;
@@ -29,6 +35,7 @@ export interface ConsultationDemographics {
   } | null;
   urbanizationRate: number | null;
   provenance: DataProvenance;
+  estimatedFields?: string[];
 }
 
 /**
@@ -36,12 +43,18 @@ export interface ConsultationDemographics {
  */
 export interface ConsultationEcommerce {
   ebiScore: number | null;
+  ebiRank?: number | null;
+  ebiSubIndices?: EbiSubIndices | null;
   avgMonthlyIncome: number | null;
+  totalRetailSales?: number | null;
   monthlyOnlineOrders: number | null;
   avgOrderValue: number | null;
   topCategories: HotCategory[] | null;
   provenance: DataProvenance;
+  estimatedFields?: string[];
 }
+
+export type ConsultationEcommerceContext = ConsultationEcommerce;
 
 /**
  * Layer 4 logistics & retail POI coverage summary.
@@ -60,6 +73,11 @@ export interface ConsultationRegionContext {
   code: string;
   name: string;
   level: AdminLevel;
+  parentCode?: string;
+  parentProvinceName?: string;
+  areaKm2?: number | null;
+  unitType?: WardUnitType;
+  isWardParentReference?: boolean;
   isNationalFallback: boolean;
   demographics: ConsultationDemographics;
   ecommerce: ConsultationEcommerce;
