@@ -15,48 +15,31 @@ const fmt = formatMetricOrMissing;
 const scenarioTitle = (scenario: BusinessScenario, language: Language) =>
   getScenarioLabel(scenario, language, 'full');
 
-function provenanceNote(region: ConsultationRegionContext, language: Language): string {
+function contextNote(region: ConsultationRegionContext, language: Language): string | null {
   const flags = [
     region.demographics.provenance,
     region.ecommerce.provenance,
     region.poiSummary.provenance,
   ];
   const hasMissing = flags.includes('missing');
-  const hasEstimated = flags.includes('estimated');
-
-  const hasWeightedEstimates =
-    (region.demographics.estimatedFields?.length ?? 0) > 0 ||
-    (region.ecommerce.estimatedFields?.length ?? 0) > 0;
 
   if (language === 'vi') {
     if (region.isWardParentReference) {
-      return `Minh bạch cấp Phường/Xã: Không giả lập thống kê cấp Phường/Xã; các chỉ số dân số/EBI/thu nhập bên dưới là số liệu tham chiếu của Tỉnh/Thành chủ quản (${region.parentProvinceName ?? region.parentCode ?? ''}), còn diện tích và POI phản ánh trực tiếp địa bàn phường/xã.`;
-    }
-    if (hasMissing && hasEstimated) {
-      return 'Lưu ý độ tin cậy: Một phần dữ liệu là ước tính và có lớp chưa có dữ liệu.';
+      return `Lưu ý cấp Phường/Xã: Các chỉ số dân số, EBI và thu nhập bên dưới tham chiếu từ Tỉnh/Thành chủ quản (${region.parentProvinceName ?? region.parentCode ?? ''}); diện tích và POI phản ánh trực tiếp địa bàn.`;
     }
     if (hasMissing) {
-      return 'Lưu ý độ tin cậy: Một số lớp dữ liệu hiện ở trạng thái Chưa có dữ liệu — tránh suy diễn thành 0.';
+      return 'Lưu ý dữ liệu: Một số lớp dữ liệu hiện ở trạng thái Chưa có dữ liệu — không suy diễn thành 0.';
     }
-    if (hasEstimated || hasWeightedEstimates) {
-      return 'Nguồn dữ liệu: GSO 2025 & VECOM EBI 2026 chính thức, kèm một số chỉ tiêu ước lượng tỷ trọng dân số (63→34).';
-    }
-    return 'Nguồn dữ liệu: Số liệu chính thức đã chuẩn hóa.';
+    return null;
   }
 
   if (region.isWardParentReference) {
-    return `Ward transparency: Ward-level GSO/EBI figures are never fabricated; demographic & EBI metrics below serve as parent-province reference (${region.parentProvinceName ?? region.parentCode ?? ''}), while area and POIs reflect the ward directly.`;
-  }
-  if (hasMissing && hasEstimated) {
-    return 'Confidence note: Includes estimated figures alongside missing layers.';
+    return `Ward-level note: Demographic, EBI, and income metrics below reference the parent province (${region.parentProvinceName ?? region.parentCode ?? ''}), while area and POIs reflect this ward directly.`;
   }
   if (hasMissing) {
-    return 'Confidence note: Some data layers report No data — do not treat missing figures as 0.';
+    return 'Data note: Some data layers report No data — do not treat missing figures as 0.';
   }
-  if (hasEstimated || hasWeightedEstimates) {
-    return 'Data provenance: Official GSO 2025 & VECOM EBI 2026 indicators with 63→34 population-weighted estimates on selected fields.';
-  }
-  return 'Data provenance: Standardized official figures.';
+  return null;
 }
 
 /**
@@ -74,7 +57,7 @@ export function buildFallbackReport(params: {
   const ecom = regionContext.ecommerce;
   const poi = regionContext.poiSummary;
   const label = scenarioTitle(scenario, language);
-  const confidence = provenanceNote(regionContext, language);
+  const note = contextNote(regionContext, language);
 
   const popText = fmt(demo.population, language);
   const densityText = fmt(demo.density, language, language === 'vi' ? ' người/km²' : ' people/km²');
@@ -171,7 +154,7 @@ export function buildFallbackReport(params: {
       `## 1. Tóm tắt điều hành`,
       `- **Khu vực**: ${regionContext.name} (${regionContext.code}, cấp \`${regionContext.level}\`, diện tích **${areaText}**) — **Kịch bản**: ${label}.`,
       `- **Quy mô & Sức cầu đại diện**: Dân số **${popText}**, mật độ **${densityText}**, chỉ số EBI **${ebiText}**, tổng mức bán lẻ **${retailSalesText}**, AOV **${aovText}**.`,
-      `- ${confidence}`,
+      ...(note ? [`- ${note}`] : []),
       ``,
       `## 2. Đánh giá thị trường (Nhu cầu – Mong muốn – Sức cầu – Hành vi)`,
       `- **Nhu cầu (Needs)**: Quy mô dân số **${popText}** và tỷ lệ đô thị hóa **${urbanText}** phản ánh nền tảng nhu cầu tiêu dùng địa bàn (chỉ báo quy mô, không đồng nhất hoàn toàn với sức mua trực tuyến).`,
@@ -196,7 +179,7 @@ export function buildFallbackReport(params: {
     `## 1. Executive Summary`,
     `- **Region**: ${regionContext.name} (${regionContext.code}, tier \`${regionContext.level}\`, area **${areaText}**) — **Scenario**: ${label}.`,
     `- **Scale & Demand Proxies**: Population **${popText}**, density **${densityText}**, EBI **${ebiText}**, total retail sales **${retailSalesText}**, AOV **${aovText}**.`,
-    `- ${confidence}`,
+    ...(note ? [`- ${note}`] : []),
     ``,
     `## 2. Market Evaluation (Needs – Wants – Demand – Behavior)`,
     `- **Needs**: Population of **${popText}** and urbanization rate of **${urbanText}** establish baseline consumer scale (macro scale indicator, not 1:1 online demand).`,

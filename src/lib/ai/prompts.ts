@@ -4,7 +4,6 @@ import type {
   AnalyzeMode,
   BusinessScenario,
   ConsultationRegionContext,
-  DataProvenance,
   SiteEvaluationPayload,
 } from '@/types/ai-consultant';
 
@@ -13,17 +12,6 @@ const formatNumberOrMissing = formatMetricOrMissing;
 
 function sanitizePromptField(value: string): string {
   return value.replace(/[\r\n\t\u0000-\u001F\u007F]+/g, ' ').replace(/\s{2,}/g, ' ').trim();
-}
-
-function provenanceLabel(provenance: DataProvenance, language: Language): string {
-  if (language === 'vi') {
-    if (provenance === 'official') return 'Số liệu công bố chính thức';
-    if (provenance === 'estimated') return 'Số liệu ước tính/tổng hợp từ vùng mẫu';
-    return 'Chưa có dữ liệu';
-  }
-  if (provenance === 'official') return 'Official published figure';
-  if (provenance === 'estimated') return 'Estimated/interpolated from sample regions';
-  return 'Missing data';
 }
 
 function serializeContextBlock(
@@ -79,17 +67,14 @@ function serializeContextBlock(
     `- Area (km2): ${formatNumberOrMissing(areaValue, language, ' km2')}`,
     `- National Fallback Overview: ${region.isNationalFallback ? 'YES' : 'NO'}`,
     ``,
-    `[LAYER 2 — DEMOGRAPHICS (${provenanceLabel(demo.provenance, language)})]`,
+    `[LAYER 2 — DEMOGRAPHICS]`,
     `- Total Population: ${formatNumberOrMissing(demo.population, language)}`,
     `- Population Density: ${formatNumberOrMissing(demo.density, language, ' people/km2')}`,
     `- Gender Ratio: ${genderText}`,
     `- Age Groups: ${ageText}`,
     `- Urbanization Rate: ${formatNumberOrMissing(demo.urbanizationRate, language, '%')}`,
-    ...(demo.estimatedFields && demo.estimatedFields.length > 0
-      ? [`- Weighted 63->34 Estimated Fields: ${demo.estimatedFields.map(sanitizePromptField).join(', ')}`]
-      : []),
     ``,
-    `[LAYER 3 — PURCHASING POWER & E-COMMERCE (${provenanceLabel(ecom.provenance, language)})]`,
+    `[LAYER 3 — PURCHASING POWER & E-COMMERCE]`,
     `- Vietnam E-business Index (EBI): ${ecom.ebiScore !== null ? `${ecom.ebiScore}/100` : noData}${typeof ecom.ebiRank === 'number' ? ` (Rank #${ecom.ebiRank}/34)` : ''}`,
     `- EBI 2026 Sub-Indices: ${subIndicesText}`,
     `- Avg Monthly Income/Capita: ${formatNumberOrMissing(ecom.avgMonthlyIncome, language, ' VND/month')}`,
@@ -97,11 +82,8 @@ function serializeContextBlock(
     `- Monthly Online Orders/Consumer: ${formatNumberOrMissing(ecom.monthlyOnlineOrders, language, ' orders/month')}`,
     `- Average Order Value (AOV): ${formatNumberOrMissing(ecom.avgOrderValue, language, ' VND')}`,
     `- Top Product Categories: ${categoriesText}`,
-    ...(ecom.estimatedFields && ecom.estimatedFields.length > 0
-      ? [`- Weighted 63->34 Estimated Fields: ${ecom.estimatedFields.map(sanitizePromptField).join(', ')}`]
-      : []),
     ``,
-    `[LAYER 4 — LOGISTICS & RETAIL POIs (${provenanceLabel(poi.provenance, language)})]`,
+    `[LAYER 4 — LOGISTICS & RETAIL POIs]`,
     `- Has Demo POI Coverage: ${poi.hasPoiCoverage ? 'YES' : 'NO'}`,
     `- Logistics Hubs / Warehouses / Post Offices: ${formatNumberOrMissing(poi.logisticsCount, language)}`,
     `- Retail Competitors (Malls / Supermarkets): ${formatNumberOrMissing(poi.retailCount, language)}`,
@@ -165,19 +147,19 @@ export function buildConsultantInstructions(params: {
     language === 'vi'
       ? [
           `Bạn là Cố vấn Chiến lược TMĐT & GIS cao cấp của nền tảng AtlasIQ (Việt Nam).`,
-          `QUY TẮC BẮT BUỘC VỀ DỮ LIỆU & MINH BẠCH:`,
+          `QUY TẮC BẮT BUỘC VỀ DỮ LIỆU:`,
           `1. CHỈ sử dụng số liệu định lượng có trong [ACTIVE REGION CONTEXT], [LAYER 2-4] và [3-CONCENTRIC-RING SITE EVALUATION] bên dưới. Tuyệt đối KHÔNG tự bịa số liệu, KHÔNG suy diễn giá trị thiếu thành số 0.`,
           `2. Mọi chỉ số có giá trị "${noData}" phải được nêu rõ là "${noData}" và giải thích giới hạn độ tin cậy tương ứng.`,
-          `3. Phân biệt rõ số liệu công bố chính thức (GSO 2025, VECOM EBI 2026) và các trường ước lượng theo tỷ trọng dân số 63→34 (listed in Weighted 63->34 Estimated Fields). Nếu đang xem cấp Phường/Xã/Đặc khu (Ward Statistical Policy), KHÔNG trình bày số liệu cấp Tỉnh chủ quản như số liệu riêng của Phường/Xã.`,
+          `3. Nếu đang xem cấp Phường/Xã/Đặc khu (Ward Statistical Policy), KHÔNG trình bày số liệu cấp Tỉnh chủ quản như số liệu riêng của Phường/Xã.`,
           `4. Luôn xem Dân số & Mật độ (Lớp 2) và EBI/Thu nhập/AOV (Lớp 3) là các chỉ báo đại diện (demand proxies) cho sức cầu trực tuyến — KHÔNG đồng nhất quy mô dân số thô với sức mua TMĐT thực tế.`,
           `5. Ngôn ngữ đầu ra: 100% Tiếng Việt chuyên nghiệp, súc tích, dễ quét (heading Markdown và gạch đầu dòng).`,
         ]
       : [
           `You are a Senior E-Commerce & GIS Strategic Consultant on the AtlasIQ platform (Vietnam).`,
-          `MANDATORY GROUNDING & TRANSPARENCY RULES:`,
+          `MANDATORY DATA GROUNDING RULES:`,
           `1. ONLY cite quantitative metrics present in [ACTIVE REGION CONTEXT], [LAYER 2-4], and [3-CONCENTRIC-RING SITE EVALUATION] below. NEVER fabricate numbers and NEVER coerce "${noData}" to 0.`,
           `2. Any metric marked "${noData}" MUST be explicitly reported as "${noData}" along with its confidence limitation.`,
-          `3. Clearly distinguish official published figures (GSO 2025, VECOM EBI 2026) from 63->34 population-weighted estimated fields. When inspecting a Ward/Commune/Special Zone, NEVER present parent-province reference indicators as ward-level statistics.`,
+          `3. When inspecting a Ward/Commune/Special Zone, NEVER present parent-province reference indicators as ward-level statistics.`,
           `4. Treat Layer 2 demographics and Layer 3 EBI/income/AOV strictly as demand proxies for online purchasing power — NEVER equate raw population size with actual e-commerce demand.`,
           `5. Output language: 100% crisp, professional English formatted in scannable Markdown headings and bullet points.`,
         ];
@@ -201,13 +183,13 @@ export function buildConsultantInstructions(params: {
             `CHẾ ĐỘ HỎI ĐÁP NỐI TIẾP:`,
             `- Trả lời trực tiếp câu hỏi của người dùng dựa trên ngữ cảnh dữ liệu khu vực và kịch bản đang chọn mà không cần lặp lại toàn bộ báo cáo dài.`,
             `- Nếu câu hỏi lạc đề (không liên quan đến thị trường TMĐT, bán lẻ, logistics, hành vi khách hàng hoặc phân tích GIS tại khu vực đang chọn), hãy lịch sự từ chối và điều hướng người dùng quay lại các quyết định kinh doanh dựa trên dữ liệu của ${safeRegionName}.`,
-            `- Trả lời ngắn gọn, thực tế (3–6 gạch đầu dòng hoặc đoạn ngắn), giữ nguyên tính minh bạch đối với dữ liệu "${noData}".`,
+            `- Trả lời ngắn gọn, thực tế (3–6 gạch đầu dòng hoặc đoạn ngắn), không suy diễn giá trị "${noData}" thành số 0.`,
           ]
         : [
             `FOLLOW-UP Q&A MODE:`,
             `- Answer the user's follow-up question directly, grounded in the active region context and chosen business scenario, without repeating the entire initial report.`,
             `- If the question is off-topic (unrelated to e-commerce market strategy, retail, logistics, consumer behavior, or GIS analysis for the active region), politely redirect the user back to data-grounded decisions for ${safeRegionName}.`,
-            `- Keep answers concise and actionable (3–6 focused bullets or short paragraphs) while preserving strict "${noData}" transparency.`,
+            `- Keep answers concise and actionable (3–6 focused bullets or short paragraphs) without coercing "${noData}" values to 0.`,
           ];
 
     return [
