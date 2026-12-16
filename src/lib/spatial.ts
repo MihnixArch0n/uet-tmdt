@@ -28,6 +28,7 @@ export interface SiteScoringContextData {
 export interface ResolvedLocationMarketMetrics {
   regionCode: string | null;
   regionName: string | null;
+  regionNameEn: string | null;
   density: number | null;
   ebiScore: number | null;
 }
@@ -123,6 +124,7 @@ export function resolveLocationMarketMetrics(
     return {
       regionCode: null,
       regionName: null,
+      regionNameEn: null,
       density: 0,
       ebiScore: null,
     };
@@ -202,6 +204,7 @@ export function resolveLocationMarketMetrics(
     const matchedCodes: string[] = [];
     let primaryCode: string | null = null;
     let primaryName: string | null = null;
+    let primaryNameEn: string | null = null;
 
     for (const col of nonEmptyBoundaries) {
       for (const feat of col.features) {
@@ -234,11 +237,13 @@ export function resolveLocationMarketMetrics(
         if (inside) {
           const code = (feat.properties?.code as string | undefined) ?? null;
           const name = (feat.properties?.name as string | undefined) ?? null;
+          const nameEn = (feat.properties?.nameEn as string | undefined) ?? null;
           if (code) {
             matchedCodes.push(code);
             if (!primaryCode) {
               primaryCode = code;
               primaryName = name;
+              primaryNameEn = nameEn;
             }
           }
           break;
@@ -251,6 +256,7 @@ export function resolveLocationMarketMetrics(
       return {
         regionCode: null,
         regionName: null,
+        regionNameEn: null,
         density: 0,
         ebiScore: null,
       };
@@ -264,6 +270,7 @@ export function resolveLocationMarketMetrics(
     return {
       regionCode: primaryCode,
       regionName: primaryName,
+      regionNameEn: primaryNameEn,
       density: density ?? 0,
       ebiScore,
     };
@@ -282,6 +289,7 @@ export function resolveLocationMarketMetrics(
   return {
     regionCode: nationalDemo ? 'VN' : null,
     regionName: nationalDemo ? 'Việt Nam' : null,
+    regionNameEn: nationalDemo ? 'Vietnam' : null,
     density: isFinitePositiveOrZero(nationalDemo?.density)
       ? nationalDemo.density
       : 0,
@@ -451,6 +459,7 @@ export function analyzeSiteBuffer(
     : {
         regionCode: null,
         regionName: null,
+        regionNameEn: null,
         density: 0,
         ebiScore: null,
       };
@@ -588,6 +597,7 @@ export function analyzeSiteBuffer(
     isExclusionTriggered,
     resolvedRegionCode: resolved.regionCode,
     resolvedRegionName: resolved.regionName,
+    resolvedRegionNameEn: resolved.regionNameEn,
     resolvedDensity: resolved.density,
     resolvedEbiScore: resolved.ebiScore,
     rings,

@@ -20,6 +20,10 @@ import {
 } from 'lucide-react';
 import { useMapStore } from '@/store/useMapStore';
 import { useTranslation } from '@/lib/i18n/useTranslation';
+import {
+  getLocalizedRegionName,
+  getLocalizedWardUnitType,
+} from '@/lib/i18n/boundaryTranslations';
 import { loadAllRegionProperties, loadWardsForProvince } from '@/lib/boundaries';
 import { formatMetricValue, loadEcommerceIndex } from '@/lib/ecommerceData';
 import { loadCachedPois, loadDemographicsIndex } from '@/lib/siteDataCache';
@@ -214,6 +218,7 @@ export function DetailDrawer() {
   if (!selectedRegion || isCompareMode) return null;
 
   const missingLabel = getMissingDataLabel(language);
+  const regionDisplayName = getLocalizedRegionName(selectedRegion, language);
 
   // ===========================================================================
   // STRICT NO-FABRICATION WARD VIEW (FR-008)
@@ -224,15 +229,21 @@ export function DetailDrawer() {
     const parentBreadcrumb = parentCode
       ? breadcrumbTrail.find((b) => b.code === parentCode)
       : undefined;
-    const parentName =
-      parentRegionFromMap?.name ?? parentBreadcrumb?.name ?? parentCode ?? '';
-    const wardBadge = selectedRegion.unitType ?? t.drawer.levelWard;
+    const parentName = parentRegionFromMap
+      ? getLocalizedRegionName(parentRegionFromMap, language)
+      : parentBreadcrumb
+        ? getLocalizedRegionName(parentBreadcrumb, language)
+        : parentCode ?? '';
+    const wardBadge = selectedRegion.unitType
+      ? (getLocalizedWardUnitType(selectedRegion.unitType, language) ?? t.drawer.levelWard)
+      : t.drawer.levelWard;
 
     const handleInspectParentProvince = () => {
       if (!parentCode) return;
       const parentRegion: RegionProperties = parentRegionFromMap ?? {
         code: parentCode,
-        name: parentName || parentCode,
+        name: parentBreadcrumb?.name ?? parentCode,
+        ...(parentBreadcrumb?.nameEn ? { nameEn: parentBreadcrumb.nameEn } : {}),
         level: 'province',
         parentCode: 'VN',
         center: parentBreadcrumb?.center ?? selectedRegion.center,
@@ -247,7 +258,7 @@ export function DetailDrawer() {
 
     return (
       <aside
-        aria-label={selectedRegion.name}
+        aria-label={regionDisplayName}
         className="absolute top-4 bottom-4 left-4 w-[400px] max-w-[calc(100vw-2rem)] bg-white/95 dark:bg-zinc-900/95 backdrop-blur-md rounded-2xl shadow-2xl border border-zinc-200 dark:border-zinc-800 p-5 z-20 flex flex-col overflow-hidden transition-colors"
       >
         {/* Ward Header */}
@@ -262,7 +273,7 @@ export function DetailDrawer() {
               </span>
             </div>
             <h2 className="text-lg font-bold text-zinc-900 dark:text-zinc-100 mt-1.5 truncate">
-              {selectedRegion.name}
+              {regionDisplayName}
             </h2>
             {parentName && (
               <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5 truncate">
@@ -425,7 +436,7 @@ export function DetailDrawer() {
 
   return (
     <aside
-      aria-label={selectedRegion.name}
+      aria-label={regionDisplayName}
       className="absolute top-4 bottom-4 left-4 w-[400px] max-w-[calc(100vw-2rem)] bg-white/95 dark:bg-zinc-900/95 backdrop-blur-md rounded-2xl shadow-2xl border border-zinc-200 dark:border-zinc-800 p-5 z-20 flex flex-col overflow-hidden transition-colors"
     >
       {/* Header */}
@@ -449,7 +460,7 @@ export function DetailDrawer() {
             )}
           </div>
           <h2 className="text-lg font-bold text-zinc-900 dark:text-zinc-100 mt-1.5 truncate">
-            {selectedRegion.name}
+            {regionDisplayName}
           </h2>
           {hasArea && (
             <p className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-0.5">

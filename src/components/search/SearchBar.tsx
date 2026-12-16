@@ -6,7 +6,11 @@ import type { DemographicMetric, EcommerceMetric, RegionProperties } from '@/typ
 import type { RegionSearchEntry } from '@/types/boundaries';
 import { useMapStore } from '@/store/useMapStore';
 import { useTranslation } from '@/lib/i18n/useTranslation';
-import { getBoundaryTranslations } from '@/lib/i18n/boundaryTranslations';
+import {
+  getBoundaryTranslations,
+  getLocalizedRegionName,
+  getLocalizedWardUnitType,
+} from '@/lib/i18n/boundaryTranslations';
 import {
   buildSearchIndex,
   createRegionSearchFuse,
@@ -23,6 +27,7 @@ const QUICK_ACCESS_CODES = ['01', '79', '48', '31', '92'];
 
 export function SearchBar() {
   const [query, setQuery] = useState('');
+  const [selectedEntry, setSelectedEntry] = useState<RegionSearchEntry | null>(null);
   const [isOpen, setIsOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
   const [entries, setEntries] = useState<RegionSearchEntry[]>([]);
@@ -85,8 +90,12 @@ export function SearchBar() {
     [searchableEntries]
   );
 
+  const displayQuery = selectedEntry
+    ? getLocalizedRegionName(selectedEntry, language)
+    : query;
+
   const results = useMemo<RegionSearchEntry[]>(() => {
-    const trimmed = query.trim();
+    const trimmed = displayQuery.trim();
     if (!trimmed) {
       const byCode = new Map(searchableEntries.map((e) => [e.code, e]));
       return QUICK_ACCESS_CODES.map((code) => byCode.get(code)).filter(
@@ -94,7 +103,7 @@ export function SearchBar() {
       );
     }
     return searchRegions(fuse, trimmed, 8);
-  }, [searchableEntries, fuse, query]);
+  }, [searchableEntries, fuse, displayQuery]);
 
   const clampedActiveIndex =
     results.length > 0 ? Math.min(activeIndex, results.length - 1) : 0;
@@ -103,6 +112,7 @@ export function SearchBar() {
     const region: RegionProperties = allRegions[entry.code] ?? {
       code: entry.code,
       name: entry.name,
+      ...(entry.nameEn ? { nameEn: entry.nameEn } : {}),
       level: entry.level,
       parentCode: entry.parentCode,
       center: entry.center,
@@ -129,7 +139,8 @@ export function SearchBar() {
       drillDownTo(region, nextLevel, zoom, trail);
     }
 
-    setQuery(entry.name);
+    setSelectedEntry(entry);
+    setQuery(getLocalizedRegionName(entry, language));
     setIsOpen(false);
     setActiveIndex(0);
   };
@@ -161,7 +172,7 @@ export function SearchBar() {
     }
   };
 
-  const showDropdown = isOpen && (query.trim().length > 0 || results.length > 0);
+  const showDropdown = isOpen && (displayQuery.trim().length > 0 || results.length > 0);
   const activeOptionId =
     showDropdown && results[clampedActiveIndex]
       ? `region-search-option-${results[clampedActiveIndex].code}`
@@ -176,9 +187,10 @@ export function SearchBar() {
           role="combobox"
           aria-controls="region-search-listbox"
           aria-activedescendant={activeOptionId}
-          value={query}
+          value={displayQuery}
           onFocus={() => setIsOpen(true)}
           onChange={(e) => {
+            setSelectedEntry(null);
             setQuery(e.target.value);
             setActiveIndex(0);
             setIsOpen(true);
@@ -190,10 +202,11 @@ export function SearchBar() {
           aria-autocomplete="list"
           className="w-full h-9 pl-9 pr-8 py-0 bg-zinc-100 dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 placeholder-zinc-400 rounded-xl text-sm border border-transparent focus:border-indigo-500 focus:bg-white dark:focus:bg-zinc-900 focus:outline-none transition-all"
         />
-        {query && (
+        {displayQuery && (
           <button
             type="button"
             onClick={() => {
+              setSelectedEntry(null);
               setQuery('');
               setActiveIndex(0);
               setIsOpen(true);
@@ -221,8 +234,18 @@ export function SearchBar() {
               <div className="max-h-72 overflow-y-auto divide-y divide-zinc-100 dark:divide-zinc-800/80">
                 {results.map((entry, idx) => {
                   const isActive = idx === clampedActiveIndex;
-                  const mergedFromList = entry.mergedFrom ?? [];
-                  const tierLabel = entry.unitType ?? bt.search.tierLabels[entry.level];
+                  const mergedFromList =
+                    (language === 'en' && entry.mergedFromEn?.length
+                      ? entry.mergedFromEn
+                      : entry.mergedFrom) ?? [];
+                  const tierLabel = entry.unitType
+                    ? (getLocalizedWardUnitType(entry.unitType, language) ?? bt.search.tierLabels[entry.level])
+                    : bt.search.tierLabels[entry.level];
+                  const entryName = getLocalizedRegionName(entry, language);
+                  const parentLabel =
+                    language === 'en'
+                      ? (entry.parentNameEn ?? entry.parentName)
+                      : entry.parentName;
 
                   return (
                     <button
@@ -244,11 +267,11 @@ export function SearchBar() {
                         <MapPin className="w-3.5 h-3.5 text-indigo-500 mt-0.5 shrink-0" />
                         <div className="min-w-0">
                           <div className="font-medium text-zinc-900 dark:text-zinc-100 truncate">
-                            {entry.name}
+                            {entryName}
                           </div>
                           <div className="flex items-center gap-1.5 flex-wrap text-[11px] text-zinc-500 dark:text-zinc-400">
-                            {entry.parentName && (
-                              <span className="truncate">{entry.parentName}</span>
+                            {parentLabel && (
+                              <span className="truncate">{parentLabel}</span>
                             )}
                             {entry.level === 'ward' &&
                               typeof entry.areaKm2 === 'number' &&

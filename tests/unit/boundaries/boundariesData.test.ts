@@ -17,6 +17,10 @@ import {
   resolveDrillStateForRegion,
   searchRegions,
 } from '@/lib/boundaries';
+import {
+  getLocalizedRegionName,
+  getLocalizedWardUnitType,
+} from '@/lib/i18n/boundaryTranslations';
 
 const ROOT_DIR = process.cwd();
 const BOUNDARIES_DIR = path.join(ROOT_DIR, 'public', 'data', 'boundaries');
@@ -108,16 +112,32 @@ describe('Layer 1 Boundaries — 34 provinces, 3,321 wards, lazy partitioning & 
     }
     assert.equal(provinceByCode.size, 34);
 
-    // Normalized VPD province names for 22, 24, 75
-    assert.equal(provinceByCode.get('22')?.name, 'Tỉnh Quảng Ninh');
-    assert.equal(provinceByCode.get('24')?.name, 'Tỉnh Bắc Ninh');
-    assert.equal(provinceByCode.get('75')?.name, 'Tỉnh Đồng Nai');
+    // VPD v5.2.0 official 9 Cities + 25 Provinces = 34 provincial units
+    assert.equal(countryGeo.features[0]?.properties?.nameEn, 'Vietnam');
+    assert.equal(provinceByCode.get('01')?.nameEn, 'Hanoi City');
+    assert.equal(provinceByCode.get('22')?.name, 'Thành phố Quảng Ninh');
+    assert.equal(provinceByCode.get('22')?.nameEn, 'Quang Ninh City');
+    assert.equal(provinceByCode.get('24')?.name, 'Thành phố Bắc Ninh');
+    assert.equal(provinceByCode.get('24')?.nameEn, 'Bac Ninh City');
+    assert.equal(provinceByCode.get('31')?.nameEn, 'Hai Phong City');
+    assert.equal(provinceByCode.get('75')?.name, 'Thành phố Đồng Nai');
+    assert.equal(provinceByCode.get('75')?.nameEn, 'Dong Nai City');
+
+    const cityCountVi = [...provinceByCode.values()].filter((p) => p.name.startsWith('Thành phố ')).length;
+    const tinhCountVi = [...provinceByCode.values()].filter((p) => p.name.startsWith('Tỉnh ')).length;
+    const cityCountEn = [...provinceByCode.values()].filter((p) => p.nameEn?.endsWith(' City')).length;
+    const provCountEn = [...provinceByCode.values()].filter((p) => p.nameEn?.endsWith(' Province')).length;
+    assert.equal(cityCountVi, 9);
+    assert.equal(tinhCountVi, 25);
+    assert.equal(cityCountEn, 9);
+    assert.equal(provCountEn, 25);
 
     // Every province has a matching lazy ward file
     assert.deepEqual([...wardCollectionsByProvince.keys()].sort(), [...provinceByCode.keys()].sort());
 
     const wardCodes = new Set<string>();
     const unitCounts = { Phường: 0, Xã: 0, 'Đặc khu': 0 };
+    const unitEnSuffix = { Phường: ' Ward', Xã: ' Commune', 'Đặc khu': ' Special Zone' } as const;
     for (const [provCode, fc] of wardCollectionsByProvince.entries()) {
       assert.ok(fc.features.length > 0, `Province ${provCode} must have >= 1 ward`);
       for (const feat of fc.features) {
@@ -130,6 +150,14 @@ describe('Layer 1 Boundaries — 34 provinces, 3,321 wards, lazy partitioning & 
 
         if (props.unitType && props.unitType in unitCounts) {
           unitCounts[props.unitType] += 1;
+          assert.ok(
+            props.name.startsWith(`${props.unitType} `),
+            `Ward ${props.code} VI name prefix mismatch: ${props.name}`
+          );
+          assert.ok(
+            props.nameEn?.endsWith(unitEnSuffix[props.unitType]),
+            `Ward ${props.code} EN name suffix mismatch: ${props.nameEn}`
+          );
         }
       }
     }
@@ -139,6 +167,11 @@ describe('Layer 1 Boundaries — 34 provinces, 3,321 wards, lazy partitioning & 
     assert.equal(unitCounts['Xã'], 2599);
     assert.equal(unitCounts['Đặc khu'], 13);
 
+    const wards20 = wardCollectionsByProvince.get('20');
+    const bacSon = wards20?.features.find((f) => f.properties?.code === '06325');
+    assert.equal(bacSon?.properties?.name, 'Xã Bắc Sơn');
+    assert.equal(bacSon?.properties?.nameEn, 'Bac Son Commune');
+
     // Parity between 35-record statistical datasets and country + 34 provinces
     const expectedStatCodes = new Set(['VN', ...provinceByCode.keys()]);
     const demoCodes = new Set(demographics.map((d) => d.code));
@@ -147,18 +180,26 @@ describe('Layer 1 Boundaries — 34 provinces, 3,321 wards, lazy partitioning & 
     assert.deepEqual([...demoCodes].sort(), [...expectedStatCodes].sort());
     assert.deepEqual([...ecomCodes].sort(), [...expectedStatCodes].sort());
 
-    // Every mapping_63_to_34 entry resolves to one of the 34 provinces
+    // Every mapping_63_to_34 entry resolves to one of the 34 provinces and carries English labels
     for (const entry of mapping63To34) {
       assert.ok(
         provinceByCode.has(entry.new34Code),
         `Invalid new34Code "${entry.new34Code}" for legacy ${entry.code}`
       );
+      assert.ok(entry.nameEn && entry.nameEn.length > 0, `Missing nameEn for ${entry.code}`);
+      assert.ok(
+        entry.new34NameEn && entry.new34NameEn.length > 0,
+        `Missing new34NameEn for ${entry.code}`
+      );
     }
 
-    // search_index.json covers 1 country + 34 provinces + 3,321 wards = 3,356 unique codes
+    // search_index.json covers 1 country + 34 provinces + 3,321 wards = 3,356 unique codes with nameEn
     const indexCodes = new Set(searchIndex.map((e) => e.code));
     assert.equal(indexCodes.size, 3356);
     assert.ok(indexCodes.has('VN'));
+    for (const e of searchIndex) {
+      assert.ok(e.nameEn && e.nameEn.length > 0, `Missing nameEn in search_index for ${e.code}`);
+    }
     for (const c of provinceByCode.keys()) assert.ok(indexCodes.has(c));
     for (const c of wardCodes) assert.ok(indexCodes.has(c));
   });
@@ -232,12 +273,14 @@ describe('Layer 1 Boundaries — 34 provinces, 3,321 wards, lazy partitioning & 
 
     assert.ok(hoangSaWard, 'Đặc khu Hoàng Sa (20333) must exist in wards/48.geojson');
     assert.equal(hoangSaWard.properties?.name, 'Đặc khu Hoàng Sa');
+    assert.equal(hoangSaWard.properties?.nameEn, 'Hoang Sa Special Zone');
     assert.equal(hoangSaWard.properties?.unitType, 'Đặc khu');
     assert.equal(hoangSaWard.properties?.parentCode, '48');
     assert.ok(getAllRings(hoangSaWard.geometry).length > 0);
 
     assert.ok(truongSaWard, 'Đặc khu Trường Sa (22736) must exist in wards/56.geojson');
     assert.equal(truongSaWard.properties?.name, 'Đặc khu Trường Sa');
+    assert.equal(truongSaWard.properties?.nameEn, 'Truong Sa Special Zone');
     assert.equal(truongSaWard.properties?.unitType, 'Đặc khu');
     assert.equal(truongSaWard.properties?.parentCode, '56');
     assert.ok(getAllRings(truongSaWard.geometry).length > 0);
@@ -282,6 +325,30 @@ describe('Vietnamese Normalization, 63<->34 Fuzzy Search & 3-Tier Drill-Down Res
 
     const anGiangRes = searchRegions(fuse, 'An Giang');
     assert.ok(anGiangRes.some((r) => r.code === '91'));
+
+    // English queries and mergedFromEn checks
+    assert.equal(searchRegions(fuse, 'Quang Ninh City')[0]?.code, '22');
+    assert.equal(searchRegions(fuse, 'Bac Ninh City')[0]?.code, '24');
+    assert.equal(searchRegions(fuse, 'Dong Nai City')[0]?.code, '75');
+    assert.equal(searchRegions(fuse, 'Hoang Sa Special Zone')[0]?.code, '20333');
+    assert.equal(searchRegions(fuse, 'Ba Dinh Ward')[0]?.code, '00004');
+    assert.ok(searchRegions(fuse, 'Binh Duong Province').some((r) => r.code === '79'));
+
+    const enrichedByCode = new Map(enriched.map((e) => [e.code, e]));
+    assert.equal(enrichedByCode.get('22')?.mergedFrom, undefined);
+    assert.deepEqual(enrichedByCode.get('24')?.mergedFromEn, ['Bac Giang Province']);
+    assert.deepEqual(enrichedByCode.get('75')?.mergedFromEn, ['Binh Phuoc Province']);
+    assert.ok(enrichedByCode.get('79')?.mergedFromEn?.includes('Binh Duong Province'));
+
+    // Localization helpers (with explicit nameEn and fallback formatting)
+    assert.equal(getLocalizedRegionName({ name: 'Thành phố Hà Nội', nameEn: 'Hanoi City' }, 'vi'), 'Thành phố Hà Nội');
+    assert.equal(getLocalizedRegionName({ name: 'Thành phố Hà Nội', nameEn: 'Hanoi City' }, 'en'), 'Hanoi City');
+    assert.equal(getLocalizedRegionName({ name: 'Tỉnh Cao Bằng' }, 'en'), 'Cao Bang Province');
+    assert.equal(getLocalizedRegionName({ name: 'Đặc khu Hoàng Sa' }, 'en'), 'Hoang Sa Special Zone');
+    assert.equal(getLocalizedWardUnitType('Phường', 'en'), 'Ward');
+    assert.equal(getLocalizedWardUnitType('Xã', 'en'), 'Commune');
+    assert.equal(getLocalizedWardUnitType('Đặc khu', 'en'), 'Special Zone');
+    assert.equal(getLocalizedWardUnitType('Đặc khu', 'vi'), 'Đặc khu');
   });
 
   it('builds search index from GeoJSON collections and resolves 3-tier drill states cleanly', () => {

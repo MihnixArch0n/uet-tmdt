@@ -293,4 +293,49 @@ test.describe('Shell Layout, i18n & Theme Persistence', () => {
       }
     }
   });
+
+  test('localizes 3-tier administrative names and unit badges across SearchBar, AdminBreadcrumb, and DetailDrawer in EN mode', async ({
+    page,
+    gotoApp,
+  }) => {
+    await gotoApp('/');
+    const dashboard = new DashboardPage(page);
+
+    await dashboard.switchLanguage('en');
+
+    // Quick-access dropdown & search results display English names and "Province / City" badge
+    await dashboard.searchInput.click();
+    await expect(dashboard.searchListbox).toContainText('Hanoi City');
+    await expect(dashboard.searchListbox).toContainText('Ho Chi Minh City');
+    await expect(dashboard.searchListbox).toContainText('Province / City');
+    await expect(dashboard.searchListbox).not.toContainText('Thành phố Hà Nội');
+
+    // Select newly promoted 2026 city (Quang Ninh - 22)
+    await dashboard.searchAndSelect('Quang Ninh', /Quang Ninh City/);
+    await expect(dashboard.detailDrawer).toContainText('Quang Ninh City');
+    await expect(dashboard.detailDrawer).toContainText('Province / City');
+    await expect(dashboard.detailDrawer).not.toContainText('Tỉnh Quảng Ninh');
+    await expect(dashboard.breadcrumbNav).toContainText('Vietnam');
+    await expect(dashboard.breadcrumbNav).toContainText('Quang Ninh City');
+
+    // Select Ward (00004 - Ba Dinh Ward)
+    await dashboard.searchAndSelect('Ba Dinh Ward', /Ba Dinh Ward/);
+    await expect(dashboard.detailDrawer).toContainText('Ba Dinh Ward');
+    await expect(dashboard.detailDrawer).toContainText('Hanoi City');
+    await expect(dashboard.detailDrawer.getByText('Ward', { exact: true })).toBeVisible();
+    await expect(dashboard.detailDrawer).not.toContainText('Phường Ba Đình');
+
+    // Select Special Zone (20333 - Hoang Sa Special Zone)
+    await dashboard.searchAndSelect('Hoang Sa Special Zone', /Hoang Sa Special Zone/);
+    await expect(dashboard.detailDrawer).toContainText('Hoang Sa Special Zone');
+    await expect(dashboard.detailDrawer).toContainText('Da Nang City');
+    await expect(dashboard.detailDrawer.getByText('Special Zone', { exact: true })).toBeVisible();
+    await expect(dashboard.detailDrawer).not.toContainText('Đặc khu');
+
+    // Switch back to Vietnamese and verify restoration
+    await dashboard.switchLanguage('vi');
+    await expect(dashboard.detailDrawer).toContainText('Đặc khu Hoàng Sa');
+    await expect(dashboard.detailDrawer).toContainText('Thành phố Đà Nẵng');
+    await expect(dashboard.breadcrumbNav).toContainText('Việt Nam');
+  });
 });

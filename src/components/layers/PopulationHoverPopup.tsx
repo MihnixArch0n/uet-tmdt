@@ -5,6 +5,7 @@ import { Popup, useMap } from 'react-map-gl/maplibre';
 import type { MapLayerMouseEvent } from 'maplibre-gl';
 import { useMapStore } from '@/store/useMapStore';
 import { useTranslation } from '@/lib/i18n/useTranslation';
+import { getLocalizedRegionName } from '@/lib/i18n/boundaryTranslations';
 import {
   DemographicRecord,
   formatCount,
@@ -18,6 +19,7 @@ interface HoverInfo {
   longitude: number;
   latitude: number;
   name: string;
+  nameEn?: string;
   code: string;
   population: number | null;
   density: number | null;
@@ -123,6 +125,9 @@ export function PopulationHoverPopup({ activeLayerId, demoByCode }: PopulationHo
         longitude: e.lngLat.lng,
         latitude: e.lngLat.lat,
         name: String(props.name ?? code),
+        ...(typeof props.nameEn === 'string' && props.nameEn
+          ? { nameEn: props.nameEn }
+          : {}),
         code,
         population: isFiniteNumber(record?.population) ? record.population : null,
         density: isFiniteNumber(record?.density) ? record.density : null,
@@ -164,7 +169,7 @@ export function PopulationHoverPopup({ activeLayerId, demoByCode }: PopulationHo
       <div className="w-56 rounded-xl bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100 border border-zinc-200 dark:border-zinc-700 shadow-lg p-3 text-xs">
         <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-zinc-200 dark:border-zinc-700">
           <span className="font-semibold text-zinc-900 dark:text-zinc-100 truncate">
-            {hoverInfo.name}
+            {getLocalizedRegionName(hoverInfo, language)}
           </span>
           <span className="text-[10px] font-mono text-zinc-500 dark:text-zinc-400 shrink-0">
             {hoverInfo.code}

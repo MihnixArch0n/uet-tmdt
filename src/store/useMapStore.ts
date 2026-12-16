@@ -172,6 +172,7 @@ const DEFAULT_VIEW_STATE: ViewState = {
 const ROOT_BREADCRUMB: BreadcrumbItem = {
   code: 'VN',
   name: 'Việt Nam',
+  nameEn: 'Vietnam',
   level: 'country',
   center: COUNTRY_DEFAULT_CENTER,
   zoom: COUNTRY_DEFAULT_ZOOM,
@@ -472,6 +473,7 @@ export const useMapStore = create<MapStore>((set) => ({
         const entry: BreadcrumbItem = {
           code: region.code,
           name: region.name,
+          ...(region.nameEn ? { nameEn: region.nameEn } : {}),
           level: region.level,
           center: region.center,
           zoom: resolvedZoom,

@@ -177,9 +177,14 @@ export function SiteSelectionTool() {
                 {activeResult && (
                   <span className="inline-flex items-center gap-1 text-[11px] text-amber-800/80 dark:text-amber-300/80 truncate">
                     <MapPin className="w-3 h-3 shrink-0" />
-                    {activeResult.resolvedRegionName ??
-                      activeResult.resolvedRegionCode ??
-                      st.nationalFallback}
+                    {language === 'en'
+                      ? (activeResult.resolvedRegionNameEn ??
+                        activeResult.resolvedRegionName ??
+                        activeResult.resolvedRegionCode ??
+                        st.nationalFallback)
+                      : (activeResult.resolvedRegionName ??
+                        activeResult.resolvedRegionCode ??
+                        st.nationalFallback)}
                   </span>
                 )}
               </div>

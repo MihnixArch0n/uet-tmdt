@@ -41,6 +41,7 @@ export interface ConcentricSiteAnalysisResult extends SiteAnalysisResult {
   isExclusionTriggered: boolean; // true when estimatedPopulation < 5000
   resolvedRegionCode: string | null;
   resolvedRegionName: string | null;
+  resolvedRegionNameEn?: string | null;
   resolvedDensity: number | null;
   resolvedEbiScore: number | null;
   rings: [RingBreakdown, RingBreakdown, RingBreakdown];

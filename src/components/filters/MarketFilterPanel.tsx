@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Filter, SlidersHorizontal, RotateCcw, MapPin } from 'lucide-react';
 import { useMapStore } from '@/store/useMapStore';
 import { useTranslation } from '@/lib/i18n/useTranslation';
+import { getLocalizedRegionName } from '@/lib/i18n/boundaryTranslations';
 import {
   DemographicMetric,
   EcommerceMetric,
@@ -329,7 +330,8 @@ export function MarketFilterPanel() {
             ) : (
               <div className="max-h-40 overflow-y-auto space-y-1 pr-1">
                 {filterResult.matchingRecords.slice(0, 34).map((rec) => {
-                  const label = regionsByCode[rec.code]?.name ?? rec.code;
+                  const region = regionsByCode[rec.code];
+                  const label = region ? getLocalizedRegionName(region, language) : rec.code;
                   return (
                     <button
                       key={rec.code}

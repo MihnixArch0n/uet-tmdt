@@ -181,6 +181,10 @@ export function extractRegionProperties(
     center: parseCenter(props.center, fallbackCenter),
   };
 
+  if (typeof props.nameEn === 'string' && props.nameEn.trim().length > 0) {
+    region.nameEn = props.nameEn.trim();
+  }
+
   if (typeof props.areaKm2 === 'number' && Number.isFinite(props.areaKm2)) {
     region.areaKm2 = props.areaKm2;
   } else if (props.areaKm2 === null) {
@@ -397,6 +401,7 @@ export async function loadAllRegionProperties(): Promise<Record<string, RegionPr
         const region: RegionProperties = {
           code: entry.code,
           name: entry.name,
+          ...(entry.nameEn ? { nameEn: entry.nameEn } : {}),
           level,
           parentCode: entry.parentCode,
           center: parseCenter(entry.center),
@@ -493,10 +498,24 @@ function resolveMappingsForProvince(
 }
 
 function buildAliasesAndMergedFrom(
-  region: { code: string; name: string; level: AdminLevel; aliases?: string[] },
+  region: {
+    code: string;
+    name: string;
+    nameEn?: string;
+    level: AdminLevel;
+    aliases?: string[];
+  },
   matchedMappings: Province63To34Entry[]
-): { aliases: string[]; normalizedAliases: string[]; mergedFrom?: string[] } {
+): {
+  aliases: string[];
+  normalizedAliases: string[];
+  mergedFrom?: string[];
+  mergedFromEn?: string[];
+} {
   const aliases = new Set<string>(region.aliases ?? []);
+  if (region.nameEn) {
+    aliases.add(region.nameEn);
+  }
   const stripped = stripAdminPrefix(region.name);
   if (stripped && stripped !== region.name) {
     aliases.add(stripped);
@@ -510,18 +529,22 @@ function buildAliasesAndMergedFrom(
   }
 
   const mergedFromSet = new Set<string>();
-  const normRegionName = normalizeVietnameseText(region.name);
+  const mergedFromEnSet = new Set<string>();
+  const normCoreRegionName = normalizeVietnameseText(stripAdminPrefix(region.name));
 
   for (const m of matchedMappings) {
     if (m.nameVi) {
       aliases.add(m.nameVi);
       const strippedLegacy = stripAdminPrefix(m.nameVi);
       if (strippedLegacy) aliases.add(strippedLegacy);
-      if (normalizeVietnameseText(m.nameVi) !== normRegionName) {
+      if (normalizeVietnameseText(strippedLegacy) !== normCoreRegionName) {
         mergedFromSet.add(m.nameVi);
+        if (m.nameEn) mergedFromEnSet.add(m.nameEn);
       }
     }
+    if (m.nameEn) aliases.add(m.nameEn);
     if (m.new34NameVi) aliases.add(m.new34NameVi);
+    if (m.new34NameEn) aliases.add(m.new34NameEn);
     if (m.gsoCode) aliases.add(m.gsoCode);
     if (m.code) aliases.add(m.code);
     for (const a of m.aliases ?? []) {
@@ -534,8 +557,9 @@ function buildAliasesAndMergedFrom(
     new Set(aliasList.map((a) => normalizeVietnameseText(a)).filter(Boolean))
   );
   const mergedFrom = mergedFromSet.size > 0 ? Array.from(mergedFromSet) : undefined;
+  const mergedFromEn = mergedFromEnSet.size > 0 ? Array.from(mergedFromEnSet) : undefined;
 
-  return { aliases: aliasList, normalizedAliases, mergedFrom };
+  return { aliases: aliasList, normalizedAliases, mergedFrom, mergedFromEn };
 }
 
 /**
@@ -547,24 +571,36 @@ export function enrichSearchIndexEntries(
   mapping63To34: Province63To34Entry[]
 ): RegionSearchEntry[] {
   const lookup = buildMappingLookup(mapping63To34);
+  const nameEnByCode = new Map<string, string>();
+  for (const entry of entries) {
+    if (entry?.code && entry.nameEn) {
+      nameEnByCode.set(entry.code, entry.nameEn);
+    }
+  }
 
   return entries.map((entry) => {
     const matchedMappings =
       entry.level === 'province'
         ? resolveMappingsForProvince(entry.code, entry.name, lookup)
         : [];
-    const { aliases, normalizedAliases, mergedFrom } = buildAliasesAndMergedFrom(
-      entry,
-      matchedMappings
-    );
+    const { aliases, normalizedAliases, mergedFrom, mergedFromEn } =
+      buildAliasesAndMergedFrom(entry, matchedMappings);
     const mergedList = Array.from(new Set([...(entry.mergedFrom ?? []), ...(mergedFrom ?? [])]));
+    const mergedEnList = Array.from(
+      new Set([...(entry.mergedFromEn ?? []), ...(mergedFromEn ?? [])])
+    );
+    const parentNameEn =
+      entry.parentNameEn ??
+      (entry.parentCode ? nameEnByCode.get(entry.parentCode) : undefined);
 
     return {
       ...entry,
+      ...(parentNameEn ? { parentNameEn } : {}),
       normalizedName: entry.normalizedName || normalizeVietnameseText(entry.name),
       aliases,
       normalizedAliases,
       ...(mergedList.length > 0 ? { mergedFrom: mergedList } : {}),
+      ...(mergedEnList.length > 0 ? { mergedFromEn: mergedEnList } : {}),
     };
   });
 }
@@ -598,19 +634,19 @@ export function buildSearchIndexFromCollections(
       region.level === 'province'
         ? resolveMappingsForProvince(region.code, region.name, lookup)
         : [];
-    const { aliases, normalizedAliases, mergedFrom } = buildAliasesAndMergedFrom(
-      region,
-      matchedMappings
-    );
+    const { aliases, normalizedAliases, mergedFrom, mergedFromEn } =
+      buildAliasesAndMergedFrom(region, matchedMappings);
     const hasChildren = hasSubordinateBoundaries(region.code, region.level);
 
     const entry: RegionSearchEntry = {
       code: region.code,
       name: region.name,
+      ...(region.nameEn ? { nameEn: region.nameEn } : {}),
       normalizedName: normalizeVietnameseText(region.name),
       level: region.level,
       parentCode: region.parentCode,
       parentName: parent?.name,
+      ...(parent?.nameEn ? { parentNameEn: parent.nameEn } : {}),
       aliases,
       normalizedAliases,
       center: region.center,
@@ -620,6 +656,7 @@ export function buildSearchIndexFromCollections(
     if (region.unitType) entry.unitType = region.unitType;
     if (region.areaKm2 !== undefined) entry.areaKm2 = region.areaKm2;
     if (mergedFrom && mergedFrom.length > 0) entry.mergedFrom = mergedFrom;
+    if (mergedFromEn && mergedFromEn.length > 0) entry.mergedFromEn = mergedFromEn;
 
     return entry;
   });
@@ -649,8 +686,9 @@ export const loadSearchIndex = buildSearchIndex;
 export function createRegionSearchFuse(entries: RegionSearchEntry[]): Fuse<RegionSearchEntry> {
   return new Fuse(entries, {
     keys: [
-      { name: 'name', weight: 0.4 },
-      { name: 'normalizedName', weight: 0.35 },
+      { name: 'name', weight: 0.35 },
+      { name: 'nameEn', weight: 0.35 },
+      { name: 'normalizedName', weight: 0.3 },
       { name: 'aliases', weight: 0.15 },
       { name: 'normalizedAliases', weight: 0.1 },
       { name: 'code', weight: 0.1 },
@@ -674,11 +712,19 @@ function computeRankScore(
     adjustment -= 0.45;
   } else {
     const strippedNorm = stripNormalizedAdminPrefix(item.normalizedName);
-    if (item.normalizedName === normalizedQuery || strippedNorm === normalizedQuery) {
+    const normEn = item.nameEn ? normalizeVietnameseText(item.nameEn) : '';
+    if (
+      item.normalizedName === normalizedQuery ||
+      strippedNorm === normalizedQuery ||
+      (normEn && normEn === normalizedQuery)
+    ) {
       adjustment -= 0.4;
     } else if (item.normalizedAliases.includes(normalizedQuery)) {
       adjustment -= 0.25;
-    } else if (strippedNorm.startsWith(normalizedQuery)) {
+    } else if (
+      strippedNorm.startsWith(normalizedQuery) ||
+      (normEn && normEn.startsWith(normalizedQuery))
+    ) {
       adjustment -= 0.1;
     }
   }
@@ -744,6 +790,7 @@ export function resolveDrillStateForRegion(
   const vnRoot: BreadcrumbItem = {
     code: 'VN',
     name: allRegions['VN']?.name ?? 'Việt Nam',
+    nameEn: allRegions['VN']?.nameEn ?? 'Vietnam',
     level: 'country',
     center: [106.0, 16.0],
     zoom: 5.5,
@@ -762,6 +809,7 @@ export function resolveDrillStateForRegion(
         {
           code: region.code,
           name: region.name,
+          ...(region.nameEn ? { nameEn: region.nameEn } : {}),
           level: 'province',
           center: region.center,
           zoom,
@@ -779,6 +827,7 @@ export function resolveDrillStateForRegion(
     trail.push({
       code: parentProv.code,
       name: parentProv.name,
+      ...(parentProv.nameEn ? { nameEn: parentProv.nameEn } : {}),
       level: 'province',
       center: parentProv.center,
       zoom: getRecommendedZoom('province', true, parentProv.areaKm2),

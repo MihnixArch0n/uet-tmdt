@@ -1,4 +1,5 @@
 import type { Language } from '@/lib/i18n/translations';
+import { getLocalizedWardUnitType } from '@/lib/i18n/boundaryTranslations';
 import { formatMetricOrMissing, noDataLabel } from '@/lib/ai/format';
 import type {
   AnalyzeMode,
@@ -49,11 +50,15 @@ function serializeContextBlock(
     ? `Infra & HR: ${formatNumberOrMissing(ecom.ebiSubIndices.humanResourcesInfra, language, '/100')}, B2C: ${formatNumberOrMissing(ecom.ebiSubIndices.b2c, language, '/100')}, B2B: ${formatNumberOrMissing(ecom.ebiSubIndices.b2b, language, '/100')}`
     : noData;
 
+  const localizedUnitType = region.unitType
+    ? (getLocalizedWardUnitType(region.unitType, language) ?? region.unitType)
+    : undefined;
+
   const lines = [
     `[ACTIVE REGION CONTEXT]`,
     `- Region Code: ${safeCode}`,
     `- Region Name: ${safeName}`,
-    `- Administrative Tier: ${region.level}${region.unitType ? ` (${sanitizePromptField(region.unitType)})` : ''}`,
+    `- Administrative Tier: ${region.level}${localizedUnitType ? ` (${sanitizePromptField(localizedUnitType)})` : ''}`,
     ...(region.parentProvinceName || region.parentCode
       ? [
           `- Parent Province: ${sanitizePromptField(region.parentProvinceName ?? region.parentCode ?? '')}${region.parentCode ? ` (${sanitizePromptField(region.parentCode)})` : ''}`,

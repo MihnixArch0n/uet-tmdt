@@ -12,6 +12,7 @@ import {
   Users,
 } from 'lucide-react';
 import { useTranslation } from '@/lib/i18n/useTranslation';
+import { getLocalizedWardUnitType } from '@/lib/i18n/boundaryTranslations';
 import type {
   ConsultationRegionContext,
   SiteEvaluationContext,
@@ -129,7 +130,9 @@ export function ContextSummaryCard({
             {regionContext.name}
           </span>
           <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 border border-indigo-200/70 dark:border-indigo-800/60">
-            {regionContext.unitType ?? tierLabel}
+            {regionContext.unitType
+              ? (getLocalizedWardUnitType(regionContext.unitType, language) ?? tierLabel)
+              : tierLabel}
           </span>
           {typeof regionContext.areaKm2 === 'number' &&
             Number.isFinite(regionContext.areaKm2) && (

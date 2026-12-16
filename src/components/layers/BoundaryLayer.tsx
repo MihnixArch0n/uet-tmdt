@@ -178,6 +178,7 @@ export function BoundaryLayer() {
                   {
                     code: 'VN',
                     name: 'Việt Nam',
+                    nameEn: 'Vietnam',
                     level: 'country',
                     center: COUNTRY_DEFAULT_CENTER,
                     zoom: COUNTRY_DEFAULT_ZOOM,
@@ -185,6 +186,7 @@ export function BoundaryLayer() {
                   {
                     code: region.code,
                     name: region.name,
+                    ...(region.nameEn ? { nameEn: region.nameEn } : {}),
                     level: 'province',
                     center: region.center,
                     zoom: getRecommendedZoom('province', true, region.areaKm2),

@@ -4,7 +4,10 @@ import React from 'react';
 import { ChevronRight, Globe2, Layers3, RotateCcw } from 'lucide-react';
 import { useMapStore } from '@/store/useMapStore';
 import { useTranslation } from '@/lib/i18n/useTranslation';
-import { getBoundaryTranslations } from '@/lib/i18n/boundaryTranslations';
+import {
+  getBoundaryTranslations,
+  getLocalizedRegionName,
+} from '@/lib/i18n/boundaryTranslations';
 import { cn } from '@/lib/utils';
 
 export function AdminBreadcrumb() {
@@ -41,7 +44,8 @@ export function AdminBreadcrumb() {
       >
       {breadcrumbTrail.map((item, idx) => {
         const isLast = idx === breadcrumbTrail.length - 1;
-        const displayName = idx === 0 ? bt.breadcrumb.countryRoot : item.name;
+        const displayName =
+          idx === 0 ? bt.breadcrumb.countryRoot : getLocalizedRegionName(item, language);
         const tierLabel = bt.breadcrumb.levelBadges[item.level];
 
         return (

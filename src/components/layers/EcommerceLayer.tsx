@@ -6,6 +6,7 @@ import type { MapLayerMouseEvent } from 'maplibre-gl';
 import { DemographicMetric, EcommerceMetric, RegionProperties } from '@/types/market';
 import { useMapStore } from '@/store/useMapStore';
 import { useTranslation } from '@/lib/i18n/useTranslation';
+import { getLocalizedRegionName } from '@/lib/i18n/boundaryTranslations';
 import { extractRegionProperties, loadFilteredBoundaries } from '@/lib/boundaries';
 import {
   computeChoroplethScale,
@@ -22,6 +23,7 @@ interface HoveredRegion {
   longitude: number;
   latitude: number;
   name: string;
+  nameEn?: string;
   valueText: string;
 }
 
@@ -156,6 +158,7 @@ export function EcommerceLayer() {
         longitude: e.lngLat.lng,
         latitude: e.lngLat.lat,
         name: props.name ?? code,
+        ...(typeof props.nameEn === 'string' && props.nameEn ? { nameEn: props.nameEn } : {}),
         valueText: formatMetricValue(val, activeEcommerceMetric, language),
       });
     };
@@ -272,7 +275,9 @@ export function EcommerceLayer() {
           className="gis-map-popup gis-map-popup-hover z-30"
         >
           <div className="rounded-xl bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100 border border-zinc-200 dark:border-zinc-700 shadow-lg px-3 py-2 text-xs">
-            <div className="font-semibold text-zinc-900 dark:text-zinc-100">{hovered.name}</div>
+            <div className="font-semibold text-zinc-900 dark:text-zinc-100">
+              {getLocalizedRegionName(hovered, language)}
+            </div>
             <div className="text-zinc-600 dark:text-zinc-400">{hovered.valueText}</div>
           </div>
         </Popup>

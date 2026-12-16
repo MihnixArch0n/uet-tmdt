@@ -14,6 +14,7 @@ export type DataSourceKind = 'official' | 'estimated';
 export interface RegionProperties {
   code: string;            // "VN" | 2-digit GSO ("01".."96") | 5-digit GSO ("00004".."32248")
   name: string;            // Region name (e.g. "Việt Nam", "Thành phố Hà Nội", "Phường Ba Đình")
+  nameEn?: string;         // English region name (e.g. "Vietnam", "Hanoi City", "Ba Dinh Ward")
   level: AdminLevel;
   parentCode?: string;     // Parent administrative code ("VN" for provinces, 2-digit GSO for wards)
   center: [number, number]; // [lng, lat]

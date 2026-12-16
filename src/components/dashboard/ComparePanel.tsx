@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { useMapStore } from '@/store/useMapStore';
 import { useTranslation } from '@/lib/i18n/useTranslation';
+import { getLocalizedRegionName } from '@/lib/i18n/boundaryTranslations';
 import {
   EcommerceMetric,
   EcommerceMetricKey,
@@ -258,7 +259,7 @@ export function ComparePanel() {
               <option value="">{t.compare.selectPlaceholder}</option>
               {regionList.map((r) => (
                 <option key={r.code} value={r.code}>
-                  {r.name} ({r.code})
+                  {getLocalizedRegionName(r, language)} ({r.code})
                 </option>
               ))}
             </select>
