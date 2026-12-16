@@ -14,6 +14,7 @@ import {
 } from 'recharts';
 import type { DemographicMetric, EcommerceMetric } from '@/types/market';
 import { useTranslation } from '@/lib/i18n/useTranslation';
+import { translateCategoryName } from '@/lib/i18n/categoryTranslations';
 import { useMapStore } from '@/store/useMapStore';
 import {
   AgeChartDatum,
@@ -81,7 +82,7 @@ export function DemographicCharts({ demographics, ecommerce }: Props) {
     ? ecommerce.topCategories
         .filter((cat) => cat && typeof cat.category === 'string' && isFiniteNumber(cat.marketShare))
         .map((cat) => ({
-          name: cat.category,
+          name: translateCategoryName(cat.category, language),
           share: cat.marketShare,
           growthRate: isFiniteNumber(cat.growthRate) ? cat.growthRate : null,
         }))

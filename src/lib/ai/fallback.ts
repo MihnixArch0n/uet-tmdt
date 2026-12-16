@@ -1,4 +1,5 @@
 import type { Language } from '@/lib/i18n/translations';
+import { translateCategoryName } from '@/lib/i18n/categoryTranslations';
 import {
   formatMetricOrMissing,
   getScenarioLabel,
@@ -87,11 +88,12 @@ export function buildFallbackReport(params: {
   const topCategoriesBullets =
     ecom.topCategories && ecom.topCategories.length > 0
       ? ecom.topCategories
-          .map((cat) =>
-            language === 'vi'
-              ? `- **${cat.category}**: Thị phần ${cat.marketShare}%, tốc độ tăng trưởng +${cat.growthRate}%.`
-              : `- **${cat.category}**: ${cat.marketShare}% market share, +${cat.growthRate}% growth rate.`
-          )
+          .map((cat) => {
+            const catName = translateCategoryName(cat.category, language);
+            return language === 'vi'
+              ? `- **${catName}**: Thị phần ${cat.marketShare}%, tốc độ tăng trưởng +${cat.growthRate}%.`
+              : `- **${catName}**: ${cat.marketShare}% market share, +${cat.growthRate}% growth rate.`;
+          })
           .join('\n')
       : language === 'vi'
       ? `- Ngành hàng nổi bật: ${noData(language)} (cần đối chiếu khảo sát bán lẻ địa phương).`

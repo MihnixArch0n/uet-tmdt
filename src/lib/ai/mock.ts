@@ -7,6 +7,7 @@ import {
 } from '@/lib/ai/format';
 import { extractMessageText } from '@/lib/ai/schema';
 import type { Language } from '@/lib/i18n/translations';
+import { translateCategoryName } from '@/lib/i18n/categoryTranslations';
 import type {
   AiServerMode,
   AnalyzeMode,
@@ -122,7 +123,9 @@ export function buildMockReportText(params: {
 }): string {
   const { language, regionContext } = params;
   const baseReport = buildFallbackReport(params);
-  const topCat = regionContext.ecommerce.topCategories?.[0]?.category;
+  const topCat = regionContext.ecommerce.topCategories?.[0]?.category
+    ? translateCategoryName(regionContext.ecommerce.topCategories[0].category, language)
+    : undefined;
 
   const mockAngle =
     language === 'vi'
@@ -175,7 +178,7 @@ export function buildMockFollowUpText(params: {
   const logistics = fmtMetric(regionContext.poiSummary.logisticsCount, language);
   const retail = fmtMetric(regionContext.poiSummary.retailCount, language);
   const topCategory = regionContext.ecommerce.topCategories?.[0]
-    ? `${regionContext.ecommerce.topCategories[0].category} (${regionContext.ecommerce.topCategories[0].marketShare}%)`
+    ? `${translateCategoryName(regionContext.ecommerce.topCategories[0].category, language)} (${regionContext.ecommerce.topCategories[0].marketShare}%)`
     : noData(language);
 
   if (language === 'vi') {

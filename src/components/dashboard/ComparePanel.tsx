@@ -12,6 +12,7 @@ import {
 import { useMapStore } from '@/store/useMapStore';
 import { useTranslation } from '@/lib/i18n/useTranslation';
 import { getLocalizedRegionName } from '@/lib/i18n/boundaryTranslations';
+import { translateCategoryName } from '@/lib/i18n/categoryTranslations';
 import {
   EcommerceMetric,
   EcommerceMetricKey,
@@ -450,7 +451,7 @@ export function ComparePanel() {
                         key={cat.category}
                         className="px-2 py-0.5 rounded-md text-[10px] font-medium bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 text-zinc-700 dark:text-zinc-300"
                       >
-                        {cat.category} ({cat.marketShare}%)
+                        {translateCategoryName(cat.category, language)} ({cat.marketShare}%)
                       </span>
                     ))
                   ) : (

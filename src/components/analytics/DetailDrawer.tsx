@@ -24,6 +24,7 @@ import {
   getLocalizedRegionName,
   getLocalizedWardUnitType,
 } from '@/lib/i18n/boundaryTranslations';
+import { translateCategoryName } from '@/lib/i18n/categoryTranslations';
 import { loadAllRegionProperties, loadWardsForProvince } from '@/lib/boundaries';
 import { formatMetricValue, loadEcommerceIndex } from '@/lib/ecommerceData';
 import { loadCachedPois, loadDemographicsIndex } from '@/lib/siteDataCache';
@@ -713,7 +714,7 @@ export function DetailDrawer() {
                   key={`${cat.category}-${idx}`}
                   className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-medium bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 text-zinc-700 dark:text-zinc-200"
                 >
-                  <span>{cat.category}</span>
+                  <span>{translateCategoryName(cat.category, language)}</span>
                   <span className="text-indigo-600 dark:text-indigo-400 font-semibold">
                     {isFiniteNumber(cat.marketShare) ? `${cat.marketShare}%` : missingLabel}
                   </span>

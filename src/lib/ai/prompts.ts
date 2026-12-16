@@ -1,5 +1,6 @@
 import type { Language } from '@/lib/i18n/translations';
 import { getLocalizedWardUnitType } from '@/lib/i18n/boundaryTranslations';
+import { translateCategoryName } from '@/lib/i18n/categoryTranslations';
 import { formatMetricOrMissing, noDataLabel } from '@/lib/ai/format';
 import type {
   AnalyzeMode,
@@ -30,7 +31,7 @@ function serializeContextBlock(
       ? ecom.topCategories
           .map(
             (c) =>
-              `${sanitizePromptField(c.category)} (${c.marketShare}% share, +${c.growthRate}% growth)`
+              `${sanitizePromptField(translateCategoryName(c.category, language))} (${c.marketShare}% share, +${c.growthRate}% growth)`
           )
           .join('; ')
       : noData;
