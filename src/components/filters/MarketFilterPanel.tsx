@@ -292,6 +292,7 @@ export function MarketFilterPanel() {
                   <button
                     key={cat}
                     type="button"
+                    data-category={cat}
                     aria-pressed={selected}
                     onClick={() => toggleCategory(cat)}
                     className={`px-2.5 py-1 rounded-lg text-xs font-medium border transition-colors cursor-pointer ${
@@ -300,7 +301,7 @@ export function MarketFilterPanel() {
                         : 'bg-zinc-50 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-700'
                     }`}
                   >
-                    {cat}
+                    {t.filters.categoryLabels[cat]}
                   </button>
                 );
               })}

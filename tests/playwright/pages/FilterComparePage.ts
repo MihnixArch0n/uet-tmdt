@@ -91,7 +91,7 @@ export class FilterComparePage {
   }
 
   categoryButton(category: ProductCategoryKey): Locator {
-    return this.filterPanel.getByRole('button', { name: category, exact: true });
+    return this.filterPanel.locator(`button[data-category="${category}"]`);
   }
 
   async toggleCategory(category: ProductCategoryKey): Promise<void> {

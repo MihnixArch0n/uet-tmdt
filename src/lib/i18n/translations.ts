@@ -35,6 +35,7 @@ export interface TranslationDictionary {
     minIncome: string;
     maxIncome: string;
     categories: string;
+    categoryLabels: Record<'F&B' | 'Fashion' | 'Tech' | 'FMCG', string>;
     activeNotice: string;
     matchCount: string;
     emptyTitle: string;
@@ -276,6 +277,12 @@ export const translations: Record<Language, TranslationDictionary> = {
       minIncome: 'Thu nhập tối thiểu (triệu/tháng)',
       maxIncome: 'Thu nhập tối đa (triệu/tháng)',
       categories: 'Ngành hàng tiềm năng',
+      categoryLabels: {
+        'F&B': 'Ẩm thực & F&B',
+        Fashion: 'Thời trang',
+        Tech: 'Công nghệ',
+        FMCG: 'Hàng tiêu dùng (FMCG)',
+      },
       activeNotice: 'Đang áp dụng bộ lọc',
       matchCount: '{matched} / {total} khu vực phù hợp',
       emptyTitle: 'Không có khu vực nào phù hợp',
@@ -528,6 +535,12 @@ export const translations: Record<Language, TranslationDictionary> = {
       minIncome: 'Min Monthly Income (M VND)',
       maxIncome: 'Max Monthly Income (M VND)',
       categories: 'Potential Product Categories',
+      categoryLabels: {
+        'F&B': 'F&B',
+        Fashion: 'Fashion',
+        Tech: 'Tech',
+        FMCG: 'FMCG',
+      },
       activeNotice: 'Filters are active',
       matchCount: '{matched} / {total} regions match',
       emptyTitle: 'No matching regions found',
