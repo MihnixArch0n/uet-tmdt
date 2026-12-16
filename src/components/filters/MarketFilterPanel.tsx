@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Filter, SlidersHorizontal, RotateCcw, MapPin } from 'lucide-react';
 import { useMapStore } from '@/store/useMapStore';
 import { useTranslation } from '@/lib/i18n/useTranslation';
+import { getLocalizedRegionName } from '@/lib/i18n/boundaryTranslations';
 import {
   DemographicMetric,
   EcommerceMetric,
@@ -20,6 +21,7 @@ import {
   hasActiveMarketFilters,
 } from '@/lib/ecommerceFilter';
 import {
+  getRecommendedZoom,
   loadAllRegionProperties,
   resolveDrillStateForRegion,
 } from '@/lib/boundaries';
@@ -146,9 +148,17 @@ export function MarketFilterPanel() {
       level: inferAdminLevelFromCode(metric.code),
       center: [106.0, 16.0],
     };
-    const { nextLevel, trail, zoom } = resolveDrillStateForRegion(regionProps, regionsByCode);
-    drillDownTo(regionProps, nextLevel, zoom, trail);
+    const { layers } = useMapStore.getState();
+    const isThematicMode = layers.demographics || layers.ecommerce;
     setSelectedRegion(regionProps, demoByCode[metric.code] ?? null, metric);
+    if (isThematicMode) {
+      const targetLevel = regionProps.level === 'country' ? 'country' : 'province';
+      const zoom = getRecommendedZoom(targetLevel, false, regionProps.areaKm2);
+      drillDownTo(regionProps, targetLevel, zoom);
+    } else {
+      const { nextLevel, trail, zoom } = resolveDrillStateForRegion(regionProps, regionsByCode);
+      drillDownTo(regionProps, nextLevel, zoom, trail);
+    }
   };
 
   const minIncomeMillions =
@@ -282,6 +292,7 @@ export function MarketFilterPanel() {
                   <button
                     key={cat}
                     type="button"
+                    data-category={cat}
                     aria-pressed={selected}
                     onClick={() => toggleCategory(cat)}
                     className={`px-2.5 py-1 rounded-lg text-xs font-medium border transition-colors cursor-pointer ${
@@ -290,7 +301,7 @@ export function MarketFilterPanel() {
                         : 'bg-zinc-50 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-700'
                     }`}
                   >
-                    {cat}
+                    {t.filters.categoryLabels[cat]}
                   </button>
                 );
               })}
@@ -320,7 +331,8 @@ export function MarketFilterPanel() {
             ) : (
               <div className="max-h-40 overflow-y-auto space-y-1 pr-1">
                 {filterResult.matchingRecords.slice(0, 34).map((rec) => {
-                  const label = regionsByCode[rec.code]?.name ?? rec.code;
+                  const region = regionsByCode[rec.code];
+                  const label = region ? getLocalizedRegionName(region, language) : rec.code;
                   return (
                     <button
                       key={rec.code}

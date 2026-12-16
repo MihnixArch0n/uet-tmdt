@@ -4,13 +4,22 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Layer, Source, useMap } from 'react-map-gl/maplibre';
 import type { MapLayerMouseEvent } from 'maplibre-gl';
 import type { DemographicMetric, EcommerceMetric } from '@/types/market';
+import type { BreadcrumbItem } from '@/types/boundaries';
 import { useMapStore } from '@/store/useMapStore';
 import {
   extractRegionProperties,
   getRecommendedZoom,
   hasSubordinateBoundaries,
   loadFilteredBoundaries,
+  loadWardsForProvince,
 } from '@/lib/boundaries';
+import {
+  COUNTRY_DEFAULT_CENTER,
+  COUNTRY_DEFAULT_ZOOM,
+  MAX_ZOOM_BY_LEVEL,
+  getMaxZoomForRegion,
+} from '@/lib/camera';
+import { findClickedSpecialZone, isPoiClickTarget } from '@/lib/mapInteractions';
 import { loadEcommerceIndex } from '@/lib/ecommerceData';
 import { loadDemographicsIndex } from '@/lib/siteDataCache';
 
@@ -34,12 +43,13 @@ export function BoundaryLayer() {
   const theme = useMapStore((s) => s.theme);
   const setSelectedRegion = useMapStore((s) => s.setSelectedRegion);
   const drillDownTo = useMapStore((s) => s.drillDownTo);
-  const flyToRegion = useMapStore((s) => s.flyToRegion);
+  const requestCamera = useMapStore((s) => s.requestCamera);
 
   const [rawGeoData, setRawGeoData] = useState<GeoJSON.FeatureCollection | null>(null);
   const [demoByCode, setDemoByCode] = useState<Record<string, DemographicMetric>>({});
   const [ecomByCode, setEcomByCode] = useState<Record<string, EcommerceMetric>>({});
   const hoveredFeatureIdRef = useRef<number | string | null>(null);
+  const clickSeqRef = useRef(0);
 
   useEffect(() => {
     let mounted = true;
@@ -132,6 +142,7 @@ export function BoundaryLayer() {
 
     const handleClick = (e: MapLayerMouseEvent) => {
       if (isCompareMode || isSiteSelectionActive) return;
+      if (isPoiClickTarget(map, e.point)) return;
 
       const feature = e.features?.[0];
       if (!feature?.properties) return;
@@ -142,33 +153,90 @@ export function BoundaryLayer() {
       );
       if (!region) return;
 
+      const seq = ++clickSeqRef.current;
       const demo = region.level === 'ward' ? null : (demoByCode[region.code] ?? null);
       const ecom = region.level === 'ward' ? null : (ecomByCode[region.code] ?? null);
-      setSelectedRegion(region, demo, ecom);
 
       if (region.level === 'country') {
-        drillDownTo(region, 'province', 5.5);
-        map.flyTo({ center: [106.0, 16.0], zoom: 5.5, duration: 850 });
+        setSelectedRegion(region, demo, ecom);
+        drillDownTo(region, 'province');
         return;
       }
 
       if (region.level === 'province') {
         if (hasSubordinateBoundaries(region.code, 'province')) {
-          const zoom = getRecommendedZoom('province', true);
-          drillDownTo(region, 'ward', zoom);
-          map.flyTo({ center: region.center, zoom, duration: 900 });
+          const clickLngLat: [number, number] = [e.lngLat.lng, e.lngLat.lat];
+          void loadWardsForProvince(region.code)
+            .then((wards) => {
+              if (seq !== clickSeqRef.current) return;
+              const storeState = useMapStore.getState();
+              if (storeState.isCompareMode || storeState.isSiteSelectionActive) return;
+
+              const specialZone = findClickedSpecialZone(clickLngLat, wards);
+              if (specialZone) {
+                const trail: BreadcrumbItem[] = [
+                  {
+                    code: 'VN',
+                    name: 'Việt Nam',
+                    nameEn: 'Vietnam',
+                    level: 'country',
+                    center: COUNTRY_DEFAULT_CENTER,
+                    zoom: COUNTRY_DEFAULT_ZOOM,
+                  },
+                  {
+                    code: region.code,
+                    name: region.name,
+                    ...(region.nameEn ? { nameEn: region.nameEn } : {}),
+                    level: 'province',
+                    center: region.center,
+                    zoom: getRecommendedZoom('province', true, region.areaKm2),
+                    ...(region.bbox ? { bbox: region.bbox } : {}),
+                  },
+                ];
+                setSelectedRegion(specialZone, null, null);
+                drillDownTo(specialZone, 'ward', undefined, trail);
+                return;
+              }
+
+              setSelectedRegion(region, demo, ecom);
+              drillDownTo(region, 'ward');
+            })
+            .catch(() => {
+              if (seq !== clickSeqRef.current) return;
+              const storeState = useMapStore.getState();
+              if (storeState.isCompareMode || storeState.isSiteSelectionActive) return;
+              setSelectedRegion(region, demo, ecom);
+              drillDownTo(region, 'ward');
+            });
         } else {
-          const zoom = getRecommendedZoom('province', false);
-          flyToRegion(region.center, zoom);
-          map.flyTo({ center: region.center, zoom, duration: 750 });
+          setSelectedRegion(region, demo, ecom);
+          requestCamera({
+            kind: 'region',
+            level: 'province',
+            code: region.code,
+            center: region.center,
+            bbox: region.bbox,
+            areaKm2: region.areaKm2,
+            maxZoom: MAX_ZOOM_BY_LEVEL.province,
+            preserveCloserZoom: false,
+          });
         }
         return;
       }
 
-      // Ward leaf tier: smooth focus onto selected ward (no fabricated stats)
-      const wardZoom = getRecommendedZoom('ward', false);
-      flyToRegion(region.center, wardZoom);
-      map.flyTo({ center: region.center, zoom: wardZoom, duration: 700 });
+      // Ward leaf tier: fit bbox up to per-unit maxZoom (13.5 for island Đặc khu, 11.5 otherwise)
+      setSelectedRegion(region, demo, ecom);
+      requestCamera({
+        kind: 'region',
+        level: 'ward',
+        code: region.code,
+        parentCode: region.parentCode,
+        center: region.center,
+        bbox: region.bbox,
+        areaKm2: region.areaKm2,
+        maxZoom: getMaxZoomForRegion('ward', region.unitType),
+        preserveCloserZoom: true,
+      });
     };
 
     map.on('mousemove', BOUNDARY_FILL_LAYER_ID, handleMouseMove);
@@ -176,6 +244,7 @@ export function BoundaryLayer() {
     map.on('click', BOUNDARY_FILL_LAYER_ID, handleClick);
 
     return () => {
+      clickSeqRef.current += 1;
       clearHoverState();
       map.getCanvas().style.cursor = useMapStore.getState().isSiteSelectionActive
         ? 'crosshair'
@@ -194,7 +263,7 @@ export function BoundaryLayer() {
     ecomByCode,
     setSelectedRegion,
     drillDownTo,
-    flyToRegion,
+    requestCamera,
   ]);
 
   if (!indexedGeoData) return null;

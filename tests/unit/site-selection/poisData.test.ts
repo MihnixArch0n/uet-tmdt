@@ -17,6 +17,13 @@ const VALID_CATEGORIES = new Set<PoiCategory>([
   'supermarket',
 ]);
 
+const FALSE_POSITIVE_NOISE_PATTERNS = [
+  /\bkho bạc\b/i,
+  /^khóm\b/i,
+  /thanh tra giao thông/i,
+  /vận tải du lịch/i,
+];
+
 describe('public/data/pois.geojson — Layer 4 schema & coverage verification', () => {
   it('exists and stays lightweight (< 2 MB)', () => {
     assert.equal(fs.existsSync(POIS_PATH), true, 'pois.geojson must exist');
@@ -27,7 +34,7 @@ describe('public/data/pois.geojson — Layer 4 schema & coverage verification', 
     );
   });
 
-  it('contains >= 1,000 deduplicated features mapped to 34 official 2-digit GSO province codes', () => {
+  it('contains >= 3,500 deduplicated features mapped to 34 official 2-digit GSO province codes', () => {
     const raw = JSON.parse(fs.readFileSync(POIS_PATH, 'utf8')) as {
       type: string;
       features: PoiFeature[];
@@ -43,8 +50,8 @@ describe('public/data/pois.geojson — Layer 4 schema & coverage verification', 
     assert.equal(raw.type, 'FeatureCollection');
     assert.ok(Array.isArray(raw.features));
     assert.ok(
-      raw.features.length >= 1000,
-      `Expected >= 1,000 POIs, got ${raw.features.length}`
+      raw.features.length >= 3500,
+      `Expected >= 3,500 POIs, got ${raw.features.length}`
     );
 
     const seenIds = new Set<string>();
@@ -70,6 +77,13 @@ describe('public/data/pois.geojson — Layer 4 schema & coverage verification', 
 
       assert.equal(typeof props.name, 'string');
       assert.ok(props.name.trim().length > 0, `Empty POI name on ${props.id}`);
+      for (const noisePattern of FALSE_POSITIVE_NOISE_PATTERNS) {
+        assert.equal(
+          noisePattern.test(props.name),
+          false,
+          `Unexpected false-positive noise POI name "${props.name}" on ${props.id}`
+        );
+      }
 
       assert.ok(
         VALID_CATEGORIES.has(props.category),
@@ -136,7 +150,7 @@ describe('public/data/pois.geojson — Layer 4 schema & coverage verification', 
       (categoryCounts.get('mall') ?? 0) +
       (categoryCounts.get('supermarket') ?? 0);
 
-    assert.ok(logisticsTotal >= 250, `Expected >= 250 logistics POIs, got ${logisticsTotal}`);
-    assert.ok(retailTotal >= 500, `Expected >= 500 retail POIs, got ${retailTotal}`);
+    assert.ok(logisticsTotal >= 800, `Expected >= 800 logistics POIs, got ${logisticsTotal}`);
+    assert.ok(retailTotal >= 2500, `Expected >= 2,500 retail POIs, got ${retailTotal}`);
   });
 });

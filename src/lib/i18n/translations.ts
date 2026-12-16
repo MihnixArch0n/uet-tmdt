@@ -17,6 +17,8 @@ export interface TranslationDictionary {
   };
   layers: {
     panelTitle: string;
+    baseLayersGroup: string;
+    overlayLayersGroup: string;
     boundary: string;
     demographics: string;
     ecommerce: string;
@@ -33,6 +35,7 @@ export interface TranslationDictionary {
     minIncome: string;
     maxIncome: string;
     categories: string;
+    categoryLabels: Record<'F&B' | 'Fashion' | 'Tech' | 'FMCG', string>;
     activeNotice: string;
     matchCount: string;
     emptyTitle: string;
@@ -91,9 +94,6 @@ export interface TranslationDictionary {
     avgIncome: string;
     orderVolume: string;
     areaKm2: string;
-    estimatedWeightedBadge: string;
-    wardNoFabricationTitle: string;
-    wardNoFabricationNotice: string;
     inspectParentProvince: string;
     localPoisTitle: string;
     zeroLocalPois: string;
@@ -149,10 +149,6 @@ export interface TranslationDictionary {
     logisticsPois: string;
     retailPois: string;
     noData: string;
-    provenanceOfficial: string;
-    provenanceEstimated: string;
-    provenanceEstimatedWeighted: string;
-    provenanceMissing: string;
     tierCountry: string;
     tierProvince: string;
     tierWard: string;
@@ -263,6 +259,8 @@ export const translations: Record<Language, TranslationDictionary> = {
     },
     layers: {
       panelTitle: 'Lớp Dữ Liệu Bản Đồ',
+      baseLayersGroup: 'Lớp bản đồ (chọn 1)',
+      overlayLayersGroup: 'Lớp phủ điểm',
       boundary: 'Ranh giới hành chính',
       demographics: 'Dân số & Nhân khẩu học',
       ecommerce: 'Sức mua & Chỉ số EBI',
@@ -279,6 +277,12 @@ export const translations: Record<Language, TranslationDictionary> = {
       minIncome: 'Thu nhập tối thiểu (triệu/tháng)',
       maxIncome: 'Thu nhập tối đa (triệu/tháng)',
       categories: 'Ngành hàng tiềm năng',
+      categoryLabels: {
+        'F&B': 'Ẩm thực & F&B',
+        Fashion: 'Thời trang',
+        Tech: 'Công nghệ',
+        FMCG: 'Hàng tiêu dùng (FMCG)',
+      },
       activeNotice: 'Đang áp dụng bộ lọc',
       matchCount: '{matched} / {total} khu vực phù hợp',
       emptyTitle: 'Không có khu vực nào phù hợp',
@@ -337,10 +341,6 @@ export const translations: Record<Language, TranslationDictionary> = {
       avgIncome: 'Thu nhập bình quân',
       orderVolume: 'Sản lượng đơn hàng',
       areaKm2: 'Diện tích',
-      estimatedWeightedBadge: 'Ước lượng (63→34)',
-      wardNoFabricationTitle: 'Minh bạch dữ liệu cấp Phường / Xã / Đặc khu',
-      wardNoFabricationNotice:
-        'Các chỉ số thống kê chính thức (GSO 2025 & VECOM EBI 2026) chỉ được công bố ở cấp Toàn quốc và 34 Tỉnh/Thành phố, không giả lập hoặc nội suy xuống cấp Phường/Xã. Bạn có thể xem diện tích, hạ tầng POI thực tế tại địa bàn hoặc chuyển lên Tỉnh/Thành chủ quản.',
       inspectParentProvince: 'Xem thống kê cấp Tỉnh/Thành chủ quản',
       localPoisTitle: 'Hạ tầng Logistics & Bán lẻ thực tế tại địa bàn',
       zeroLocalPois: '0 điểm POI được ghi nhận trên OSM trong ranh giới phường/xã này',
@@ -396,10 +396,6 @@ export const translations: Record<Language, TranslationDictionary> = {
       logisticsPois: 'Hạ tầng Logistics',
       retailPois: 'Điểm bán lẻ cạnh tranh',
       noData: 'Chưa có dữ liệu',
-      provenanceOfficial: 'Chính thức',
-      provenanceEstimated: 'Ước tính',
-      provenanceEstimatedWeighted: 'Ước lượng (63→34)',
-      provenanceMissing: 'Thiếu dữ liệu',
       tierCountry: 'Cấp Quốc gia',
       tierProvince: 'Tỉnh / Thành phố',
       tierWard: 'Phường / Xã / Đặc khu',
@@ -521,6 +517,8 @@ export const translations: Record<Language, TranslationDictionary> = {
     },
     layers: {
       panelTitle: 'Map Data Layers',
+      baseLayersGroup: 'Map Layer (single)',
+      overlayLayersGroup: 'Point Overlay',
       boundary: 'Administrative Boundaries',
       demographics: 'Demographics & Population',
       ecommerce: 'Purchasing Power & EBI Score',
@@ -537,6 +535,12 @@ export const translations: Record<Language, TranslationDictionary> = {
       minIncome: 'Min Monthly Income (M VND)',
       maxIncome: 'Max Monthly Income (M VND)',
       categories: 'Potential Product Categories',
+      categoryLabels: {
+        'F&B': 'F&B',
+        Fashion: 'Fashion',
+        Tech: 'Tech',
+        FMCG: 'FMCG',
+      },
       activeNotice: 'Filters are active',
       matchCount: '{matched} / {total} regions match',
       emptyTitle: 'No matching regions found',
@@ -595,10 +599,6 @@ export const translations: Record<Language, TranslationDictionary> = {
       avgIncome: 'Avg. Income',
       orderVolume: 'Order Volume',
       areaKm2: 'Area',
-      estimatedWeightedBadge: 'Estimated (63→34)',
-      wardNoFabricationTitle: 'Ward-Level Data Transparency',
-      wardNoFabricationNotice:
-        'Official statistical indicators (GSO 2025 & VECOM EBI 2026) are published at National and 34-Province levels only and are never fabricated at Ward level. Authentic area, boundaries, and local OSM POIs remain available below.',
       inspectParentProvince: 'Inspect Parent Province',
       localPoisTitle: 'Local Logistics & Retail POIs',
       zeroLocalPois: '0 POIs mapped in OSM within this ward',
@@ -654,10 +654,6 @@ export const translations: Record<Language, TranslationDictionary> = {
       logisticsPois: 'Logistics Hubs',
       retailPois: 'Retail Competitors',
       noData: 'No data',
-      provenanceOfficial: 'Official',
-      provenanceEstimated: 'Estimated',
-      provenanceEstimatedWeighted: 'Estimated (63→34)',
-      provenanceMissing: 'Missing',
       tierCountry: 'Country Tier',
       tierProvince: 'Province / City',
       tierWard: 'Ward / Commune / Special Zone',

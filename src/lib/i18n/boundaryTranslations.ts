@@ -1,7 +1,8 @@
-import type { AdminLevel } from '@/types/market';
+import type { AdminLevel, WardUnitType } from '@/types/market';
 import type { Language } from '@/lib/i18n/translations';
 
 export interface BoundaryTranslationDictionary {
+  wardUnitTypes: Record<WardUnitType, string>;
   breadcrumb: {
     ariaLabel: string;
     countryRoot: string;
@@ -32,6 +33,11 @@ export interface BoundaryTranslationDictionary {
 
 export const boundaryTranslations: Record<Language, BoundaryTranslationDictionary> = {
   vi: {
+    wardUnitTypes: {
+      'Phường': 'Phường',
+      'Xã': 'Xã',
+      'Đặc khu': 'Đặc khu',
+    },
     breadcrumb: {
       ariaLabel: 'Điều hướng cấp hành chính',
       countryRoot: 'Việt Nam',
@@ -68,6 +74,11 @@ export const boundaryTranslations: Record<Language, BoundaryTranslationDictionar
     },
   },
   en: {
+    wardUnitTypes: {
+      'Phường': 'Ward',
+      'Xã': 'Commune',
+      'Đặc khu': 'Special Zone',
+    },
     breadcrumb: {
       ariaLabel: 'Administrative level breadcrumb',
       countryRoot: 'Vietnam',
@@ -76,7 +87,7 @@ export const boundaryTranslations: Record<Language, BoundaryTranslationDictionar
       provinceViewToggle: '34 Provinces',
       levelBadges: {
         country: 'Country',
-        province: 'Province',
+        province: 'Province / City',
         ward: 'Ward',
       },
       childCountSuffix: {
@@ -107,4 +118,63 @@ export const boundaryTranslations: Record<Language, BoundaryTranslationDictionar
 
 export function getBoundaryTranslations(language: Language): BoundaryTranslationDictionary {
   return boundaryTranslations[language] ?? boundaryTranslations.vi;
+}
+
+function stripVietnameseDiacritics(input: string): string {
+  return input
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/Đ/g, 'D')
+    .trim();
+}
+
+export function getLocalizedWardUnitType(
+  unitType: WardUnitType | undefined,
+  language: Language
+): string | undefined {
+  if (!unitType) return undefined;
+  return getBoundaryTranslations(language).wardUnitTypes[unitType] ?? unitType;
+}
+
+export function formatFallbackEnglishRegionName(viName: string): string {
+  const trimmed = viName.trim();
+  if (!trimmed) return viName;
+  if (trimmed === 'Việt Nam') return 'Vietnam';
+
+  if (trimmed.startsWith('Thành phố ')) {
+    const rest = trimmed.slice('Thành phố '.length).trim();
+    if (rest === 'Hà Nội') return 'Hanoi City';
+    if (rest === 'Hải Phòng') return 'Hai Phong City';
+    return `${stripVietnameseDiacritics(rest)} City`;
+  }
+  if (trimmed.startsWith('Tỉnh ')) {
+    const rest = trimmed.slice('Tỉnh '.length).trim();
+    return `${stripVietnameseDiacritics(rest)} Province`;
+  }
+  if (trimmed.startsWith('Phường ')) {
+    const rest = trimmed.slice('Phường '.length).trim();
+    return `${stripVietnameseDiacritics(rest)} Ward`;
+  }
+  if (trimmed.startsWith('Xã ')) {
+    const rest = trimmed.slice('Xã '.length).trim();
+    return `${stripVietnameseDiacritics(rest)} Commune`;
+  }
+  if (trimmed.startsWith('Đặc khu ')) {
+    const rest = trimmed.slice('Đặc khu '.length).trim();
+    return `${stripVietnameseDiacritics(rest)} Special Zone`;
+  }
+
+  return trimmed;
+}
+
+export function getLocalizedRegionName(
+  region: { name: string; nameEn?: string | null },
+  language: Language
+): string {
+  if (language === 'vi') return region.name;
+  if (typeof region.nameEn === 'string' && region.nameEn.trim().length > 0) {
+    return region.nameEn;
+  }
+  return formatFallbackEnglishRegionName(region.name);
 }

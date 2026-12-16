@@ -5,27 +5,25 @@ import { Popup, useMap } from 'react-map-gl/maplibre';
 import type { MapLayerMouseEvent } from 'maplibre-gl';
 import { useMapStore } from '@/store/useMapStore';
 import { useTranslation } from '@/lib/i18n/useTranslation';
+import { getLocalizedRegionName } from '@/lib/i18n/boundaryTranslations';
 import {
-  DataProvenance,
   DemographicRecord,
   formatCount,
   formatPercent,
   getMissingDataLabel,
-  getProvenanceLabel,
   isFiniteNumber,
-  resolveDemographicProvenance,
 } from '@/components/analytics/demographicHelpers';
-import { parseAdminLevel, POPULATION_SOURCE_ID } from './populationConstants';
+import { POPULATION_SOURCE_ID } from './populationConstants';
 
 interface HoverInfo {
   longitude: number;
   latitude: number;
   name: string;
+  nameEn?: string;
   code: string;
   population: number | null;
   density: number | null;
   urbanizationRate: number | null;
-  provenance: DataProvenance;
 }
 
 interface PopulationHoverPopupProps {
@@ -122,19 +120,20 @@ export function PopulationHoverPopup({ activeLayerId, demoByCode }: PopulationHo
       const props = feature.properties ?? {};
       const code = String(props.code ?? '');
       const record = demoByCode.get(code) ?? null;
-      const level = parseAdminLevel(props.level);
 
       scheduleHoverUpdate({
         longitude: e.lngLat.lng,
         latitude: e.lngLat.lat,
         name: String(props.name ?? code),
+        ...(typeof props.nameEn === 'string' && props.nameEn
+          ? { nameEn: props.nameEn }
+          : {}),
         code,
         population: isFiniteNumber(record?.population) ? record.population : null,
         density: isFiniteNumber(record?.density) ? record.density : null,
         urbanizationRate: isFiniteNumber(record?.urbanizationRate)
           ? record.urbanizationRate
           : null,
-        provenance: resolveDemographicProvenance(record, level),
       });
     };
 
@@ -164,27 +163,32 @@ export function PopulationHoverPopup({ activeLayerId, demoByCode }: PopulationHo
       closeOnClick={false}
       anchor="bottom"
       offset={12}
-      className="z-30"
+      maxWidth="none"
+      className="gis-map-popup gis-map-popup-hover z-30"
     >
-      <div className="w-56 text-xs text-zinc-900">
-        <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-zinc-200">
-          <span className="font-semibold text-zinc-900 truncate">{hoverInfo.name}</span>
-          <span className="text-[10px] font-mono text-zinc-500 shrink-0">{hoverInfo.code}</span>
+      <div className="w-56 rounded-xl bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100 border border-zinc-200 dark:border-zinc-700 shadow-lg p-3 text-xs">
+        <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-zinc-200 dark:border-zinc-700">
+          <span className="font-semibold text-zinc-900 dark:text-zinc-100 truncate">
+            {getLocalizedRegionName(hoverInfo, language)}
+          </span>
+          <span className="text-[10px] font-mono text-zinc-500 dark:text-zinc-400 shrink-0">
+            {hoverInfo.code}
+          </span>
         </div>
         <div className="mt-1.5 space-y-1 text-[11px]">
           <div className="flex justify-between gap-2">
-            <span className="text-zinc-500">
+            <span className="text-zinc-500 dark:text-zinc-400">
               {language === 'vi' ? 'Dân số:' : 'Population:'}
             </span>
-            <span className="font-semibold text-zinc-900">
+            <span className="font-semibold text-zinc-900 dark:text-zinc-100">
               {formatCount(hoverInfo.population, language)}
             </span>
           </div>
           <div className="flex justify-between gap-2">
-            <span className="text-zinc-500">
+            <span className="text-zinc-500 dark:text-zinc-400">
               {language === 'vi' ? 'Mật độ:' : 'Density:'}
             </span>
-            <span className="font-semibold text-orange-600">
+            <span className="font-semibold text-orange-600 dark:text-orange-400">
               {hoverInfo.density !== null
                 ? `${formatCount(hoverInfo.density, language)} ${
                     language === 'vi' ? 'ng/km²' : 'ppl/km²'
@@ -193,27 +197,11 @@ export function PopulationHoverPopup({ activeLayerId, demoByCode }: PopulationHo
             </span>
           </div>
           <div className="flex justify-between gap-2">
-            <span className="text-zinc-500">
+            <span className="text-zinc-500 dark:text-zinc-400">
               {language === 'vi' ? 'Đô thị hóa:' : 'Urbanization:'}
             </span>
-            <span className="font-semibold text-emerald-600">
+            <span className="font-semibold text-emerald-600 dark:text-emerald-400">
               {formatPercent(hoverInfo.urbanizationRate, language)}
-            </span>
-          </div>
-          <div className="pt-1 mt-1 border-t border-zinc-200 flex items-center justify-between">
-            <span className="text-[10px] text-zinc-500">
-              {language === 'vi' ? 'Nguồn:' : 'Source:'}
-            </span>
-            <span
-              className={`text-[10px] font-medium px-1.5 py-0.5 rounded ${
-                hoverInfo.provenance === 'official'
-                  ? 'bg-emerald-50 text-emerald-700'
-                  : hoverInfo.provenance === 'estimated'
-                  ? 'bg-amber-50 text-amber-700'
-                  : 'bg-zinc-100 text-zinc-600'
-              }`}
-            >
-              {getProvenanceLabel(hoverInfo.provenance, language)}
             </span>
           </div>
         </div>

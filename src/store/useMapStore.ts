@@ -12,8 +12,41 @@ import {
 } from '@/types/market';
 import type { BreadcrumbItem } from '@/types/boundaries';
 import { Language } from '@/lib/i18n/translations';
+import {
+  COUNTRY_DEFAULT_CENTER,
+  COUNTRY_DEFAULT_ZOOM,
+  MAX_ZOOM_BY_LEVEL,
+  getMaxZoomForRegion,
+  type LngLatBbox,
+} from '@/lib/camera';
 
 export type ThemeMode = 'light' | 'dark';
+
+export const EXCLUSIVE_BASE_LAYERS = ['boundary', 'demographics', 'ecommerce'] as const;
+export type ExclusiveBaseLayer = (typeof EXCLUSIVE_BASE_LAYERS)[number];
+
+function isExclusiveBaseLayer(layer: keyof LayerVisibilityState): layer is ExclusiveBaseLayer {
+  return layer === 'boundary' || layer === 'demographics' || layer === 'ecommerce';
+}
+
+export function applyExclusiveLayerVisibility(
+  current: LayerVisibilityState,
+  target: keyof LayerVisibilityState,
+  visible: boolean
+): LayerVisibilityState {
+  if (!isExclusiveBaseLayer(target)) {
+    return { ...current, [target]: visible };
+  }
+  if (!visible) {
+    return { ...current, [target]: false };
+  }
+  return {
+    ...current,
+    boundary: target === 'boundary',
+    demographics: target === 'demographics',
+    ecommerce: target === 'ecommerce',
+  };
+}
 
 export interface ViewState {
   longitude: number;
@@ -21,6 +54,20 @@ export interface ViewState {
   zoom: number;
   pitch: number;
   bearing: number;
+}
+
+export interface CameraCommand {
+  seq: number;
+  kind: 'region' | 'reset';
+  level: AdminLevel;
+  code?: string;
+  parentCode?: string;
+  center: [number, number];
+  bbox?: LngLatBbox;
+  areaKm2?: number | null;
+  maxZoom?: number;
+  preserveCloserZoom?: boolean;
+  duration?: number;
 }
 
 interface MapStore {
@@ -36,7 +83,8 @@ interface MapStore {
   // Map Viewport / Camera state
   viewState: ViewState;
   setViewState: (viewState: Partial<ViewState>) => void;
-  flyToRegion: (center: [number, number], zoom?: number) => void;
+  cameraCommand: CameraCommand | null;
+  requestCamera: (cmd: Omit<CameraCommand, 'seq'>) => void;
 
   // Active Map Layers (Member 1)
   layers: LayerVisibilityState;
@@ -60,8 +108,6 @@ interface MapStore {
   setPopulationMetricMode: (mode: 'density' | 'population') => void;
 
   // Region Comparison Mode (Member 4)
-  compareRegion: RegionProperties | null;
-  setCompareRegion: (region: RegionProperties | null) => void;
   isCompareMode: boolean;
   setCompareMode: (enabled: boolean) => void;
   compareRegions: CompareSelection;
@@ -87,8 +133,6 @@ interface MapStore {
   // Site Selection & Radius Buffer Tool (Member 5)
   isSiteSelectionActive: boolean;
   setSiteSelectionActive: (active: boolean) => void;
-  siteRadiusKm: number;
-  setSiteRadiusKm: (radius: number) => void;
   lastSiteAnalysis: SiteAnalysisResult | null;
   setLastSiteAnalysis: (result: SiteAnalysisResult | null) => void;
 
@@ -113,9 +157,9 @@ interface MapStore {
 
 // Default Viewport centered on Vietnam
 const DEFAULT_VIEW_STATE: ViewState = {
-  longitude: 106.0,
-  latitude: 16.0,
-  zoom: 5.5,
+  longitude: COUNTRY_DEFAULT_CENTER[0],
+  latitude: COUNTRY_DEFAULT_CENTER[1],
+  zoom: COUNTRY_DEFAULT_ZOOM,
   pitch: 0,
   bearing: 0,
 };
@@ -123,10 +167,27 @@ const DEFAULT_VIEW_STATE: ViewState = {
 const ROOT_BREADCRUMB: BreadcrumbItem = {
   code: 'VN',
   name: 'Việt Nam',
+  nameEn: 'Vietnam',
   level: 'country',
-  center: [106.0, 16.0],
-  zoom: 5.5,
+  center: COUNTRY_DEFAULT_CENTER,
+  zoom: COUNTRY_DEFAULT_ZOOM,
 };
+
+let nextCameraSeq = 1;
+
+function createCameraCommand(cmd: Omit<CameraCommand, 'seq'>): CameraCommand {
+  return { ...cmd, seq: nextCameraSeq++ };
+}
+
+function createResetCameraCommand(duration = 750): CameraCommand {
+  return createCameraCommand({
+    kind: 'reset',
+    level: 'country',
+    center: COUNTRY_DEFAULT_CENTER,
+    maxZoom: COUNTRY_DEFAULT_ZOOM,
+    duration,
+  });
+}
 
 function readStorage(key: string): string | null {
   if (typeof window === 'undefined') return null;
@@ -162,6 +223,34 @@ function applyLanguagePreference(lang: Language, persist: boolean): void {
   if (persist) {
     writeStorage('app_lang', lang);
   }
+}
+
+function buildLayerTransitionPatch(
+  state: MapStore,
+  target: keyof LayerVisibilityState,
+  visible: boolean
+): Partial<MapStore> {
+  const nextLayers = applyExclusiveLayerVisibility(state.layers, target, visible);
+  const patch: Partial<MapStore> = { layers: nextLayers };
+
+  if (state.layers.demographics && !nextLayers.demographics && state.populationRenderMode !== '2d') {
+    patch.populationRenderMode = '2d';
+  }
+
+  if ((nextLayers.demographics || nextLayers.ecommerce) && state.activeAdminLevel === 'ward') {
+    patch.activeAdminLevel = 'province';
+    patch.drillParentCode = null;
+    patch.breadcrumbTrail = [ROOT_BREADCRUMB];
+    patch.cameraCommand = createResetCameraCommand();
+
+    if (state.selectedRegion?.level === 'ward') {
+      patch.selectedRegion = null;
+      patch.selectedDemographics = null;
+      patch.selectedEcommerce = null;
+    }
+  }
+
+  return patch;
 }
 
 export const useMapStore = create<MapStore>((set) => ({
@@ -206,31 +295,19 @@ export const useMapStore = create<MapStore>((set) => ({
   viewState: DEFAULT_VIEW_STATE,
   setViewState: (newView) =>
     set((state) => ({ viewState: { ...state.viewState, ...newView } })),
-
-  flyToRegion: (center, zoom = 11) =>
-    set((state) => ({
-      viewState: {
-        ...state.viewState,
-        longitude: center[0],
-        latitude: center[1],
-        zoom,
-      },
-    })),
+  cameraCommand: null,
+  requestCamera: (cmd) => set({ cameraCommand: createCameraCommand(cmd) }),
 
   layers: {
     boundary: true,
-    demographics: true,
+    demographics: false,
     ecommerce: false,
     pois: true,
   },
   toggleLayer: (layer) =>
-    set((state) => ({
-      layers: { ...state.layers, [layer]: !state.layers[layer] },
-    })),
+    set((state) => buildLayerTransitionPatch(state, layer, !state.layers[layer])),
   setLayer: (layer, visible) =>
-    set((state) => ({
-      layers: { ...state.layers, [layer]: visible },
-    })),
+    set((state) => buildLayerTransitionPatch(state, layer, visible)),
 
   selectedRegion: null,
   selectedDemographics: null,
@@ -247,15 +324,20 @@ export const useMapStore = create<MapStore>((set) => ({
   populationMetricMode: 'density',
   setPopulationMetricMode: (mode) => set({ populationMetricMode: mode }),
 
-  compareRegion: null,
-  setCompareRegion: (region) => set({ compareRegion: region }),
   isCompareMode: false,
   setCompareMode: (enabled) =>
-    set((state) => ({
-      isCompareMode: enabled,
-      compareFeedback: null,
-      layers: enabled ? { ...state.layers, ecommerce: true } : state.layers,
-    })),
+    set((state) =>
+      enabled
+        ? {
+            ...buildLayerTransitionPatch(state, 'ecommerce', true),
+            isCompareMode: true,
+            compareFeedback: null,
+          }
+        : {
+            isCompareMode: false,
+            compareFeedback: null,
+          }
+    ),
   compareRegions: [null, null],
   compareSlotRegions: [null, null],
   activeCompareSlot: 0,
@@ -340,8 +422,6 @@ export const useMapStore = create<MapStore>((set) => ({
 
   isSiteSelectionActive: false,
   setSiteSelectionActive: (active) => set({ isSiteSelectionActive: active }),
-  siteRadiusKm: 3,
-  setSiteRadiusKm: (radius) => set({ siteRadiusKm: radius }),
   lastSiteAnalysis: null,
   setLastSiteAnalysis: (result) => set({ lastSiteAnalysis: result }),
 
@@ -354,13 +434,12 @@ export const useMapStore = create<MapStore>((set) => ({
   breadcrumbTrail: [ROOT_BREADCRUMB],
   drillDownTo: (region, nextLevel, zoom, trailOverride) =>
     set((state) => {
+      const targetMaxZoom = getMaxZoomForRegion(region.level, region.unitType);
       const resolvedZoom =
         zoom ??
-        (nextLevel === 'country' || nextLevel === 'province'
-          ? 5.5
-          : region.level === 'province'
-          ? 9.2
-          : 13.2);
+        (region.level === 'country'
+          ? COUNTRY_DEFAULT_ZOOM
+          : targetMaxZoom);
 
       let nextTrail: BreadcrumbItem[];
       if (trailOverride && trailOverride.length > 0) {
@@ -375,9 +454,11 @@ export const useMapStore = create<MapStore>((set) => ({
         const entry: BreadcrumbItem = {
           code: region.code,
           name: region.name,
+          ...(region.nameEn ? { nameEn: region.nameEn } : {}),
           level: region.level,
           center: region.center,
           zoom: resolvedZoom,
+          ...(region.bbox ? { bbox: region.bbox } : {}),
         };
         if (existingIdx >= 0) {
           nextTrail = [...state.breadcrumbTrail.slice(0, existingIdx), entry];
@@ -393,16 +474,26 @@ export const useMapStore = create<MapStore>((set) => ({
           ? region.parentCode ?? state.drillParentCode
           : region.code;
 
+      const cameraCommand: CameraCommand =
+        region.level === 'country'
+          ? createResetCameraCommand(800)
+          : createCameraCommand({
+              kind: 'region',
+              level: region.level,
+              code: region.code,
+              parentCode: region.parentCode,
+              center: region.center,
+              bbox: region.bbox,
+              areaKm2: region.areaKm2,
+              maxZoom: targetMaxZoom,
+              preserveCloserZoom: region.level === 'ward',
+            });
+
       return {
         activeAdminLevel: nextLevel,
         drillParentCode: nextParentCode,
         breadcrumbTrail: nextTrail,
-        viewState: {
-          ...state.viewState,
-          longitude: region.center[0],
-          latitude: region.center[1],
-          zoom: resolvedZoom,
-        },
+        cameraCommand,
       };
     }),
   navigateToBreadcrumb: (index) =>
@@ -420,12 +511,7 @@ export const useMapStore = create<MapStore>((set) => ({
           activeAdminLevel: nextLevel,
           drillParentCode: null,
           breadcrumbTrail: [ROOT_BREADCRUMB],
-          viewState: {
-            ...state.viewState,
-            longitude: ROOT_BREADCRUMB.center[0],
-            latitude: ROOT_BREADCRUMB.center[1],
-            zoom: ROOT_BREADCRUMB.zoom,
-          },
+          cameraCommand: createResetCameraCommand(),
         };
       }
 
@@ -434,12 +520,7 @@ export const useMapStore = create<MapStore>((set) => ({
           activeAdminLevel: 'province',
           drillParentCode: null,
           breadcrumbTrail: [ROOT_BREADCRUMB],
-          viewState: {
-            ...state.viewState,
-            longitude: ROOT_BREADCRUMB.center[0],
-            latitude: ROOT_BREADCRUMB.center[1],
-            zoom: ROOT_BREADCRUMB.zoom,
-          },
+          cameraCommand: createResetCameraCommand(),
         };
       }
 
@@ -447,40 +528,33 @@ export const useMapStore = create<MapStore>((set) => ({
         activeAdminLevel: 'ward',
         drillParentCode: target.code,
         breadcrumbTrail: state.breadcrumbTrail.slice(0, clampedIndex + 1),
-        viewState: {
-          ...state.viewState,
-          longitude: target.center[0],
-          latitude: target.center[1],
-          zoom: target.zoom,
-        },
+        cameraCommand: createCameraCommand({
+          kind: 'region',
+          level: 'province',
+          code: target.code,
+          center: target.center,
+          bbox: target.bbox,
+          maxZoom: MAX_ZOOM_BY_LEVEL.province,
+          preserveCloserZoom: false,
+        }),
       };
     }),
   resetDrillDown: () =>
-    set((state) => ({
+    set({
       activeAdminLevel: 'province',
       drillParentCode: null,
       breadcrumbTrail: [ROOT_BREADCRUMB],
-      viewState: {
-        ...state.viewState,
-        longitude: ROOT_BREADCRUMB.center[0],
-        latitude: ROOT_BREADCRUMB.center[1],
-        zoom: ROOT_BREADCRUMB.zoom,
-      },
-    })),
+      cameraCommand: createResetCameraCommand(),
+    }),
   setActiveAdminLevelView: (level) =>
     set((state) => ({
       activeAdminLevel: level,
       drillParentCode: level === 'country' || level === 'province' ? null : state.drillParentCode,
       breadcrumbTrail:
         level === 'country' || level === 'province' ? [ROOT_BREADCRUMB] : state.breadcrumbTrail,
-      viewState:
+      cameraCommand:
         level === 'country' || level === 'province'
-          ? {
-              ...state.viewState,
-              longitude: ROOT_BREADCRUMB.center[0],
-              latitude: ROOT_BREADCRUMB.center[1],
-              zoom: ROOT_BREADCRUMB.zoom,
-            }
-          : state.viewState,
+          ? createResetCameraCommand()
+          : state.cameraCommand,
     })),
 }));

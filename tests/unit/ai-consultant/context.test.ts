@@ -299,6 +299,21 @@ describe('buildConsultationRegionContext (National overview & 34-province 3-tier
     assert.equal(wardCtx.ecommerce.ebiRank, 2);
     assert.equal(wardCtx.poiSummary.logisticsCount, 1);
     assert.equal(wardCtx.poiSummary.retailCount, 0);
+
+    const wardCtxEn = buildConsultationRegionContext({
+      selectedRegion: { ...wardRegion, nameEn: 'Ba Dinh Ward' },
+      selectedDemographics: null,
+      selectedEcommerce: null,
+      poisGeoJson: pois,
+      language: 'en',
+      parentProvinceRegion: { ...provinceRegion, nameEn: 'Hanoi City' },
+      parentProvinceDemographics: demo01,
+      parentProvinceEcommerce: ecom01,
+      wardFeature,
+    });
+    assert.equal(wardCtxEn.name, 'Ba Dinh Ward');
+    assert.equal(wardCtxEn.parentProvinceName, 'Hanoi City');
+    assert.equal(wardCtxEn.unitType, 'Phường');
   });
 });
 

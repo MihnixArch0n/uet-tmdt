@@ -37,17 +37,23 @@ test.describe('3-Tier Administrative Drill-Down & No-Fabrication Ward DetailDraw
       dashboard.breadcrumbNav.getByText(/Phường\/Xã|Ward/, { exact: true })
     ).toBeVisible();
 
-    // DetailDrawer opens with official GSO 2025, EBI 2026 rank/sub-indices, and 63->34 transparency
+    // DetailDrawer opens with official GSO 2025, EBI 2026 rank/sub-indices, and NO transparency blocks/badges
     await expect(dashboard.detailDrawer).toBeVisible();
     await expect(dashboard.detailDrawer.getByText('01', { exact: true })).toBeVisible();
     await expect(dashboard.detailDrawer.getByText('#2/34').first()).toBeVisible();
-    await expect(dashboard.detailDrawer.getByText(/Ước lượng \(63→34\)|Estimated \(63→34\)/).first()).toBeVisible();
+    await expect(
+      dashboard.detailDrawer.getByText(/Minh bạch nguồn số liệu|Data Transparency/)
+    ).toHaveCount(0);
+    await expect(
+      dashboard.detailDrawer.getByText(/Ước lượng \(63→34\)|Estimated \(63→34\)/)
+    ).toHaveCount(0);
     await expect(
       dashboard.detailDrawer.getByText(/Lớp 2 \(Dân số\)|Layer 2 \(Demographics\)/)
-    ).toBeVisible();
+    ).toHaveCount(0);
     await expect(
       dashboard.detailDrawer.getByText(/Lớp 3 \(Sức mua \/ EBI\)|Layer 3 \(EBI \/ Demand\)/)
-    ).toBeVisible();
+    ).toHaveCount(0);
+    await expect(dashboard.detailDrawer.getByText(/•\s*2025/)).toHaveCount(0);
 
     // KPI Grid + EBI 2026 Sub-Indices checks
     await expect(dashboard.detailDrawer.getByText(/87\.5\s*\/\s*100/)).toBeVisible();
@@ -99,7 +105,7 @@ test.describe('3-Tier Administrative Drill-Down & No-Fabrication Ward DetailDraw
     ).toBeVisible();
     await expect(
       dashboard.detailDrawer.getByText(/Minh bạch dữ liệu cấp Phường \/ Xã \/ Đặc khu|Ward \/ Commune Data Transparency/)
-    ).toBeVisible();
+    ).toHaveCount(0);
 
     // Strict No-Fabrication Ward UI Policy: NO Layer 2/3 KPIs and ZERO Recharts charts!
     await expect(

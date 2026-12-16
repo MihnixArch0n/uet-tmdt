@@ -6,17 +6,21 @@ import type { GeoJSONSource, MapLayerMouseEvent } from 'maplibre-gl';
 import { Building2, MapPin, Package, Store, Target, Truck, X } from 'lucide-react';
 import { useMapStore } from '@/store/useMapStore';
 import { useSiteScoringStore } from '@/store/useSiteScoringStore';
-import { loadCachedPois, loadSiteScoringDatasets } from '@/lib/siteDataCache';
-import { analyzeSiteBuffer } from '@/lib/spatial';
+import { loadCachedPois } from '@/lib/siteDataCache';
+import { evaluateSiteAtCoordinates } from '@/lib/siteEvaluation';
 import { siteTranslations } from '@/lib/i18n/siteTranslations';
-import { SITE_EVALUATION_RADIUS_KM } from '@/types/site-selection';
+import {
+  POI_CLUSTER_LAYER_ID,
+  POI_LOGISTICS_LAYER_ID,
+  POI_RETAIL_LAYER_ID,
+} from '@/lib/mapInteractions';
 import type { PoiCategory, PoiProperties } from '@/types/market';
 
 const POI_SOURCE_ID = 'pois-source';
-const CLUSTER_LAYER_ID = 'poi-clusters';
+const CLUSTER_LAYER_ID = POI_CLUSTER_LAYER_ID;
 const CLUSTER_COUNT_LAYER_ID = 'poi-cluster-count';
-const LOGISTICS_LAYER_ID = 'poi-unclustered-logistics';
-const RETAIL_LAYER_ID = 'poi-unclustered-retail';
+const LOGISTICS_LAYER_ID = POI_LOGISTICS_LAYER_ID;
+const RETAIL_LAYER_ID = POI_RETAIL_LAYER_ID;
 
 const LOGISTICS_CATEGORIES: PoiCategory[] = [
   'warehouse',
@@ -176,6 +180,7 @@ function CategoryIcon({ category }: { category: PoiCategory }) {
 export function PoiLayer() {
   const { current: mapRef } = useMap();
   const isMountedRef = useRef(true);
+  const evalSeqRef = useRef(0);
   const language = useMapStore((s) => s.language);
   const isSiteSelectionActive = useMapStore((s) => s.isSiteSelectionActive);
   const setSiteSelectionActive = useMapStore((s) => s.setSiteSelectionActive);
@@ -329,25 +334,50 @@ export function PoiLayer() {
     };
   }, [mapRef, pois]);
 
-  const handleEvaluateAtPoi = async (coords: [number, number]) => {
-    try {
-      const datasets = await loadSiteScoringDatasets();
-      if (!isMountedRef.current) return;
-      const latestWeights = useSiteScoringStore.getState().weights;
-      const latestLanguage = useMapStore.getState().language;
+  // Dismiss POI popup on outside map click or Escape key
+  useEffect(() => {
+    if (!selectedPoi || !mapRef) return;
+    const nativeMap = mapRef.getMap();
 
-      const result = analyzeSiteBuffer(
-        coords,
-        SITE_EVALUATION_RADIUS_KM,
-        datasets.poisGeoJson ?? pois,
-        {
-          demographics: datasets.demographics,
-          ecommerce: datasets.ecommerce,
-          boundaries: datasets.boundaries,
-          weights: latestWeights,
-          locale: latestLanguage,
-        }
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setSelectedPoi(null);
+      }
+    };
+
+    const handleMapClick = (e: MapLayerMouseEvent) => {
+      const existingPoiLayers = [LOGISTICS_LAYER_ID, RETAIL_LAYER_ID].filter((id) =>
+        Boolean(nativeMap.getLayer(id))
       );
+      if (existingPoiLayers.length > 0) {
+        const hits = nativeMap.queryRenderedFeatures(e.point, {
+          layers: existingPoiLayers,
+        });
+        if (hits.length > 0) return;
+      }
+      setSelectedPoi(null);
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    nativeMap.on('click', handleMapClick);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      nativeMap.off('click', handleMapClick);
+    };
+  }, [selectedPoi, mapRef]);
+
+  const handleEvaluateAtPoi = async (coords: [number, number]) => {
+    const requestId = ++evalSeqRef.current;
+    try {
+      const result = await evaluateSiteAtCoordinates(coords, {
+        weights: useSiteScoringStore.getState().weights,
+        locale: useMapStore.getState().language,
+        fallbackPois: pois,
+        shouldCancel: () =>
+          !isMountedRef.current || requestId !== evalSeqRef.current,
+      });
+      if (!result) return;
+
       useSiteScoringStore.getState().setDetailedResult(result);
       setSiteSelectionActive(true);
       setSelectedPoi(null);
@@ -469,10 +499,11 @@ export function PoiLayer() {
           latitude={selectedPoi.lngLat[1]}
           anchor="bottom"
           offset={14}
+          maxWidth="none"
           closeButton={false}
           closeOnClick={false}
           onClose={() => setSelectedPoi(null)}
-          className="poi-detail-popup"
+          className="gis-map-popup poi-detail-popup z-30"
         >
           <div className="w-64 rounded-xl bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100 border border-zinc-200 dark:border-zinc-700 shadow-xl p-3 space-y-2 text-xs">
             <div className="flex items-start justify-between gap-2">

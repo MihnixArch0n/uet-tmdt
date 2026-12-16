@@ -24,22 +24,35 @@ const LEGACY_FILES_TO_DELETE = [
   'provinces_sample.geojson',
 ];
 
-// Official 01/07/2025 corrections to VPD v5.2.0 province names:
-// - 3 mislabeled "Thành phố" -> "Tỉnh" ("22", "24", "75") so 6 Thành phố + 28 Tỉnh
+// Official VPD v5.2.0 (388/NQ-UBTVQH16, 20/09/2026):
+// - 9 Centrally-Governed Cities (01, 22, 24, 31, 46, 48, 75, 79, 92) + 25 Provinces = 34
 // - Canonical modern tone placement for Thanh Hóa ("38") and Khánh Hòa ("56")
 const PROVINCE_NAME_OVERRIDES = {
-  '22': 'Tỉnh Quảng Ninh',
-  '24': 'Tỉnh Bắc Ninh',
   '38': 'Tỉnh Thanh Hóa',
   '56': 'Tỉnh Khánh Hòa',
-  '75': 'Tỉnh Đồng Nai',
+};
+
+const PROVINCE_NAME_EN_OVERRIDES = {
+  '01': 'Hanoi City',
+  '31': 'Hai Phong City',
+};
+
+const WARD_NAME_EN_BASE_OVERRIDES = {
+  '20333': 'Hoang Sa',
+  '22736': 'Truong Sa',
+};
+
+const WARD_UNIT_TYPE_EN = {
+  'Phường': 'Ward',
+  'Xã': 'Commune',
+  'Đặc khu': 'Special Zone',
 };
 
 const PROVINCE_EXTRA_ALIASES = {
   '01': ['Hà Nội', 'Ha Noi', 'Hanoi', 'TP Hà Nội', 'HN'],
-  '22': ['Quảng Ninh', 'Quang Ninh', 'Hạ Long', 'Ha Long', 'QN'],
-  '24': ['Bắc Ninh', 'Bac Ninh', 'Bắc Giang', 'Bac Giang', 'BN'],
-  '31': ['Hải Phòng', 'Hai Phong', 'TP Hải Phòng', 'HP', 'Bạch Long Vĩ', 'Cát Hải'],
+  '22': ['Quảng Ninh', 'Quang Ninh', 'Thành phố Quảng Ninh', 'TP Quảng Ninh', 'Quang Ninh City', 'Hạ Long', 'Ha Long', 'QN'],
+  '24': ['Bắc Ninh', 'Bac Ninh', 'Thành phố Bắc Ninh', 'TP Bắc Ninh', 'Bac Ninh City', 'Bắc Giang', 'Bac Giang', 'BN'],
+  '31': ['Hải Phòng', 'Hai Phong', 'Haiphong', 'TP Hải Phòng', 'HP', 'Bạch Long Vĩ', 'Cát Hải'],
   '38': ['Thanh Hóa', 'Thanh Hoá', 'Tỉnh Thanh Hoá', 'Thanh Hoa', 'TH'],
   '44': ['Quảng Trị', 'Quang Tri', 'Cồn Cỏ', 'Con Co'],
   '46': ['Huế', 'Hue', 'Thành phố Huế', 'TP Huế', 'Thừa Thiên Huế'],
@@ -47,13 +60,13 @@ const PROVINCE_EXTRA_ALIASES = {
   '51': ['Quảng Ngãi', 'Quang Ngai', 'Lý Sơn', 'Ly Son'],
   '56': ['Khánh Hòa', 'Khánh Hoà', 'Tỉnh Khánh Hoà', 'Khanh Hoa', 'Nha Trang', 'Trường Sa', 'Truong Sa'],
   '68': ['Lâm Đồng', 'Lam Dong', 'Đà Lạt', 'Da Lat', 'Phú Quý'],
-  '75': ['Đồng Nai', 'Dong Nai', 'Biên Hòa', 'Bien Hoa'],
+  '75': ['Đồng Nai', 'Dong Nai', 'Thành phố Đồng Nai', 'TP Đồng Nai', 'Dong Nai City', 'Biên Hòa', 'Bien Hoa'],
   '79': ['Hồ Chí Minh', 'Ho Chi Minh', 'TP HCM', 'TPHCM', 'HCM', 'Sài Gòn', 'Sai Gon', 'SG', 'Côn Đảo', 'Con Dao'],
   '91': ['An Giang', 'An Giang', 'Phú Quốc', 'Phu Quoc', 'Long Xuyên'],
   '92': ['Cần Thơ', 'Can Tho', 'TP Cần Thơ', 'CT'],
 };
 
-// Authoritative 63-province legacy table -> post-01/07/2025 34-province target
+// Authoritative 63-province legacy table -> VPD v5.2.0 34-province target (9 Cities + 25 Provinces)
 const PROVINCE_63_TABLE = [
   { code: 'VN-01', nameVi: 'Tỉnh Lai Châu', gsoCode: '12', new34NameVi: 'Tỉnh Lai Châu', aliases: ['Lai Chau', 'LC'] },
   { code: 'VN-02', nameVi: 'Tỉnh Lào Cai', gsoCode: '10', new34NameVi: 'Tỉnh Lào Cai', aliases: ['Lao Cai', 'Lào Cai mới'] },
@@ -63,7 +76,7 @@ const PROVINCE_63_TABLE = [
   { code: 'VN-06', nameVi: 'Tỉnh Yên Bái', gsoCode: '15', new34NameVi: 'Tỉnh Lào Cai', aliases: ['Yen Bai', 'Lào Cai mới'] },
   { code: 'VN-07', nameVi: 'Tỉnh Tuyên Quang', gsoCode: '08', new34NameVi: 'Tỉnh Tuyên Quang', aliases: ['Tuyen Quang', 'Tuyên Quang mới'] },
   { code: 'VN-09', nameVi: 'Tỉnh Lạng Sơn', gsoCode: '20', new34NameVi: 'Tỉnh Lạng Sơn', aliases: ['Lang Son', 'LS'] },
-  { code: 'VN-13', nameVi: 'Tỉnh Quảng Ninh', gsoCode: '22', new34NameVi: 'Tỉnh Quảng Ninh', aliases: ['Quang Ninh', 'QN', 'Hạ Long', 'Ha Long'] },
+  { code: 'VN-13', nameVi: 'Tỉnh Quảng Ninh', gsoCode: '22', new34NameVi: 'Thành phố Quảng Ninh', aliases: ['Quang Ninh', 'QN', 'Hạ Long', 'Ha Long'] },
   { code: 'VN-14', nameVi: 'Tỉnh Hòa Bình', gsoCode: '17', new34NameVi: 'Tỉnh Phú Thọ', aliases: ['Hoa Binh', 'Hoà Bình', 'Phú Thọ mới'] },
   { code: 'VN-18', nameVi: 'Tỉnh Ninh Bình', gsoCode: '37', new34NameVi: 'Tỉnh Ninh Bình', aliases: ['Ninh Binh', 'Ninh Bình mới'] },
   { code: 'VN-20', nameVi: 'Tỉnh Thái Bình', gsoCode: '34', new34NameVi: 'Tỉnh Hưng Yên', aliases: ['Thai Binh', 'Hưng Yên mới'] },
@@ -84,7 +97,7 @@ const PROVINCE_63_TABLE = [
   { code: 'VN-35', nameVi: 'Tỉnh Lâm Đồng', gsoCode: '68', new34NameVi: 'Tỉnh Lâm Đồng', aliases: ['Lam Dong', 'Đà Lạt', 'Da Lat', 'Lâm Đồng mới'] },
   { code: 'VN-36', nameVi: 'Tỉnh Ninh Thuận', gsoCode: '58', new34NameVi: 'Tỉnh Khánh Hòa', aliases: ['Ninh Thuan', 'Phan Rang', 'Khánh Hòa mới'] },
   { code: 'VN-37', nameVi: 'Tỉnh Tây Ninh', gsoCode: '72', new34NameVi: 'Tỉnh Tây Ninh', aliases: ['Tay Ninh', 'Tây Ninh mới'] },
-  { code: 'VN-39', nameVi: 'Tỉnh Đồng Nai', gsoCode: '75', new34NameVi: 'Tỉnh Đồng Nai', aliases: ['Dong Nai', 'Biên Hòa', 'Đồng Nai mới'] },
+  { code: 'VN-39', nameVi: 'Tỉnh Đồng Nai', gsoCode: '75', new34NameVi: 'Thành phố Đồng Nai', aliases: ['Dong Nai', 'Biên Hòa', 'Đồng Nai mới'] },
   { code: 'VN-40', nameVi: 'Tỉnh Bình Thuận', gsoCode: '60', new34NameVi: 'Tỉnh Lâm Đồng', aliases: ['Binh Thuan', 'Phan Thiết', 'Lâm Đồng mới'] },
   { code: 'VN-41', nameVi: 'Tỉnh Long An', gsoCode: '80', new34NameVi: 'Tỉnh Tây Ninh', aliases: ['Long An', 'Tân An', 'Tây Ninh mới'] },
   { code: 'VN-43', nameVi: 'Tỉnh Bà Rịa - Vũng Tàu', gsoCode: '77', new34NameVi: 'Thành phố Hồ Chí Minh', aliases: ['Ba Ria Vung Tau', 'BR-VT', 'BRVT', 'Vũng Tàu', 'TP. Hồ Chí Minh mới'] },
@@ -97,11 +110,11 @@ const PROVINCE_63_TABLE = [
   { code: 'VN-51', nameVi: 'Tỉnh Trà Vinh', gsoCode: '84', new34NameVi: 'Tỉnh Vĩnh Long', aliases: ['Tra Vinh', 'Vĩnh Long mới'] },
   { code: 'VN-52', nameVi: 'Tỉnh Sóc Trăng', gsoCode: '94', new34NameVi: 'Thành phố Cần Thơ', aliases: ['Soc Trang', 'Cần Thơ mới'] },
   { code: 'VN-53', nameVi: 'Tỉnh Bắc Kạn', gsoCode: '06', new34NameVi: 'Tỉnh Thái Nguyên', aliases: ['Bac Kan', 'Bắc Cạn', 'Thái Nguyên mới'] },
-  { code: 'VN-54', nameVi: 'Tỉnh Bắc Giang', gsoCode: '24', new34NameVi: 'Tỉnh Bắc Ninh', aliases: ['Bac Giang', 'Bắc Ninh mới'] },
+  { code: 'VN-54', nameVi: 'Tỉnh Bắc Giang', gsoCode: '24', new34NameVi: 'Thành phố Bắc Ninh', aliases: ['Bac Giang', 'Bắc Ninh mới'] },
   { code: 'VN-55', nameVi: 'Tỉnh Bạc Liêu', gsoCode: '95', new34NameVi: 'Tỉnh Cà Mau', aliases: ['Bac Lieu', 'Cà Mau mới'] },
-  { code: 'VN-56', nameVi: 'Tỉnh Bắc Ninh', gsoCode: '27', new34NameVi: 'Tỉnh Bắc Ninh', aliases: ['Bac Ninh', 'BN', 'Bắc Ninh mới'] },
+  { code: 'VN-56', nameVi: 'Tỉnh Bắc Ninh', gsoCode: '27', new34NameVi: 'Thành phố Bắc Ninh', aliases: ['Bac Ninh', 'BN', 'Bắc Ninh mới'] },
   { code: 'VN-57', nameVi: 'Tỉnh Bình Dương', gsoCode: '74', new34NameVi: 'Thành phố Hồ Chí Minh', aliases: ['Binh Duong', 'Thủ Dầu Một', 'TP. Hồ Chí Minh mới'] },
-  { code: 'VN-58', nameVi: 'Tỉnh Bình Phước', gsoCode: '70', new34NameVi: 'Tỉnh Đồng Nai', aliases: ['Binh Phuoc', 'Đồng Xoài', 'Đồng Nai mới'] },
+  { code: 'VN-58', nameVi: 'Tỉnh Bình Phước', gsoCode: '70', new34NameVi: 'Thành phố Đồng Nai', aliases: ['Binh Phuoc', 'Đồng Xoài', 'Đồng Nai mới'] },
   { code: 'VN-59', nameVi: 'Tỉnh Cà Mau', gsoCode: '96', new34NameVi: 'Tỉnh Cà Mau', aliases: ['Ca Mau', 'Cà Mau mới'] },
   { code: 'VN-61', nameVi: 'Tỉnh Hải Dương', gsoCode: '30', new34NameVi: 'Thành phố Hải Phòng', aliases: ['Hai Duong', 'Hải Phòng mới'] },
   { code: 'VN-63', nameVi: 'Tỉnh Hà Nam', gsoCode: '35', new34NameVi: 'Tỉnh Ninh Bình', aliases: ['Ha Nam', 'Phủ Lý', 'Ninh Bình mới'] },
@@ -140,6 +153,27 @@ function normalizeVietnameseText(input) {
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, ' ')
     .trim();
+}
+
+function toAsciiTitle(input) {
+  return String(input ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/Đ/g, 'D')
+    .trim();
+}
+
+function formatLegacyProvinceNameEn(nameVi) {
+  if (nameVi === 'Thành phố Hà Nội') return 'Hanoi City';
+  if (nameVi === 'Thành phố Hải Phòng') return 'Hai Phong City';
+  if (nameVi === 'Thành phố Đà Nẵng') return 'Da Nang City';
+  if (nameVi === 'Thành phố Hồ Chí Minh') return 'Ho Chi Minh City';
+  if (nameVi === 'Thành phố Cần Thơ') return 'Can Tho City';
+  if (nameVi === 'Thành phố Huế') return 'Hue City';
+  const stripped = toAsciiTitle(stripAdminPrefix(nameVi));
+  if (nameVi.startsWith('Thành phố ')) return `${stripped} City`;
+  return `${stripped} Province`;
 }
 
 function stripAdminPrefix(name) {
@@ -335,33 +369,42 @@ function main() {
   const gsoAreaMap = loadGsoAreaMap();
 
   const provinceNameByCode = new Map();
+  const provinceNameEnByCode = new Map();
   const provinceCodeByNormName = new Map();
   for (const p of vpdUnits) {
     const canonicalName = PROVINCE_NAME_OVERRIDES[p.Code] || p.FullName;
+    const canonicalNameEn = PROVINCE_NAME_EN_OVERRIDES[p.Code] || p.FullNameEn;
     provinceNameByCode.set(p.Code, canonicalName);
+    provinceNameEnByCode.set(p.Code, canonicalNameEn);
     provinceCodeByNormName.set(normalizeVietnameseText(canonicalName), p.Code);
     provinceCodeByNormName.set(normalizeVietnameseText(p.FullName), p.Code);
   }
 
-  // Build mapping_63_to_34.json with official 2-digit GSO new34Code
+  // Build mapping_63_to_34.json with official 2-digit GSO new34Code & canonical VI/EN names
   const mapping63To34 = PROVINCE_63_TABLE.map((entry) => {
     const new34Code = provinceCodeByNormName.get(normalizeVietnameseText(entry.new34NameVi));
     if (!new34Code) {
       throw new Error(`Unable to resolve new34Code for ${entry.new34NameVi}`);
     }
     const new34NameVi = provinceNameByCode.get(new34Code);
+    const new34NameEn = provinceNameEnByCode.get(new34Code);
+    const nameEn = formatLegacyProvinceNameEn(entry.nameVi);
     const aliasSet = new Set([
       ...entry.aliases,
+      nameEn,
       stripAdminPrefix(entry.nameVi),
       new34NameVi,
+      new34NameEn,
       stripAdminPrefix(new34NameVi),
     ]);
     return {
       code: entry.code,
       nameVi: entry.nameVi,
+      nameEn,
       gsoCode: entry.gsoCode,
       new34Code,
       new34NameVi,
+      new34NameEn,
       aliases: Array.from(aliasSet),
     };
   });
@@ -383,6 +426,7 @@ function main() {
     {
       code: 'VN',
       name: 'Việt Nam',
+      nameEn: 'Vietnam',
       normalizedName: 'viet nam',
       level: 'country',
       aliases: ['Vietnam', 'Việt Nam', 'VN', 'Toàn quốc'],
@@ -397,13 +441,18 @@ function main() {
   let minWardFileBytes = Infinity;
   let cityCount = 0;
   let tinhCount = 0;
+  let cityEnCount = 0;
+  let tinhEnCount = 0;
   const wardSearchEntries = [];
 
   for (const p of vpdUnits) {
     const code = p.Code;
     const name = PROVINCE_NAME_OVERRIDES[code] || p.FullName;
+    const nameEn = PROVINCE_NAME_EN_OVERRIDES[code] || p.FullNameEn;
     if (name.startsWith('Thành phố ')) cityCount++;
     else if (name.startsWith('Tỉnh ')) tinhCount++;
+    if (nameEn.endsWith(' City')) cityEnCount++;
+    else if (nameEn.endsWith(' Province')) tinhEnCount++;
 
     const provDir = path.join(VPD_GEOJSON_DIR, `${code}_${p.CodeName}`);
     const provGeoPath = path.join(provDir, `${code}_${p.CodeName}.geojson`);
@@ -436,6 +485,7 @@ function main() {
       properties: {
         code,
         name,
+        nameEn,
         level: 'province',
         parentCode: 'VN',
         center: provCenter,
@@ -448,23 +498,25 @@ function main() {
     });
 
     const provMappings = mappingsByNew34.get(code) || [];
-    const mergedFrom = Array.from(
-      new Set(
-        provMappings
-          .filter((m) => normalizeVietnameseText(m.nameVi) !== normalizeVietnameseText(name))
-          .map((m) => m.nameVi)
-      )
+    const normCoreName = normalizeVietnameseText(stripAdminPrefix(name));
+    const mergedEntries = provMappings.filter(
+      (m) => normalizeVietnameseText(stripAdminPrefix(m.nameVi)) !== normCoreName
     );
+    const mergedFrom = Array.from(new Set(mergedEntries.map((m) => m.nameVi)));
+    const mergedFromEn = Array.from(new Set(mergedEntries.map((m) => m.nameEn)));
     const provAliasSet = new Set([
       stripAdminPrefix(name),
       p.Name,
       p.NameEn,
       p.FullName,
+      p.FullNameEn,
+      nameEn,
       code,
       ...(PROVINCE_EXTRA_ALIASES[code] || []),
     ]);
     for (const m of provMappings) {
       provAliasSet.add(m.nameVi);
+      provAliasSet.add(m.nameEn);
       provAliasSet.add(stripAdminPrefix(m.nameVi));
       provAliasSet.add(m.code);
       provAliasSet.add(m.gsoCode);
@@ -478,12 +530,14 @@ function main() {
     searchIndex.push({
       code,
       name,
+      nameEn,
       normalizedName: normalizeVietnameseText(name),
       level: 'province',
       parentCode: 'VN',
       parentName: 'Việt Nam',
+      parentNameEn: 'Vietnam',
       areaKm2: provAreaKm2,
-      ...(mergedFrom.length > 0 ? { mergedFrom } : {}),
+      ...(mergedFrom.length > 0 ? { mergedFrom, mergedFromEn } : {}),
       aliases: provAliases,
       normalizedAliases: provNormAliases,
       center: provCenter,
@@ -493,6 +547,24 @@ function main() {
     // Build ward features for this province using adaptive tolerance (< 2 MB hard cap, target 50-450 KB)
     const wardsDir = path.join(provDir, 'wards');
     const rawWards = p.Wards.map((w) => {
+      const unitType = w.AdministrativeUnitShortName;
+      const unitEn = WARD_UNIT_TYPE_EN[unitType];
+      if (!unitEn) {
+        throw new Error(`Unknown ward unitType "${unitType}" for ${w.Code}`);
+      }
+      const wardNameVi = w.FullName.startsWith(`${unitType} `)
+        ? w.FullName
+        : `${unitType} ${w.Name}`;
+      const baseEn = WARD_NAME_EN_BASE_OVERRIDES[w.Code] || w.NameEn;
+      const wardNameEn = `${baseEn} ${unitEn}`;
+
+      if (!wardNameVi.startsWith(`${unitType} `)) {
+        throw new Error(`Ward ${w.Code} VI name casing invalid: "${wardNameVi}"`);
+      }
+      if (!wardNameEn.endsWith(` ${unitEn}`)) {
+        throw new Error(`Ward ${w.Code} EN name suffix invalid: "${wardNameEn}"`);
+      }
+
       const wGeoPath = path.join(wardsDir, `${w.Code}_${w.CodeName}.geojson`);
       const wGeoRaw = JSON.parse(fs.readFileSync(wGeoPath, 'utf8'));
       const wFeatRaw = wGeoRaw.features[0];
@@ -500,6 +572,9 @@ function main() {
       const { center: wCenter, bbox: wBbox } = computeCenterAndBboxFromRawOrSimplified(wFeatRaw.geometry);
       return {
         meta: w,
+        wardNameVi,
+        wardNameEn,
+        unitType,
         rawPolys: rawWardPolys,
         areaKm2:
           typeof wFeatRaw.properties?.areaKm2 === 'number' ? wFeatRaw.properties.areaKm2 : null,
@@ -522,11 +597,12 @@ function main() {
           type: 'Feature',
           properties: {
             code: rw.meta.Code,
-            name: rw.meta.FullName,
+            name: rw.wardNameVi,
+            nameEn: rw.wardNameEn,
             level: 'ward',
             parentCode: code,
             center: rw.center,
-            unitType: rw.meta.AdministrativeUnitShortName,
+            unitType: rw.unitType,
             areaKm2: rw.areaKm2,
             hasChildren: false,
             bbox: rw.bbox,
@@ -559,11 +635,17 @@ function main() {
     );
 
     for (const rw of rawWards) {
-      const wNorm = normalizeVietnameseText(rw.meta.FullName);
+      const wNorm = normalizeVietnameseText(rw.wardNameVi);
       const shortNorm = normalizeVietnameseText(rw.meta.Name);
       const aliasList = [];
       const normAliasSet = new Set();
-      for (const candidate of [rw.meta.Name, rw.meta.NameEn, rw.meta.Code]) {
+      for (const candidate of [
+        rw.wardNameEn,
+        rw.meta.Name,
+        rw.meta.NameEn,
+        rw.meta.FullNameEn,
+        rw.meta.Code,
+      ]) {
         if (!candidate) continue;
         const cNorm = normalizeVietnameseText(candidate);
         if (cNorm && cNorm !== wNorm && !normAliasSet.has(cNorm)) {
@@ -578,12 +660,14 @@ function main() {
 
       wardSearchEntries.push({
         code: rw.meta.Code,
-        name: rw.meta.FullName,
+        name: rw.wardNameVi,
+        nameEn: rw.wardNameEn,
         normalizedName: wNorm,
         level: 'ward',
         parentCode: code,
         parentName: name,
-        unitType: rw.meta.AdministrativeUnitShortName,
+        parentNameEn: nameEn,
+        unitType: rw.unitType,
         areaKm2: rw.areaKm2,
         aliases: aliasList,
         normalizedAliases: Array.from(normAliasSet),
@@ -595,8 +679,11 @@ function main() {
 
   searchIndex.push(...wardSearchEntries);
 
-  if (cityCount !== 6 || tinhCount !== 28) {
-    throw new Error(`Expected 6 Thành phố + 28 Tỉnh, got ${cityCount} + ${tinhCount}`);
+  if (cityCount !== 9 || tinhCount !== 25) {
+    throw new Error(`Expected 9 Thành phố + 25 Tỉnh, got ${cityCount} + ${tinhCount}`);
+  }
+  if (cityEnCount !== 9 || tinhEnCount !== 25) {
+    throw new Error(`Expected 9 City + 25 Province (EN), got ${cityEnCount} + ${tinhEnCount}`);
   }
   if (provinceFeatures.length !== 34) {
     throw new Error(`Expected 34 province features, got ${provinceFeatures.length}`);
@@ -608,14 +695,21 @@ function main() {
     throw new Error(`Expected 3,356 search_index entries, got ${searchIndex.length}`);
   }
 
-  // Verify Hoàng Sa (20333 in 48) and Trường Sa (22736 in 56) presence
+  // Verify Hoàng Sa (20333 in 48), Trường Sa (22736 in 56), and Xã Bắc Sơn (06325 in 20)
   const daNangWards = JSON.parse(fs.readFileSync(path.join(WARDS_OUT_DIR, '48.geojson'), 'utf8'));
   const khanhHoaWards = JSON.parse(fs.readFileSync(path.join(WARDS_OUT_DIR, '56.geojson'), 'utf8'));
-  if (!daNangWards.features.some((f) => f.properties.code === '20333')) {
-    throw new Error('Missing Đặc khu Hoàng Sa (20333) in wards/48.geojson');
+  const langSonWards = JSON.parse(fs.readFileSync(path.join(WARDS_OUT_DIR, '20.geojson'), 'utf8'));
+  const hoangSa = daNangWards.features.find((f) => f.properties.code === '20333');
+  const truongSa = khanhHoaWards.features.find((f) => f.properties.code === '22736');
+  const bacSon = langSonWards.features.find((f) => f.properties.code === '06325');
+  if (!hoangSa || hoangSa.properties.nameEn !== 'Hoang Sa Special Zone') {
+    throw new Error('Missing or misnamed Đặc khu Hoàng Sa (20333) in wards/48.geojson');
   }
-  if (!khanhHoaWards.features.some((f) => f.properties.code === '22736')) {
-    throw new Error('Missing Đặc khu Trường Sa (22736) in wards/56.geojson');
+  if (!truongSa || truongSa.properties.nameEn !== 'Truong Sa Special Zone') {
+    throw new Error('Missing or misnamed Đặc khu Trường Sa (22736) in wards/56.geojson');
+  }
+  if (!bacSon || bacSon.properties.name !== 'Xã Bắc Sơn' || bacSon.properties.nameEn !== 'Bac Son Commune') {
+    throw new Error('Ward 06325 (Xã Bắc Sơn) failed normalization check in wards/20.geojson');
   }
 
   const provincesCollection = { type: 'FeatureCollection', features: provinceFeatures };
@@ -629,6 +723,7 @@ function main() {
         properties: {
           code: 'VN',
           name: 'Việt Nam',
+          nameEn: 'Vietnam',
           level: 'country',
           center: [106.0, 16.0],
           hasChildren: true,
@@ -641,12 +736,12 @@ function main() {
 
   const countryBytes = writeJsonStrict(path.join(OUT_DIR, 'country.geojson'), countryCollection, ONE_MB);
   const provBytes = writeJsonStrict(path.join(OUT_DIR, 'provinces.geojson'), provincesCollection, ONE_MB);
-  const searchBytes = writeJsonStrict(path.join(OUT_DIR, 'search_index.json'), searchIndex, ONE_MB);
+  const searchBytes = writeJsonStrict(path.join(OUT_DIR, 'search_index.json'), searchIndex, TWO_MB);
   const mapBytes = writeJsonStrict(path.join(OUT_DIR, 'mapping_63_to_34.json'), mapping63To34, MAPPING_MAX_BYTES);
 
   console.log('--- SUMMARY ---');
   console.log(`country.geojson: 1 feature, ${(countryBytes / 1024).toFixed(1)} KB (${countryBytes} bytes)`);
-  console.log(`provinces.geojson: ${provinceFeatures.length} features (${cityCount} Thành phố + ${tinhCount} Tỉnh), ${(provBytes / 1024).toFixed(1)} KB (${provBytes} bytes)`);
+  console.log(`provinces.geojson: ${provinceFeatures.length} features (${cityCount} Thành phố + ${tinhCount} Tỉnh | ${cityEnCount} City + ${tinhEnCount} Province), ${(provBytes / 1024).toFixed(1)} KB (${provBytes} bytes)`);
   console.log(`wards/*.geojson: 34 files, ${totalWardsWritten} wards total, size range ${(minWardFileBytes / 1024).toFixed(1)} KB .. ${(maxWardFileBytes / 1024).toFixed(1)} KB`);
   console.log(`search_index.json: ${searchIndex.length} entries, ${(searchBytes / 1024).toFixed(1)} KB (${searchBytes} bytes)`);
   console.log(`mapping_63_to_34.json: ${mapping63To34.length} entries, ${(mapBytes / 1024).toFixed(1)} KB (${mapBytes} bytes)`);

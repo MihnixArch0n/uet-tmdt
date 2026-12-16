@@ -14,6 +14,7 @@ import {
 } from 'recharts';
 import type { DemographicMetric, EcommerceMetric } from '@/types/market';
 import { useTranslation } from '@/lib/i18n/useTranslation';
+import { translateCategoryName } from '@/lib/i18n/categoryTranslations';
 import { useMapStore } from '@/store/useMapStore';
 import {
   AgeChartDatum,
@@ -81,7 +82,7 @@ export function DemographicCharts({ demographics, ecommerce }: Props) {
     ? ecommerce.topCategories
         .filter((cat) => cat && typeof cat.category === 'string' && isFiniteNumber(cat.marketShare))
         .map((cat) => ({
-          name: cat.category,
+          name: translateCategoryName(cat.category, language),
           share: cat.marketShare,
           growthRate: isFiniteNumber(cat.growthRate) ? cat.growthRate : null,
         }))
@@ -97,24 +98,15 @@ export function DemographicCharts({ demographics, ecommerce }: Props) {
 
   const axisTickColor = theme === 'dark' ? '#a1a1aa' : '#52525b';
   const gridStrokeColor = theme === 'dark' ? '#27272a' : '#e4e4e7';
-  const isAgeEstimated = Boolean(record?.estimatedFields?.includes('ageGroups'));
-  const isCategoriesEstimated = Boolean(ecommerce?.estimatedFields?.includes('topCategories'));
 
   return (
     <div className="space-y-5 mt-2 pb-1">
       {/* 1. 4 Age Groups Distribution */}
       <section>
         <div className="flex items-center justify-between gap-2 mb-2">
-          <div className="flex items-center gap-1.5 min-w-0">
-            <h4 className="text-xs font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400 truncate">
-              {t.charts.ageTitle} (%)
-            </h4>
-            {isAgeEstimated && ageData.length > 0 && (
-              <span className="text-[9px] font-semibold px-1.5 py-0.5 rounded bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 border border-amber-200/80 dark:border-amber-800/60 shrink-0">
-                {t.drawer.estimatedWeightedBadge}
-              </span>
-            )}
-          </div>
+          <h4 className="text-xs font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400 truncate">
+            {t.charts.ageTitle} (%)
+          </h4>
           {ageData.length > 0 && (
             <span className="text-[10px] font-medium px-2 py-0.5 rounded-full bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-300 shrink-0">
               {language === 'vi' ? 'Mục tiêu TMĐT: 18–45' : 'Core E-Com: 18–45'}
@@ -406,11 +398,6 @@ export function DemographicCharts({ demographics, ecommerce }: Props) {
           <h4 className="text-xs font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400 truncate">
             {language === 'vi' ? 'Ngành hàng TMĐT nổi bật (%)' : 'Top E-Commerce Categories (%)'}
           </h4>
-          {isCategoriesEstimated && categoryData.length > 0 && (
-            <span className="text-[9px] font-semibold px-1.5 py-0.5 rounded bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 border border-amber-200/80 dark:border-amber-800/60 shrink-0">
-              {t.drawer.estimatedWeightedBadge}
-            </span>
-          )}
         </div>
         <div className="min-h-[140px] w-full bg-zinc-50 dark:bg-zinc-800/50 rounded-xl p-2.5 border border-zinc-100 dark:border-zinc-800/80">
           {categoryData.length > 0 ? (

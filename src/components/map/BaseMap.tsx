@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import Map, { MapRef } from 'react-map-gl/maplibre';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { setWorkerUrl } from 'maplibre-gl';
@@ -14,10 +14,16 @@ import { PopulationLayer } from '../layers/PopulationLayer';
 import { EcommerceLayer } from '../layers/EcommerceLayer';
 import { PoiLayer } from '../layers/PoiLayer';
 import { SiteBufferLayer } from '../layers/SiteBufferLayer';
-import { analyzeSiteBuffer, resolveLocationMarketMetrics } from '@/lib/spatial';
-import { loadWardsForProvince } from '@/lib/boundaries';
+import { resolveRegionBbox } from '@/lib/boundaries';
+import {
+  COUNTRY_DEFAULT_CENTER,
+  COUNTRY_DEFAULT_ZOOM,
+  ZERO_PADDING,
+  executeRegionCamera,
+  getCameraPadding,
+} from '@/lib/camera';
 import { loadSiteScoringDatasets } from '@/lib/siteDataCache';
-import { SITE_EVALUATION_RADIUS_KM } from '@/types/site-selection';
+import { evaluateSiteAtCoordinates } from '@/lib/siteEvaluation';
 
 const MAP_STYLE_LIGHT =
   'https://basemaps.cartocdn.com/gl/positron-gl-style/style.json';
@@ -35,9 +41,10 @@ export default function BaseMap() {
   const isMountedRef = useRef(true);
   const clickSeqRef = useRef(0);
 
-  // Atomic Zustand selectors (prevents unnecessary re-renders during pan/zoom)
-  const viewState = useMapStore((s) => s.viewState);
+  // Uncontrolled Map viewport (synced to Zustand onMoveEnd to avoid 60fps re-renders)
+  const [initialViewState] = useState(() => useMapStore.getState().viewState);
   const setViewState = useMapStore((s) => s.setViewState);
+  const cameraCommand = useMapStore((s) => s.cameraCommand);
   const showBoundary = useMapStore((s) => s.layers.boundary);
   const showDemographics = useMapStore((s) => s.layers.demographics);
   const showEcommerce = useMapStore((s) => s.layers.ecommerce);
@@ -45,6 +52,13 @@ export default function BaseMap() {
   const theme = useMapStore((s) => s.theme);
   const isSiteSelectionActive = useMapStore((s) => s.isSiteSelectionActive);
   const setSiteSelectionActive = useMapStore((s) => s.setSiteSelectionActive);
+  const selectedRegion = useMapStore((s) => s.selectedRegion);
+  const isCompareMode = useMapStore((s) => s.isCompareMode);
+
+  const isDrawerOpen = Boolean(selectedRegion && !isCompareMode);
+  const wasDemographicsRef = useRef(showDemographics);
+  const lastCameraSeqRef = useRef(0);
+  const cameraHandledThisCommitRef = useRef(false);
 
   const { t } = useTranslation();
 
@@ -54,6 +68,103 @@ export default function BaseMap() {
       isMountedRef.current = false;
     };
   }, []);
+
+  // Execute unified, bbox-aware, drawer-padded camera commands smoothly
+  useEffect(() => {
+    if (!cameraCommand || cameraCommand.seq === lastCameraSeqRef.current) return;
+    lastCameraSeqRef.current = cameraCommand.seq;
+    cameraHandledThisCommitRef.current = true;
+
+    const map = mapRef.current?.getMap();
+    if (!map) return;
+
+    const shouldFlatten = !useMapStore.getState().layers.demographics;
+
+    if (cameraCommand.kind === 'reset') {
+      map.flyTo({
+        center: COUNTRY_DEFAULT_CENTER,
+        zoom: COUNTRY_DEFAULT_ZOOM,
+        padding: ZERO_PADDING,
+        duration: cameraCommand.duration ?? 750,
+        essential: true,
+        ...(shouldFlatten ? { pitch: 0, bearing: 0 } : {}),
+      });
+      return;
+    }
+
+    let cancelled = false;
+    const run = async () => {
+      const resolvedBbox =
+        cameraCommand.bbox ??
+        (cameraCommand.code
+          ? await resolveRegionBbox({
+              code: cameraCommand.code,
+              level: cameraCommand.level,
+              parentCode: cameraCommand.parentCode,
+              bbox: cameraCommand.bbox,
+            })
+          : undefined);
+
+      if (cancelled || !isMountedRef.current) return;
+
+      const activeMap = mapRef.current?.getMap();
+      if (!activeMap) return;
+
+      const {
+        selectedRegion: activeRegion,
+        isCompareMode: activeCompare,
+        layers: activeLayers,
+      } = useMapStore.getState();
+      const hasLeftDrawer = Boolean(activeRegion && !activeCompare);
+      const viewportWidth = typeof window !== 'undefined' ? window.innerWidth : 1280;
+      const padding = getCameraPadding(hasLeftDrawer, viewportWidth);
+
+      executeRegionCamera(
+        activeMap,
+        {
+          level: cameraCommand.level,
+          center: cameraCommand.center,
+          bbox: resolvedBbox,
+          areaKm2: cameraCommand.areaKm2,
+          maxZoom: cameraCommand.maxZoom,
+          preserveCloserZoom: cameraCommand.preserveCloserZoom,
+          duration: cameraCommand.duration,
+          flatten3d: !activeLayers.demographics,
+        },
+        padding
+      );
+    };
+
+    void run();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [cameraCommand]);
+
+  // Smoothly flatten 3D camera when leaving the demographics layer without a concurrent cameraCommand
+  useEffect(() => {
+    const wasActive = wasDemographicsRef.current;
+    wasDemographicsRef.current = showDemographics;
+
+    if (cameraHandledThisCommitRef.current || !wasActive || showDemographics) return;
+
+    const map = mapRef.current?.getMap();
+    if (map) {
+      if (Math.abs(map.getPitch()) > 0.01 || Math.abs(map.getBearing()) > 0.01) {
+        map.easeTo({ pitch: 0, bearing: 0, duration: 650 });
+      }
+    } else {
+      const { pitch, bearing } = useMapStore.getState().viewState;
+      if (pitch !== 0 || bearing !== 0) {
+        setViewState({ pitch: 0, bearing: 0 });
+      }
+    }
+  }, [showDemographics, setViewState]);
+
+  useEffect(() => {
+    cameraHandledThisCommitRef.current = false;
+  });
 
   // Warm cached scoring datasets as soon as Site Selection Mode is activated
   useEffect(() => {
@@ -72,43 +183,15 @@ export default function BaseMap() {
 
     const requestId = ++clickSeqRef.current;
     try {
-      const datasets = await loadSiteScoringDatasets();
-      if (!isMountedRef.current || requestId !== clickSeqRef.current) return;
-      if (!useMapStore.getState().isSiteSelectionActive) return;
-
-      const provinceMatch = resolveLocationMarketMetrics(
-        [lng, lat],
-        [],
-        [],
-        datasets.boundaries
-      );
-      let boundariesForScoring = datasets.boundaries;
-      if (provinceMatch.regionCode && /^\d{2}$/.test(provinceMatch.regionCode)) {
-        const provinceWards = await loadWardsForProvince(provinceMatch.regionCode).catch(
-          () => null
-        );
-        if (!isMountedRef.current || requestId !== clickSeqRef.current) return;
-        if (!useMapStore.getState().isSiteSelectionActive) return;
-        if (provinceWards && provinceWards.features.length > 0) {
-          boundariesForScoring = [provinceWards, ...datasets.boundaries];
-        }
-      }
-
-      const weights = useSiteScoringStore.getState().weights;
-      const locale = useMapStore.getState().language;
-
-      const result = analyzeSiteBuffer(
-        [lng, lat],
-        SITE_EVALUATION_RADIUS_KM,
-        datasets.poisGeoJson,
-        {
-          demographics: datasets.demographics,
-          ecommerce: datasets.ecommerce,
-          boundaries: boundariesForScoring,
-          weights,
-          locale,
-        }
-      );
+      const result = await evaluateSiteAtCoordinates([lng, lat], {
+        weights: useSiteScoringStore.getState().weights,
+        locale: useMapStore.getState().language,
+        shouldCancel: () =>
+          !isMountedRef.current ||
+          requestId !== clickSeqRef.current ||
+          !useMapStore.getState().isSiteSelectionActive,
+      });
+      if (!result) return;
 
       useSiteScoringStore.getState().setDetailedResult(result);
     } catch (err) {
@@ -122,8 +205,8 @@ export default function BaseMap() {
     <div className="relative w-full h-full">
       <Map
         ref={mapRef}
-        {...viewState}
-        onMove={(evt) => setViewState(evt.viewState)}
+        initialViewState={initialViewState}
+        onMoveEnd={(evt) => setViewState(evt.viewState)}
         mapStyle={currentMapStyle}
         style={{ width: '100%', height: '100%' }}
         cursor={isSiteSelectionActive ? 'crosshair' : undefined}
@@ -152,8 +235,12 @@ export default function BaseMap() {
         <LayerControl />
       </div>
 
-      {/* Map Legend on Bottom-Left */}
-      <div className="absolute bottom-6 left-4 z-10">
+      {/* Map Legend on Bottom-Left (shifts beside DetailDrawer when open) */}
+      <div
+        className={`absolute bottom-6 z-10 transition-all ${
+          isDrawerOpen ? 'hidden lg:block lg:left-[432px]' : 'left-4'
+        }`}
+      >
         <MapLegend />
       </div>
 

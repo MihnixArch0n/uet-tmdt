@@ -28,6 +28,7 @@ DEFAULT_PBF_PATH = Path(
     "/home/hplab/nocow/proj_clones/web/data/layer4/geofabrik_vietnam-261211.osm.pbf"
 )
 BRAND_PATTERNS: list[tuple[re.Pattern[str], str]] = [
+    # Logistics & Delivery
     (re.compile(r"\bviettel\s*post\b|\bbưu cục viettel\b", re.I), "Viettel Post"),
     (re.compile(r"\bvn\s*post\b|\bvietnam\s*post\b|\bbưu điện\b", re.I), "VNPost"),
     (re.compile(r"\bghtk\b|giao hàng tiết kiệm|giaohangtietkiem", re.I), "GHTK"),
@@ -36,11 +37,25 @@ BRAND_PATTERNS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"\bj\s*&\s*t\b", re.I), "J&T Express"),
     (re.compile(r"\bninja\s*van\b", re.I), "Ninja Van"),
     (re.compile(r"\bbest\s*express\b", re.I), "Best Express"),
+    (re.compile(r"\blex\s*express\b|\blazada\s*express\b", re.I), "LEX Express"),
+    (re.compile(r"\btiki\s*now\b", re.I), "TikiNOW"),
+    (re.compile(r"\bahamove\b", re.I), "Ahamove"),
+    (re.compile(r"\blalamove\b", re.I), "Lalamove"),
+    (re.compile(r"\bnhất tín\b|\bnhat tin\b", re.I), "Nhất Tín Logistics"),
+    (re.compile(r"\bnasco\s*express\b", re.I), "Nasco Express"),
+    (re.compile(r"\bnetco\s*post\b", re.I), "Netco Post"),
+    (re.compile(r"\b247\s*express\b", re.I), "247Express"),
+    (re.compile(r"\bsuper\s*ship\b|\bsupership\b", re.I), "SuperShip"),
     (re.compile(r"\bdhl\b", re.I), "DHL"),
     (re.compile(r"\bfedex\b", re.I), "FedEx"),
+    (re.compile(r"\bups\b", re.I), "UPS"),
+    (re.compile(r"\btnt\b", re.I), "TNT"),
     (re.compile(r"\bkerry\b", re.I), "Kerry Express"),
-    (re.compile(r"\bwinmart\b|\bvinmart\b", re.I), "WinMart"),
+    # Modern Retail, Malls & Mini-marts
+    (re.compile(r"\bco\.?op\s*food\b|\bcoopfood\b", re.I), "Co.op Food"),
+    (re.compile(r"\bco\.?op\s*smile\b", re.I), "Co.op Smile"),
     (re.compile(r"\bco\.?op\s*mart\b|\bcoopmart\b|\bco\.?op\s*xtra\b", re.I), "Co.opmart"),
+    (re.compile(r"\bwinmart\b|\bvinmart\b", re.I), "WinMart"),
     (re.compile(r"\bbách hóa xanh\b|\bbach hoa xanh\b|\bbhx\b", re.I), "Bách Hóa Xanh"),
     (re.compile(r"\bbig\s*c\b|\bgo!\b", re.I), "GO! / Big C"),
     (re.compile(r"\bmega\s*market\b|\bmm\s*mega\b|\bmetro\b", re.I), "MM Mega Market"),
@@ -54,6 +69,34 @@ BRAND_PATTERNS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"\bbrg\s*mart\b|\bhapro\s*mart\b", re.I), "BRGMart"),
     (re.compile(r"\bsatramart\b|\bsatrafoods\b", re.I), "Satramart"),
     (re.compile(r"\blanchi\s*mart\b", re.I), "LanChi Mart"),
+    (re.compile(r"\bcircle\s*k\b", re.I), "Circle K"),
+    (re.compile(r"\bgs25\b", re.I), "GS25"),
+    (re.compile(r"\bfamily\s*mart\b|\bfamilymart\b", re.I), "FamilyMart"),
+    (re.compile(r"\bministop\b", re.I), "Ministop"),
+    (re.compile(r"\b7-?eleven\b", re.I), "7-Eleven"),
+    (re.compile(r"\bb'?s\s*mart\b", re.I), "B's Mart"),
+    (re.compile(r"\bthế giới di động\b|\bthe gioi di dong\b|\btgdd\b", re.I), "Thế Giới Di Động"),
+    (re.compile(r"\bđiện máy xanh\b|\bdien may xanh\b|\bdmx\b", re.I), "Điện Máy Xanh"),
+    (re.compile(r"\bfpt\s*shop\b", re.I), "FPT Shop"),
+    (re.compile(r"\bcellphone\s*s\b", re.I), "CellphoneS"),
+    (re.compile(r"\bhoàng hà mobile\b|\bhoang ha mobile\b", re.I), "Hoàng Hà Mobile"),
+    (re.compile(r"\bviettel\s*store\b", re.I), "Viettel Store"),
+    (re.compile(r"\bnguyễn kim\b|\bnguyen kim\b", re.I), "Nguyễn Kim"),
+    (re.compile(r"\bmedia\s*mart\b", re.I), "MediaMart"),
+    (re.compile(r"\bhasaki\b", re.I), "Hasaki"),
+    (re.compile(r"\bguardian\b", re.I), "Guardian"),
+    (re.compile(r"\bwatsons\b", re.I), "Watsons"),
+    (re.compile(r"\bcon cưng\b|\bconcung\b", re.I), "Con Cưng"),
+    (re.compile(r"\bkids\s*plaza\b", re.I), "KidsPlaza"),
+    (re.compile(r"\bbibo\s*mart\b", re.I), "Bibo Mart"),
+    (re.compile(r"\bava\s*kids\b", re.I), "AVAKids"),
+    (re.compile(r"\bpharmacity\b", re.I), "Pharmacity"),
+    (re.compile(r"\blong châu\b|\blong chau\b", re.I), "Long Châu"),
+    (re.compile(r"\ban khang\b", re.I), "An Khang"),
+    (re.compile(r"\bfahasa\b", re.I), "Fahasa"),
+    (re.compile(r"\bmuji\b", re.I), "MUJI"),
+    (re.compile(r"\buniqlo\b", re.I), "UNIQLO"),
+    (re.compile(r"\bdecathlon\b", re.I), "Decathlon"),
     (re.compile(r"\bparkson\b", re.I), "Parkson"),
     (re.compile(r"\btakashimaya\b", re.I), "Takashimaya"),
     (re.compile(r"\bcrescent\s*mall\b", re.I), "Crescent Mall"),
@@ -64,37 +107,110 @@ BRAND_PATTERNS: list[tuple[re.Pattern[str], str]] = [
 LOGISTICS_HUB_KEYWORDS = re.compile(
     r"\bhub\b|trung chuyển|phân loại|\blogistics\b|fulfillment|\bicd\b|"
     r"chành xe|giao nhận|vận tải|kho tổng|tổng kho|tập kết|\bdhl\b|\bfedex\b|"
-    r"\bcdek\b|\bkerry\b|distribution|sorting|\bdc\b",
+    r"\bups\b|\btnt\b|\bcdek\b|\bkerry\b|distribution\s*cent|sorting\s*cent|"
+    r"trung tâm\s*(giao vận|khai thác|phân phối|vận chuyển)|cảng cạn|kho bãi|"
+    r"chuyển phát nhanh|express\s*hub|\bfreight\b|forward(er|ing)",
     re.I,
 )
 POST_OFFICE_BRAND_KEYWORDS = re.compile(
-    r"viettel\s*post|vn\s*post|vietnam\s*post|bưu điện|bưu cục|\bems\b|"
-    r"\bghtk\b|giao hàng tiết kiệm|\bghn\b|giao hàng nhanh|\bj\s*&\s*t\b|"
-    r"\bspx\b|shopee\s*express|ninja\s*van|best\s*express",
+    r"viettel\s*post|bưu cục viettel|vn\s*post|vietnam\s*post|bưu điện|bưu cục|\bems\b|"
+    r"\bghtk\b|giao hàng tiết kiệm|giaohangtietkiem|\bghn\b|giao hàng nhanh|giaohangnhanh|"
+    r"\bj\s*&\s*t\b|\bspx\b|shopee\s*express|ninja\s*van|best\s*express|"
+    r"lex\s*express|lazada\s*express|ahamove|lalamove|247\s*express|nasco\s*express|"
+    r"netco\s*post|nhất tín|nhat tin|supership|super\s*ship",
+    re.I,
+)
+WAREHOUSE_NAME_KEYWORDS = re.compile(
+    r"^kho\b|\bkho\s+(hàng|lạnh|vận|bãi|chứa|vật tư|thành phẩm|nguyên liệu|"
+    r"nông sản|đông lạnh|ngoại quan|trung chuyển|phân phối|tổng|spx|ghn|ghtk|"
+    r"lazada|shopee|tiki|viettel|j&t|container)|\bnhà kho\b|\bwarehouse\b|\bdepot\b|"
+    r"kho\s+số\s*\d",
     re.I,
 )
 MALL_KEYWORDS = re.compile(
     r"\bmall\b|vincom|aeon|parkson|takashimaya|lotte\s*(department|center|mall)|"
-    r"crescent|gigamall|vivocity|estella|diamond\s*plaza|tttm|"
-    r"trung tâm thương mại|plaza|shopping\s*cent(er|re)",
+    r"crescent|gigamall|vivocity|estella|diamond\s*plaza|\btttm\b|"
+    r"trung tâm thương mại|plaza|shopping\s*cent(er|re)|thiso\s*mall|parc\s*mall|"
+    r"vạn hạnh\s*mall|van hanh\s*mall|savico|tràng tiền\s*plaza|indochina\s*plaza|"
+    r"the garden|mipec|artemis|mac plaza|mê linh plaza|melinh plaza|sense city|"
+    r"trung tâm mua sắm",
     re.I,
 )
-SUPERMARKET_FROM_DEPT_KEYWORDS = re.compile(
-    r"bách hóa|mega\s*market|big\s*c|\bgo!\b|emart|tops\s*market|winmart|"
-    r"vinmart|co\.?op|siêu thị|fujimart|brg\s*mart|satramart",
+MODERN_RETAIL_CHAIN_KEYWORDS = re.compile(
+    r"winmart|vinmart|bách hóa xanh|bach hoa xanh|\bbhx\b|co\.?op\s*(mart|food|xtra|smile)|"
+    r"coopmart|coopfood|big\s*c|\bgo!\b|mega\s*market|mm\s*mega|lotte\s*mart|emart|"
+    r"tops\s*market|fujimart|brg\s*mart|hapro\s*mart|satra(mart|foods)|lanchi\s*mart|"
+    r"circle\s*k|\bgs25\b|family\s*mart|familymart|ministop|7-?eleven|b'?s\s*mart|"
+    r"muji|uniqlo|decathlon|guardian|watsons|hasaki|sociolla|"
+    r"thế giới di động|the gioi di dong|\btgdd\b|điện máy xanh|dien may xanh|\bdmx\b|"
+    r"fpt\s*shop|cellphone\s*s|hoàng hà mobile|hoang ha mobile|viettel\s*store|"
+    r"nguyễn kim|nguyen kim|media\s*mart|siêu thị điện máy|pico|"
+    r"con cưng|concung|kids\s*plaza|bibo\s*mart|ava\s*kids|mykingdom|fahasa|"
+    r"pharmacity|long châu|long chau|an khang|siêu thị|\bminimart\b|\bmini\s*mart\b|\bintimex\b",
+    re.I,
+)
+SUPERMARKET_KEEP_KEYWORDS = re.compile(
+    r"siêu thị|mart|coop|co\.?op|big\s*c|mega|emart|aeon|tops|bách hóa|market",
+    re.I,
+)
+NON_LOGISTICS_NOISE = re.compile(
+    r"\bkho bạc\b|^khóm\b|\bkhóm\s+\d|thanh tra giao thông|sở giao thông|"
+    r"viện chiến lược|giám sát giao thông|vận tải du lịch|vận tải hành khách|"
+    r"xe khách|nhà xe du lịch|bến xe|trạm xăng|cây xăng|xăng dầu|petrolimex|"
+    r"pvoil|phân phối khí|vinbus|xe buýt|bus\s*depot|tổng cục hải quan|"
+    r"tổ chức sự kiện|cơ khí xây dựng|ocean hub|đồ lót|ubnd|ủy ban|công an|quân sự",
     re.I,
 )
 NON_WAREHOUSE_NOISE = re.compile(
     r"vườn ốc|quán|nhà hàng|cafe|coffee|khách sạn|hotel|karaoke|massage|"
     r"chùa|đình|nhà thờ|trường|school|bệnh viện|phòng khám|gym|yoga|"
-    r"honda|yamaha|toyota|thang máy|hoa lụa|tattoo|tiệm vải|chợ\s",
+    r"honda|yamaha|toyota|thang máy|hoa lụa|tattoo|tiệm vải|chợ\s|"
+    r"hớt tóc|barber|nail|spa|bida|billiards|cầm đồ|xổ số|vietlott|"
+    r"tiệm vàng|nha khoa|thú y|sửa xe|rửa xe|gara|garage|vá vỏ|"
+    r"cơm tấm|phở|bún|trà sữa|bánh mì|\bkho bạc\b|^khóm\b|\bkhóm\s+\d|"
+    r"vinbus|bus\s*depot|tổng cục hải quan|xăng dầu|petrolimex|pvoil",
+    re.I,
+)
+NON_MALL_BUILDING_NOISE = re.compile(
+    r"tòa nhà|toà nhà|\btower\b|furniture|sofa|nội thất|văn phòng|\boffice\b",
     re.I,
 )
 WET_MARKET_PREFIX = re.compile(r"^chợ\b", re.I)
-SUPERMARKET_KEEP_KEYWORDS = re.compile(
-    r"siêu thị|mart|coop|co\.?op|big\s*c|mega|emart|aeon|tops|bách hóa|market",
-    re.I,
-)
+
+RESCUE_MODERN_RETAIL_SHOPS = {
+    "convenience",
+    "wholesale",
+    "variety_store",
+    "general",
+    "electronics",
+    "mobile_phone",
+    "cosmetics",
+    "chemist",
+    "baby_goods",
+    "books",
+}
+EXCLUDED_NON_POI_AMENITIES = {
+    "school",
+    "university",
+    "college",
+    "kindergarten",
+    "hospital",
+    "clinic",
+    "doctors",
+    "dentist",
+    "bank",
+    "atm",
+    "fuel",
+    "restaurant",
+    "cafe",
+    "fast_food",
+    "bar",
+    "pub",
+    "place_of_worship",
+    "bus_station",
+    "parking",
+}
+PLACEHOLDER_NAMES = {"abc", "ddf", "yes", "no", "warehouse", "supermarket", "none", "null"}
 
 
 def strip_accents(text: str) -> str:
@@ -233,9 +349,16 @@ class ProvinceLookup:
         return None
 
 
+def is_valid_poi_name(raw_name: str) -> bool:
+    return bool(raw_name) and len(raw_name) >= 2 and raw_name.lower() not in PLACEHOLDER_NAMES
+
+
 def extract_brand(tags: osmium.osm.TagList, name: str) -> str | None:
-    raw_brand = (tags.get("brand") or tags.get("operator") or "").strip()
-    search_text = f"{raw_brand} {name}".strip()
+    raw_brand = unicodedata.normalize(
+        "NFC", (tags.get("brand") or tags.get("operator") or "").strip()
+    )
+    normalized_name = unicodedata.normalize("NFC", name)
+    search_text = f"{raw_brand} {normalized_name}".strip()
     for pattern, canonical in BRAND_PATTERNS:
         if pattern.search(search_text):
             return canonical
@@ -250,59 +373,148 @@ def classify_poi(tags: osmium.osm.TagList) -> tuple[str, str] | None:
     amenity = tags.get("amenity")
     office = tags.get("office")
     building = tags.get("building")
+    industrial = tags.get("industrial")
+    landuse = tags.get("landuse")
 
-    raw_name = (
-        tags.get("name:vi")
-        or tags.get("name")
-        or tags.get("brand")
-        or tags.get("operator")
-        or ""
-    ).strip()
+    is_explicit_postal = amenity in ("post_office", "parcel_locker", "post_depot")
+    is_explicit_warehouse = (
+        building == "warehouse" or industrial == "warehouse" or amenity == "warehouse"
+    )
 
-    if not raw_name or len(raw_name) < 2:
+    if not (is_explicit_postal or is_explicit_warehouse) and any(
+        tags.get(k)
+        for k in ("highway", "waterway", "natural", "boundary", "place", "route", "railway", "aeroway")
+    ):
         return None
-    if raw_name.lower() in {"abc", "ddf", "yes", "no", "warehouse", "supermarket"}:
-        return None
 
-    # 1. Postal & parcel lockers
-    if amenity in ("post_office", "parcel_locker"):
-        if office == "logistics" and LOGISTICS_HUB_KEYWORDS.search(raw_name):
+    raw_name = unicodedata.normalize(
+        "NFC",
+        (
+            tags.get("name:vi")
+            or tags.get("name")
+            or tags.get("brand")
+            or tags.get("operator")
+            or ""
+        ).strip(),
+    )
+    has_valid_name = is_valid_poi_name(raw_name)
+
+    # 1. Postal & parcel lockers (named or unnamed post_office / post_depot)
+    if is_explicit_postal:
+        if has_valid_name and LOGISTICS_HUB_KEYWORDS.search(raw_name):
             return "logistics_hub", raw_name
-        return "post_office", raw_name
+        if has_valid_name:
+            return "post_office", raw_name
+        if amenity in ("post_office", "post_depot"):
+            return "post_office", "Bưu cục (OSM)"
+        return None
 
-    # 2. Logistics & courier offices
-    if office in ("logistics", "courier") or amenity == "courier":
+    # 2. Logistics & courier offices (require logistics/post keywords for generic transport/moving offices)
+    if office in ("logistics", "courier") or amenity in ("courier", "logistics"):
+        if not has_valid_name or NON_LOGISTICS_NOISE.search(raw_name) or NON_WAREHOUSE_NOISE.search(raw_name):
+            return None
         if POST_OFFICE_BRAND_KEYWORDS.search(raw_name) and not LOGISTICS_HUB_KEYWORDS.search(raw_name):
             return "post_office", raw_name
         return "logistics_hub", raw_name
 
-    # 3. Warehouses & distribution hubs
-    if building == "warehouse":
-        if NON_WAREHOUSE_NOISE.search(raw_name):
+    if office in ("transport", "moving_company"):
+        if not has_valid_name or NON_LOGISTICS_NOISE.search(raw_name) or NON_WAREHOUSE_NOISE.search(raw_name):
             return None
-        if SUPERMARKET_FROM_DEPT_KEYWORDS.search(raw_name) and not LOGISTICS_HUB_KEYWORDS.search(raw_name):
-            return "supermarket", raw_name
+        if POST_OFFICE_BRAND_KEYWORDS.search(raw_name) and not LOGISTICS_HUB_KEYWORDS.search(raw_name):
+            return "post_office", raw_name
         if LOGISTICS_HUB_KEYWORDS.search(raw_name):
             return "logistics_hub", raw_name
+        if WAREHOUSE_NAME_KEYWORDS.search(raw_name):
+            return "warehouse", raw_name
+        return None
+
+    # 3. Warehouses & distribution hubs (named or unnamed)
+    if is_explicit_warehouse:
+        if has_valid_name:
+            if NON_WAREHOUSE_NOISE.search(raw_name) or NON_LOGISTICS_NOISE.search(raw_name):
+                return None
+            if LOGISTICS_HUB_KEYWORDS.search(raw_name):
+                return "logistics_hub", raw_name
+            if MODERN_RETAIL_CHAIN_KEYWORDS.search(raw_name) and not WAREHOUSE_NAME_KEYWORDS.search(raw_name):
+                return "supermarket", raw_name
+            return "warehouse", raw_name
+        return "warehouse", "Kho hàng (OSM)"
+
+    # Remaining rules require a valid non-noisy name
+    if not has_valid_name:
+        return None
+    if NON_LOGISTICS_NOISE.search(raw_name) or NON_WAREHOUSE_NOISE.search(raw_name):
+        return None
+
+    # 4. Keyword/brand rescue for mis-tagged logistics, post offices & warehouses
+    if amenity not in EXCLUDED_NON_POI_AMENITIES and POST_OFFICE_BRAND_KEYWORDS.search(raw_name):
+        if LOGISTICS_HUB_KEYWORDS.search(raw_name):
+            return "logistics_hub", raw_name
+        return "post_office", raw_name
+
+    is_industrial_or_company = (
+        office in ("company", "logistics", "transport")
+        or building in ("industrial", "commercial")
+        or landuse in ("industrial", "commercial")
+        or shop == "wholesale"
+        or (not shop and not amenity)
+    )
+    if LOGISTICS_HUB_KEYWORDS.search(raw_name) and is_industrial_or_company:
+        return "logistics_hub", raw_name
+
+    is_warehouse_context = (
+        building in ("industrial", "commercial", "yes")
+        or landuse == "industrial"
+        or office == "company"
+        or shop == "wholesale"
+        or (not shop and not amenity)
+    )
+    if WAREHOUSE_NAME_KEYWORDS.search(raw_name) and is_warehouse_context:
         return "warehouse", raw_name
 
-    # 4. Shopping malls
+    # 5. Shopping malls & Modern retail chains
     if shop == "mall":
         return "mall", raw_name
 
-    # 5. Department stores (strictly filter out non-mall/non-supermarket small shops)
     if shop == "department_store":
+        if WET_MARKET_PREFIX.search(raw_name) and not (
+            MALL_KEYWORDS.search(raw_name) or MODERN_RETAIL_CHAIN_KEYWORDS.search(raw_name)
+        ):
+            return None
         if MALL_KEYWORDS.search(raw_name):
             return "mall", raw_name
-        if SUPERMARKET_FROM_DEPT_KEYWORDS.search(raw_name):
+        if MODERN_RETAIL_CHAIN_KEYWORDS.search(raw_name):
             return "supermarket", raw_name
         return None
 
-    # 6. Supermarkets (exclude pure traditional wet markets unless supermarket keyword present)
     if shop == "supermarket":
-        if WET_MARKET_PREFIX.search(raw_name) and not SUPERMARKET_KEEP_KEYWORDS.search(raw_name):
+        if WET_MARKET_PREFIX.search(raw_name) and not (
+            SUPERMARKET_KEEP_KEYWORDS.search(raw_name)
+            or MODERN_RETAIL_CHAIN_KEYWORDS.search(raw_name)
+        ):
             return None
         return "supermarket", raw_name
+
+    if (
+        shop in RESCUE_MODERN_RETAIL_SHOPS
+        or building in ("retail", "supermarket", "commercial")
+        or landuse == "retail"
+    ):
+        if WET_MARKET_PREFIX.search(raw_name) and not (
+            MALL_KEYWORDS.search(raw_name) or MODERN_RETAIL_CHAIN_KEYWORDS.search(raw_name)
+        ):
+            return None
+        if MODERN_RETAIL_CHAIN_KEYWORDS.search(raw_name):
+            return "supermarket", raw_name
+        if MALL_KEYWORDS.search(raw_name) and not NON_MALL_BUILDING_NOISE.search(raw_name) and shop not in (
+            "electronics",
+            "mobile_phone",
+            "cosmetics",
+            "chemist",
+            "baby_goods",
+            "books",
+        ):
+            return "mall", raw_name
 
     return None
 
@@ -342,23 +554,12 @@ def run_extraction(pbf_path: Path, boundaries_path: Path | None, output_path: Pa
     fp = (
         osmium.FileProcessor(str(pbf_path))
         .with_locations(osmium.index.create_map("flex_mem"))
+        .with_filter(osmium.filter.EmptyTagFilter())
         .with_filter(osmium.filter.EntityFilter(osmium.osm.NODE | osmium.osm.WAY))
-        .with_filter(
-            osmium.filter.TagFilter(
-                ("shop", "mall"),
-                ("shop", "supermarket"),
-                ("shop", "department_store"),
-                ("amenity", "post_office"),
-                ("amenity", "parcel_locker"),
-                ("amenity", "courier"),
-                ("office", "logistics"),
-                ("office", "courier"),
-                ("building", "warehouse"),
-            )
-        )
     )
 
     candidates: list[dict[str, Any]] = []
+    unnamed_fallbacks = {"Kho hàng (OSM)", "Bưu cục (OSM)"}
 
     for obj in fp:
         classified = classify_poi(obj.tags)
@@ -399,10 +600,12 @@ def run_extraction(pbf_path: Path, boundaries_path: Path | None, output_path: Pa
         address = assemble_address(obj.tags, province_name)
         prefix = "w" if is_way else "n"
         poi_id = f"poi-osm-{prefix}{obj.id}"
+        is_named = name not in unnamed_fallbacks
 
-        # Quality score for deduplication priority: ways & richly tagged entries win
+        # Quality score for deduplication priority: named, ways & richly tagged entries win
         richness = (
-            (10 if is_way else 0)
+            (20 if is_named else 0)
+            + (10 if is_way else 0)
             + (5 if brand else 0)
             + (3 if obj.tags.get("addr:street") else 0)
             + (1 if obj.tags.get("addr:district") else 0)
@@ -413,6 +616,7 @@ def run_extraction(pbf_path: Path, boundaries_path: Path | None, output_path: Pa
                 "id": poi_id,
                 "name": name,
                 "name_key": normalize_name_key(name),
+                "is_named": is_named,
                 "category": category,
                 "brand": brand,
                 "address": address,
@@ -441,6 +645,31 @@ def run_extraction(pbf_path: Path, boundaries_path: Path | None, output_path: Pa
                         item["lon"], item["lat"], existing["lon"], existing["lat"]
                     )
                     if dist > dedup_radius_m:
+                        continue
+                    if not item["is_named"]:
+                        if (
+                            existing["name"] == item["name"]
+                            and existing["category"] == item["category"]
+                            and dist <= 40.0
+                        ):
+                            is_dup = True
+                            break
+                        if (
+                            item["name"] == "Kho hàng (OSM)"
+                            and existing["is_named"]
+                            and existing["category"] in ("warehouse", "logistics_hub")
+                            and dist <= 50.0
+                        ):
+                            is_dup = True
+                            break
+                        if (
+                            item["name"] == "Bưu cục (OSM)"
+                            and existing["is_named"]
+                            and existing["category"] in ("post_office", "logistics_hub")
+                            and dist <= 50.0
+                        ):
+                            is_dup = True
+                            break
                         continue
                     same_brand = (
                         item["brand"] is not None
@@ -508,8 +737,8 @@ def run_extraction(pbf_path: Path, boundaries_path: Path | None, output_path: Pa
     )
 
     size_bytes = output_path.stat().st_size
-    if size_bytes >= 2 * 1024 * 1024:
-        raise RuntimeError(f"Output {output_path} exceeds 2 MB ({size_bytes} bytes)")
+    if size_bytes >= 3 * 1024 * 1024:
+        raise RuntimeError(f"Output {output_path} exceeds 3 MB ({size_bytes} bytes)")
 
     valid_codes = {item["code"] for item in lookup.polygons}
     for feat in features:
@@ -527,6 +756,21 @@ def run_extraction(pbf_path: Path, boundaries_path: Path | None, output_path: Pa
     )
     print(f"Categories: {dict(cat_counts)}")
     print(f"Top provinces: {prov_counts.most_common(10)}")
+
+    cats = ["warehouse", "logistics_hub", "post_office", "mall", "supermarket"]
+    prov_names = {item["code"]: item["name"] for item in lookup.polygons}
+    prov_cat: dict[str, Counter[str]] = {c: Counter() for c in prov_names}
+    for feat in features:
+        p = feat["properties"]
+        prov_cat[p["regionCode"]][p["category"]] += 1
+    print("\nZero counts per category across 34 provinces:")
+    for c in cats:
+        zeros = [
+            f"{code} {prov_names[code]}"
+            for code in sorted(prov_names)
+            if prov_cat[code][c] == 0
+        ]
+        print(f"  {c}: {len(zeros)}/34 provinces have 0")
 
 
 def main() -> int:

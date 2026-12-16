@@ -59,7 +59,8 @@ describe('buildConsultantInstructions', () => {
     assert.match(o2oVi, /Nhu cầu – Mong muốn – Sức cầu – Hành vi/);
     assert.match(o2oVi, /Rank #2\/34/);
     assert.match(o2oVi, /Total Retail Sales \(GSO 2025\)/);
-    assert.match(o2oVi, /Weighted 63->34 Estimated Fields/);
+    assert.doesNotMatch(o2oVi, /Weighted 63->34 Estimated Fields|63→34|63->34/);
+    assert.doesNotMatch(o2oVi, /MINH BẠCH|TRANSPARENCY/);
 
     const wardPrompt = buildConsultantInstructions({
       mode: 'report',

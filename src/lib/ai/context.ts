@@ -1,5 +1,6 @@
 import * as turf from '@turf/turf';
 import type { Language } from '@/lib/i18n/translations';
+import { getLocalizedRegionName } from '@/lib/i18n/boundaryTranslations';
 import { createCachedJsonLoader } from '@/lib/ai/format';
 import type {
   BusinessScenario,
@@ -442,12 +443,17 @@ export function buildConsultationRegionContext(params: {
       ? 'estimated'
       : 'missing';
 
+    const localizedName = getLocalizedRegionName(selectedRegion, language);
+    const localizedParentName = parentProvinceRegion
+      ? getLocalizedRegionName(parentProvinceRegion, language)
+      : undefined;
+
     return {
       code: selectedRegion.code,
-      name: selectedRegion.name,
+      name: localizedName,
       level: 'ward',
       ...(selectedRegion.parentCode ? { parentCode: selectedRegion.parentCode } : {}),
-      ...(parentProvinceRegion?.name ? { parentProvinceName: parentProvinceRegion.name } : {}),
+      ...(localizedParentName ? { parentProvinceName: localizedParentName } : {}),
       ...(selectedRegion.areaKm2 !== undefined ? { areaKm2: selectedRegion.areaKm2 } : {}),
       ...(selectedRegion.unitType ? { unitType: selectedRegion.unitType } : {}),
       isWardParentReference: hasParentReference,
@@ -465,7 +471,7 @@ export function buildConsultationRegionContext(params: {
 
   return {
     code: selectedRegion.code,
-    name: selectedRegion.name,
+    name: getLocalizedRegionName(selectedRegion, language),
     level: selectedRegion.level,
     ...(areaKm2 !== undefined ? { areaKm2 } : {}),
     isNationalFallback: false,

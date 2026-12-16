@@ -16,11 +16,12 @@ const SPOT_CHECK_WARD_FILES: Array<{
   expectedCount: number;
   mustIncludeWardCode?: string;
   mustIncludeWardName?: string;
+  mustIncludeWardNameEn?: string;
 }> = [
-  { code: '01', expectedCount: 126, mustIncludeWardCode: '00004', mustIncludeWardName: 'Phường Ba Đình' },
+  { code: '01', expectedCount: 126, mustIncludeWardCode: '00004', mustIncludeWardName: 'Phường Ba Đình', mustIncludeWardNameEn: 'Ba Dinh Ward' },
   { code: '79', expectedCount: 168 },
-  { code: '48', expectedCount: 94, mustIncludeWardCode: '20333', mustIncludeWardName: 'Đặc khu Hoàng Sa' },
-  { code: '56', expectedCount: 65, mustIncludeWardCode: '22736', mustIncludeWardName: 'Đặc khu Trường Sa' },
+  { code: '48', expectedCount: 94, mustIncludeWardCode: '20333', mustIncludeWardName: 'Đặc khu Hoàng Sa', mustIncludeWardNameEn: 'Hoang Sa Special Zone' },
+  { code: '56', expectedCount: 65, mustIncludeWardCode: '22736', mustIncludeWardName: 'Đặc khu Trường Sa', mustIncludeWardNameEn: 'Truong Sa Special Zone' },
 ];
 
 test.describe('Static GIS Data Assets & 34-Province 3-Tier Parity (/data/*)', () => {
@@ -54,16 +55,19 @@ test.describe('Static GIS Data Assets & 34-Province 3-Tier Parity (/data/*)', ()
 
     const provinceCodes = new Set<string>();
     const provinceNames = new Map<string, string>();
+    const provinceNamesEn = new Map<string, string>();
     for (const feature of provincesGeo.features) {
       const props = feature.properties as Record<string, unknown> | null;
       expect(props).not.toBeNull();
       const code = String(props?.code ?? '');
       const name = String(props?.name ?? '');
+      const nameEn = String(props?.nameEn ?? '');
       const level = String(props?.level ?? '');
       const center = props?.center as unknown;
 
       expect(code).toMatch(/^\d{2}$/);
       expect(name.length).toBeGreaterThan(0);
+      expect(nameEn.length).toBeGreaterThan(0);
       expect(level).toBe('province');
       expect(Array.isArray(center)).toBe(true);
       expect((center as number[])[0]).toBeGreaterThanOrEqual(102);
@@ -75,11 +79,18 @@ test.describe('Static GIS Data Assets & 34-Province 3-Tier Parity (/data/*)', ()
       expect(provinceCodes.has(code), `Duplicate province code: ${code}`).toBe(false);
       provinceCodes.add(code);
       provinceNames.set(code, name);
+      provinceNamesEn.set(code, nameEn);
     }
     expect(provinceCodes.size).toBe(34);
-    expect(provinceNames.get('22')).toBe('Tỉnh Quảng Ninh');
-    expect(provinceNames.get('24')).toBe('Tỉnh Bắc Ninh');
-    expect(provinceNames.get('75')).toBe('Tỉnh Đồng Nai');
+    expect(countryGeo.features[0]?.properties?.nameEn).toBe('Vietnam');
+    expect(provinceNames.get('22')).toBe('Thành phố Quảng Ninh');
+    expect(provinceNames.get('24')).toBe('Thành phố Bắc Ninh');
+    expect(provinceNames.get('75')).toBe('Thành phố Đồng Nai');
+    expect(provinceNamesEn.get('01')).toBe('Hanoi City');
+    expect(provinceNamesEn.get('22')).toBe('Quang Ninh City');
+    expect(provinceNamesEn.get('24')).toBe('Bac Ninh City');
+    expect(provinceNamesEn.get('31')).toBe('Hai Phong City');
+    expect(provinceNamesEn.get('75')).toBe('Dong Nai City');
 
     // 2. Spot-check lazy per-province ward GeoJSONs (01, 79, 48 incl. Hoàng Sa 20333, 56 incl. Trường Sa 22736)
     for (const spec of SPOT_CHECK_WARD_FILES) {
@@ -103,6 +114,9 @@ test.describe('Static GIS Data Assets & 34-Province 3-Tier Parity (/data/*)', ()
         );
         expect(found, `Missing ward ${spec.mustIncludeWardCode} in ${spec.code}`).toBeTruthy();
         expect(found?.properties?.name).toBe(spec.mustIncludeWardName);
+        if (spec.mustIncludeWardNameEn) {
+          expect(found?.properties?.nameEn).toBe(spec.mustIncludeWardNameEn);
+        }
       }
     }
 
