@@ -14,21 +14,13 @@ import {
   resolveReportErrorFallback,
 } from '@/lib/ai/consultationState';
 import {
-  buildConsultationRegionContext,
   buildSessionKey,
-  loadCachedDemographics,
-  loadCachedEcommerce,
-  loadCachedPoisGeoJson,
 } from '@/lib/ai/context';
 import { buildFallbackReport } from '@/lib/ai/fallback';
 import { MAX_FOLLOWUP_LENGTH, MAX_FOLLOWUP_TURNS } from '@/lib/ai/schema';
-import {
-  isSitePointWithinRegion,
-  loadCachedBoundaryGeoJson,
-} from '@/lib/ai/siteAttachment';
-import { loadAllRegionProperties, loadWardsForProvince } from '@/lib/boundaries';
+import { useConsultationDatasets } from './useConsultationDatasets';
+import { useStreamWatchdog } from './useStreamWatchdog';
 import type {
-  AiServerMode,
   BusinessScenario,
   ConsultantUIMessage,
   ConsultationSession,
@@ -36,10 +28,7 @@ import type {
   FallbackReason,
   MockOutcome,
   SessionKey,
-  SiteEvaluationContext,
-  SiteEvaluationPayload,
 } from '@/types/ai-consultant';
-import type { DemographicMetric, EcommerceMetric, RegionProperties } from '@/types/market';
 
 export {
   countCompletedFollowUps,
@@ -72,21 +61,10 @@ export function useAiConsultation() {
   const { t, language } = useTranslation();
 
   const [scenario, setScenario] = useState<BusinessScenario>('o2o_showroom');
-  const [poisGeoJson, setPoisGeoJson] = useState<GeoJSON.FeatureCollection | null>(null);
-  const [boundaryGeoJson, setBoundaryGeoJson] = useState<GeoJSON.FeatureCollection | null>(null);
-  const [wardBoundaryState, setWardBoundaryState] = useState<{
-    parentCode: string;
-    data: GeoJSON.FeatureCollection;
-  } | null>(null);
-  const [allRegions, setAllRegions] = useState<Record<string, RegionProperties>>({});
-  const [nationalDemos, setNationalDemos] = useState<DemographicMetric[] | null>(null);
-  const [nationalEcom, setNationalEcom] = useState<EcommerceMetric[] | null>(null);
-  const [manualSiteAttachMap, setManualSiteAttachMap] = useState<Record<string, boolean>>({});
   const [sessionMap, setSessionMap] = useState<Record<SessionKey, ConsultationSession>>(
     () => Object.fromEntries(consultationSessions)
   );
   const [copiedReport, setCopiedReport] = useState(false);
-  const [aiServerMode, setAiServerMode] = useState<AiServerMode | null>(null);
   const [mockDebugOverride, setMockDebugOverride] = useState<boolean | null>(null);
   const [mockOutcome, setMockOutcome] = useState<MockOutcome>('success');
   const [hasAiDebugParam] = useState(
@@ -95,208 +73,35 @@ export function useAiConsultation() {
       new URLSearchParams(window.location.search).get('aiDebug') === '1'
   );
 
+  const {
+    aiServerMode,
+    regionContext,
+    siteEvaluationContext,
+    siteEvaluationPayload,
+    handleToggleSiteAttachment,
+  } = useConsultationDatasets({
+    isAiModalOpen,
+    selectedRegion,
+    selectedDemographics,
+    selectedEcommerce,
+    lastSiteAnalysis,
+    language,
+  });
+
   const inFlightLockRef = useRef(false);
   const userAbortedRef = useRef(false);
   const pendingFollowUpRef = useRef<PendingFollowUpRef | null>(null);
   const activeRequestSessionKeyRef = useRef<SessionKey | null>(null);
-  const inactivityTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const hardCapTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const clearWatchdogRef = useRef<() => void>(() => {});
+
+  const clearWatchdogTimers = useCallback(() => {
+    clearWatchdogRef.current();
+  }, []);
 
   const [{ transport: analyzeTransport, getLastError, clearLastError }] = useState(() =>
     createAnalyzeTransport()
   );
-
-  // Load static Layer 1 boundaries, Layer 4 POIs, and National aggregates lazily once modal opens
-  useEffect(() => {
-    if (!isAiModalOpen) return;
-    let cancelled = false;
-
-    void loadCachedPoisGeoJson().then((data) => {
-      if (!cancelled && data) setPoisGeoJson(data);
-    });
-
-    if (lastSiteAnalysis) {
-      void loadCachedBoundaryGeoJson().then((data) => {
-        if (!cancelled && data) setBoundaryGeoJson(data);
-      });
-    }
-
-    if (!selectedRegion || selectedRegion.level === 'ward') {
-      void loadCachedDemographics().then((data) => {
-        if (!cancelled && data) setNationalDemos(data);
-      });
-      void loadCachedEcommerce().then((data) => {
-        if (!cancelled && data) setNationalEcom(data);
-      });
-    }
-
-    if (selectedRegion?.level === 'ward') {
-      void loadAllRegionProperties()
-        .then((map) => {
-          if (!cancelled) setAllRegions(map);
-        })
-        .catch(() => {});
-
-      if (selectedRegion.parentCode && /^\d{2}$/.test(selectedRegion.parentCode)) {
-        const targetParentCode = selectedRegion.parentCode;
-        void loadWardsForProvince(targetParentCode)
-          .then((data) => {
-            if (!cancelled) {
-              setWardBoundaryState({ parentCode: targetParentCode, data });
-            }
-          })
-          .catch(() => {});
-      }
-    }
-
-    if (aiServerMode === null) {
-      void fetch('/api/analyze', { cache: 'no-store' })
-        .then((res) => (res.ok ? res.json() : null))
-        .then((data: { mode?: unknown } | null) => {
-          if (cancelled || !data) return;
-          if (data.mode === 'mock' || data.mode === 'live') {
-            setAiServerMode(data.mode);
-          }
-        })
-        .catch(() => {
-          // ignore status check failure
-        });
-    }
-
-    return () => {
-      cancelled = true;
-    };
-  }, [isAiModalOpen, selectedRegion, lastSiteAnalysis, aiServerMode]);
-
-  const wardBoundaryGeoJson = useMemo(() => {
-    if (
-      selectedRegion?.level !== 'ward' ||
-      !selectedRegion.parentCode ||
-      wardBoundaryState?.parentCode !== selectedRegion.parentCode
-    ) {
-      return null;
-    }
-    return wardBoundaryState.data;
-  }, [selectedRegion, wardBoundaryState]);
-  const wardParentContext = useMemo(() => {
-    if (!selectedRegion || selectedRegion.level !== 'ward') {
-      return {
-        parentProvinceRegion: null,
-        parentProvinceDemographics: null,
-        parentProvinceEcommerce: null,
-        wardFeature: null,
-      };
-    }
-
-    const parentCode = selectedRegion.parentCode;
-    const parentProvinceRegion = parentCode ? allRegions[parentCode] ?? null : null;
-    const parentProvinceDemographics =
-      parentCode && nationalDemos
-        ? nationalDemos.find((d) => d.code === parentCode) ?? null
-        : null;
-    const parentProvinceEcommerce =
-      parentCode && nationalEcom
-        ? nationalEcom.find((e) => e.code === parentCode) ?? null
-        : null;
-    const rawWardFeat = wardBoundaryGeoJson?.features.find(
-      (f) => f.properties?.code === selectedRegion.code
-    );
-    const wardFeature =
-      rawWardFeat &&
-      (rawWardFeat.geometry?.type === 'Polygon' ||
-        rawWardFeat.geometry?.type === 'MultiPolygon')
-        ? (rawWardFeat as GeoJSON.Feature<GeoJSON.Polygon | GeoJSON.MultiPolygon>)
-        : null;
-
-    return {
-      parentProvinceRegion,
-      parentProvinceDemographics,
-      parentProvinceEcommerce,
-      wardFeature,
-    };
-  }, [selectedRegion, allRegions, nationalDemos, nationalEcom, wardBoundaryGeoJson]);
-
-  const regionContext = useMemo(
-    () =>
-      buildConsultationRegionContext({
-        selectedRegion,
-        selectedDemographics,
-        selectedEcommerce,
-        poisGeoJson,
-        language,
-        nationalDemographicsList: nationalDemos,
-        nationalEcommerceList: nationalEcom,
-        ...wardParentContext,
-      }),
-    [
-      selectedRegion,
-      selectedDemographics,
-      selectedEcommerce,
-      poisGeoJson,
-      language,
-      nationalDemos,
-      nationalEcom,
-      wardParentContext,
-    ]
-  );
-
-  const siteAttachmentKey = useMemo(() => {
-    if (!lastSiteAnalysis) return 'none';
-    return `${regionContext.code}::${lastSiteAnalysis.center[0].toFixed(4)},${lastSiteAnalysis.center[1].toFixed(4)}:${lastSiteAnalysis.radiusKm}:${lastSiteAnalysis.suitabilityScore}`;
-  }, [regionContext.code, lastSiteAnalysis]);
-
-  const siteEvaluationContext: SiteEvaluationContext | null = useMemo(() => {
-    if (!lastSiteAnalysis) return null;
-    const activeContainmentCollection =
-      selectedRegion?.level === 'ward' && wardBoundaryGeoJson
-        ? wardBoundaryGeoJson
-        : boundaryGeoJson;
-    const isWithinSelectedRegion = isSitePointWithinRegion(
-      lastSiteAnalysis.center,
-      selectedRegion,
-      activeContainmentCollection
-    );
-    const manualOverride = manualSiteAttachMap[siteAttachmentKey];
-    const attached =
-      typeof manualOverride === 'boolean'
-        ? manualOverride
-        : isWithinSelectedRegion;
-
-    return {
-      center: lastSiteAnalysis.center,
-      radiusKm: lastSiteAnalysis.radiusKm,
-      estimatedPopulation: lastSiteAnalysis.estimatedPopulation,
-      competitorCount: lastSiteAnalysis.competitorCount,
-      logisticsHubCount: lastSiteAnalysis.logisticsHubCount,
-      suitabilityScore: lastSiteAnalysis.suitabilityScore,
-      isExclusionTriggered:
-        lastSiteAnalysis.estimatedPopulation < 5000 ||
-        lastSiteAnalysis.suitabilityScore === 0,
-      isWithinSelectedRegion,
-      attached,
-    };
-  }, [
-    lastSiteAnalysis,
-    selectedRegion,
-    boundaryGeoJson,
-    wardBoundaryGeoJson,
-    manualSiteAttachMap,
-    siteAttachmentKey,
-  ]);
-
-  const siteEvaluationPayload: SiteEvaluationPayload | null = useMemo(() => {
-    if (!siteEvaluationContext?.attached) return null;
-    return {
-      center: siteEvaluationContext.center,
-      radiusKm: siteEvaluationContext.radiusKm,
-      estimatedPopulation: siteEvaluationContext.estimatedPopulation,
-      competitorCount: siteEvaluationContext.competitorCount,
-      logisticsHubCount: siteEvaluationContext.logisticsHubCount,
-      suitabilityScore: siteEvaluationContext.suitabilityScore,
-      isExclusionTriggered: siteEvaluationContext.isExclusionTriggered,
-    };
-  }, [siteEvaluationContext]);
 
   const sessionKey = useMemo(
     () =>
@@ -310,17 +115,6 @@ export function useAiConsultation() {
   );
 
   const activeSession = sessionMap[sessionKey];
-
-  const clearWatchdogTimers = useCallback(() => {
-    if (inactivityTimerRef.current) {
-      clearTimeout(inactivityTimerRef.current);
-      inactivityTimerRef.current = null;
-    }
-    if (hardCapTimerRef.current) {
-      clearTimeout(hardCapTimerRef.current);
-      hardCapTimerRef.current = null;
-    }
-  }, []);
 
   const persistSession = useCallback(
     (session: Omit<ConsultationSession, 'updatedAt'> & { updatedAt?: number }) => {
@@ -621,42 +415,27 @@ export function useAiConsultation() {
     activateFallback('timeout', null, null);
   }, [stop, activateFallback, clearWatchdogTimers, setMessages, persistSession]);
 
+  const isGenerating =
+    chatStatus === 'submitted' || chatStatus === 'streaming';
+  const isMockTimeoutTest =
+    aiServerMode === 'mock' && mockOutcome === 'timeout';
+  const inactivityMs = isMockTimeoutTest
+    ? MOCK_TIMEOUT_TEST_MS
+    : chatStatus === 'submitted'
+    ? INITIAL_RESPONSE_TIMEOUT_MS
+    : INACTIVITY_TIMEOUT_MS;
+
+  const { clearWatchdogTimers: clearWatchdog } = useStreamWatchdog({
+    isGenerating,
+    activityDep: messages,
+    inactivityMs,
+    hardCapMs: HARD_CAP_TIMEOUT_MS,
+    onTimeout: triggerTimeoutFallback,
+  });
+
   useEffect(() => {
-    const isGenerating =
-      chatStatus === 'submitted' || chatStatus === 'streaming';
-    if (!isGenerating) {
-      clearWatchdogTimers();
-      return;
-    }
-
-    const isMockTimeoutTest =
-      aiServerMode === 'mock' && mockOutcome === 'timeout';
-    const inactivityMs = isMockTimeoutTest
-      ? MOCK_TIMEOUT_TEST_MS
-      : chatStatus === 'submitted'
-      ? INITIAL_RESPONSE_TIMEOUT_MS
-      : INACTIVITY_TIMEOUT_MS;
-
-    if (inactivityTimerRef.current) {
-      clearTimeout(inactivityTimerRef.current);
-    }
-    inactivityTimerRef.current = setTimeout(() => {
-      triggerTimeoutFallback();
-    }, inactivityMs);
-
-    if (!hardCapTimerRef.current) {
-      hardCapTimerRef.current = setTimeout(() => {
-        triggerTimeoutFallback();
-      }, HARD_CAP_TIMEOUT_MS);
-    }
-  }, [
-    chatStatus,
-    messages,
-    aiServerMode,
-    mockOutcome,
-    clearWatchdogTimers,
-    triggerTimeoutFallback,
-  ]);
+    clearWatchdogRef.current = clearWatchdog;
+  }, [clearWatchdog]);
 
   const handleStopGeneration = useCallback(() => {
     userAbortedRef.current = true;
@@ -699,16 +478,6 @@ export function useAiConsultation() {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [isAiModalOpen, handleClose, aiServerMode, hasAiDebugParam]);
-
-  const handleToggleSiteAttachment = useCallback(
-    (nextAttached: boolean) => {
-      setManualSiteAttachMap((prev) => ({
-        ...prev,
-        [siteAttachmentKey]: nextAttached,
-      }));
-    },
-    [siteAttachmentKey]
-  );
 
   const handleGenerateReport = useCallback(() => {
     if (
@@ -893,8 +662,6 @@ export function useAiConsultation() {
 
   const isMockDebugOpen =
     aiServerMode === 'mock' && (mockDebugOverride ?? hasAiDebugParam);
-  const isGenerating =
-    chatStatus === 'submitted' || chatStatus === 'streaming';
 
   return {
     t,
