@@ -17,8 +17,20 @@ function createMockMapDriver(
   currentZoom: number,
   cameraForBoundsResult?: { center: [number, number]; zoom: number }
 ) {
-  const flyCalls: Array<{ center: [number, number]; zoom: number; padding?: CameraPadding }> = [];
-  const easeCalls: Array<{ center: [number, number]; zoom: number; padding?: CameraPadding }> = [];
+  const flyCalls: Array<{
+    center: [number, number];
+    zoom: number;
+    padding?: CameraPadding;
+    pitch?: number;
+    bearing?: number;
+  }> = [];
+  const easeCalls: Array<{
+    center: [number, number];
+    zoom: number;
+    padding?: CameraPadding;
+    pitch?: number;
+    bearing?: number;
+  }> = [];
   const boundsCalls: Array<{
     bounds: [[number, number], [number, number]];
     options?: { padding?: CameraPadding; maxZoom?: number };
@@ -31,10 +43,22 @@ function createMockMapDriver(
       return cameraForBoundsResult;
     },
     flyTo: (opts) => {
-      flyCalls.push({ center: opts.center, zoom: opts.zoom, padding: opts.padding });
+      flyCalls.push({
+        center: opts.center,
+        zoom: opts.zoom,
+        padding: opts.padding,
+        ...(opts.pitch !== undefined ? { pitch: opts.pitch } : {}),
+        ...(opts.bearing !== undefined ? { bearing: opts.bearing } : {}),
+      });
     },
     easeTo: (opts) => {
-      easeCalls.push({ center: opts.center, zoom: opts.zoom, padding: opts.padding });
+      easeCalls.push({
+        center: opts.center,
+        zoom: opts.zoom,
+        padding: opts.padding,
+        ...(opts.pitch !== undefined ? { pitch: opts.pitch } : {}),
+        ...(opts.bearing !== undefined ? { bearing: opts.bearing } : {}),
+      });
     },
   };
 
@@ -176,5 +200,48 @@ describe('Camera framing utilities', () => {
     assert.equal(flyCalls.length, 1);
     assert.equal(flyCalls[0]?.zoom, ISLAND_SPECIAL_ZONE_MAX_ZOOM);
     assert.equal(res.mode, 'fly');
+  });
+
+  it('resets pitch and bearing to 0 in both fly and pan modes when flatten3d is true', () => {
+    const padding = getCameraPadding(true, 1440);
+    const flyMock = createMockMapDriver(6.5, {
+      center: [106.7, 10.8],
+      zoom: 8.3,
+    });
+
+    executeRegionCamera(
+      flyMock.driver,
+      {
+        level: 'province',
+        center: [106.7, 10.8],
+        bbox: [106.3, 10.4, 107.1, 11.2],
+        preserveCloserZoom: false,
+        flatten3d: true,
+      },
+      padding
+    );
+
+    assert.equal(flyMock.flyCalls[0]?.pitch, 0);
+    assert.equal(flyMock.flyCalls[0]?.bearing, 0);
+
+    const panMock = createMockMapDriver(13.0, {
+      center: [105.84, 21.04],
+      zoom: 11.5,
+    });
+
+    executeRegionCamera(
+      panMock.driver,
+      {
+        level: 'ward',
+        center: [105.84, 21.04],
+        bbox: [105.82, 21.02, 105.85, 21.05],
+        preserveCloserZoom: true,
+        flatten3d: true,
+      },
+      padding
+    );
+
+    assert.equal(panMock.easeCalls[0]?.pitch, 0);
+    assert.equal(panMock.easeCalls[0]?.bearing, 0);
   });
 });

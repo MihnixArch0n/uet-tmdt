@@ -6,10 +6,9 @@ import type { GeoJSONSource, MapLayerMouseEvent } from 'maplibre-gl';
 import { Building2, MapPin, Package, Store, Target, Truck, X } from 'lucide-react';
 import { useMapStore } from '@/store/useMapStore';
 import { useSiteScoringStore } from '@/store/useSiteScoringStore';
-import { loadCachedPois, loadSiteScoringDatasets } from '@/lib/siteDataCache';
-import { analyzeSiteBuffer } from '@/lib/spatial';
+import { loadCachedPois } from '@/lib/siteDataCache';
+import { evaluateSiteAtCoordinates } from '@/lib/siteEvaluation';
 import { siteTranslations } from '@/lib/i18n/siteTranslations';
-import { SITE_EVALUATION_RADIUS_KM } from '@/types/site-selection';
 import {
   POI_CLUSTER_LAYER_ID,
   POI_LOGISTICS_LAYER_ID,
@@ -181,6 +180,7 @@ function CategoryIcon({ category }: { category: PoiCategory }) {
 export function PoiLayer() {
   const { current: mapRef } = useMap();
   const isMountedRef = useRef(true);
+  const evalSeqRef = useRef(0);
   const language = useMapStore((s) => s.language);
   const isSiteSelectionActive = useMapStore((s) => s.isSiteSelectionActive);
   const setSiteSelectionActive = useMapStore((s) => s.setSiteSelectionActive);
@@ -367,24 +367,17 @@ export function PoiLayer() {
   }, [selectedPoi, mapRef]);
 
   const handleEvaluateAtPoi = async (coords: [number, number]) => {
+    const requestId = ++evalSeqRef.current;
     try {
-      const datasets = await loadSiteScoringDatasets();
-      if (!isMountedRef.current) return;
-      const latestWeights = useSiteScoringStore.getState().weights;
-      const latestLanguage = useMapStore.getState().language;
+      const result = await evaluateSiteAtCoordinates(coords, {
+        weights: useSiteScoringStore.getState().weights,
+        locale: useMapStore.getState().language,
+        fallbackPois: pois,
+        shouldCancel: () =>
+          !isMountedRef.current || requestId !== evalSeqRef.current,
+      });
+      if (!result) return;
 
-      const result = analyzeSiteBuffer(
-        coords,
-        SITE_EVALUATION_RADIUS_KM,
-        datasets.poisGeoJson ?? pois,
-        {
-          demographics: datasets.demographics,
-          ecommerce: datasets.ecommerce,
-          boundaries: datasets.boundaries,
-          weights: latestWeights,
-          locale: latestLanguage,
-        }
-      );
       useSiteScoringStore.getState().setDetailedResult(result);
       setSiteSelectionActive(true);
       setSelectedPoi(null);

@@ -17,6 +17,7 @@ export interface RegionCameraTarget {
   maxZoom?: number;
   preserveCloserZoom?: boolean;
   duration?: number;
+  flatten3d?: boolean;
 }
 
 export type CameraCenterLike =
@@ -36,6 +37,8 @@ export interface MapCameraDriver {
     padding?: CameraPadding;
     duration?: number;
     essential?: boolean;
+    pitch?: number;
+    bearing?: number;
   }): unknown;
   easeTo(options: {
     center: [number, number];
@@ -43,6 +46,8 @@ export interface MapCameraDriver {
     padding?: CameraPadding;
     duration?: number;
     essential?: boolean;
+    pitch?: number;
+    bearing?: number;
   }): unknown;
 }
 
@@ -204,6 +209,8 @@ export function executeRegionCamera(
     }
   }
 
+  const flattenOpts = target.flatten3d ? { pitch: 0, bearing: 0 } : {};
+
   if (target.preserveCloserZoom && Number.isFinite(currentZoom) && currentZoom > targetZoom) {
     map.easeTo({
       center: target.center,
@@ -211,6 +218,7 @@ export function executeRegionCamera(
       padding,
       duration: target.duration ?? 550,
       essential: true,
+      ...flattenOpts,
     });
     return { center: target.center, zoom: currentZoom, mode: 'pan' };
   }
@@ -223,6 +231,7 @@ export function executeRegionCamera(
     padding: centerAlreadyPadded ? ZERO_PADDING : padding,
     duration: target.duration ?? (target.level === 'province' ? 800 : 650),
     essential: true,
+    ...flattenOpts,
   });
 
   return { center: targetCenter, zoom: targetZoom, mode: 'fly' };
