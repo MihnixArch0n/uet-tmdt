@@ -85,7 +85,6 @@ interface MapStore {
   setViewState: (viewState: Partial<ViewState>) => void;
   cameraCommand: CameraCommand | null;
   requestCamera: (cmd: Omit<CameraCommand, 'seq'>) => void;
-  flyToRegion: (center: [number, number], zoom?: number) => void;
 
   // Active Map Layers (Member 1)
   layers: LayerVisibilityState;
@@ -109,8 +108,6 @@ interface MapStore {
   setPopulationMetricMode: (mode: 'density' | 'population') => void;
 
   // Region Comparison Mode (Member 4)
-  compareRegion: RegionProperties | null;
-  setCompareRegion: (region: RegionProperties | null) => void;
   isCompareMode: boolean;
   setCompareMode: (enabled: boolean) => void;
   compareRegions: CompareSelection;
@@ -136,8 +133,6 @@ interface MapStore {
   // Site Selection & Radius Buffer Tool (Member 5)
   isSiteSelectionActive: boolean;
   setSiteSelectionActive: (active: boolean) => void;
-  siteRadiusKm: number;
-  setSiteRadiusKm: (radius: number) => void;
   lastSiteAnalysis: SiteAnalysisResult | null;
   setLastSiteAnalysis: (result: SiteAnalysisResult | null) => void;
 
@@ -303,16 +298,6 @@ export const useMapStore = create<MapStore>((set) => ({
   cameraCommand: null,
   requestCamera: (cmd) => set({ cameraCommand: createCameraCommand(cmd) }),
 
-  flyToRegion: (center, zoom = MAX_ZOOM_BY_LEVEL.ward) =>
-    set({
-      cameraCommand: createCameraCommand({
-        kind: 'region',
-        level: zoom <= 6 ? 'country' : zoom <= MAX_ZOOM_BY_LEVEL.province ? 'province' : 'ward',
-        center,
-        maxZoom: zoom,
-      }),
-    }),
-
   layers: {
     boundary: true,
     demographics: false,
@@ -339,8 +324,6 @@ export const useMapStore = create<MapStore>((set) => ({
   populationMetricMode: 'density',
   setPopulationMetricMode: (mode) => set({ populationMetricMode: mode }),
 
-  compareRegion: null,
-  setCompareRegion: (region) => set({ compareRegion: region }),
   isCompareMode: false,
   setCompareMode: (enabled) =>
     set((state) =>
@@ -439,8 +422,6 @@ export const useMapStore = create<MapStore>((set) => ({
 
   isSiteSelectionActive: false,
   setSiteSelectionActive: (active) => set({ isSiteSelectionActive: active }),
-  siteRadiusKm: 3,
-  setSiteRadiusKm: (radius) => set({ siteRadiusKm: radius }),
   lastSiteAnalysis: null,
   setLastSiteAnalysis: (result) => set({ lastSiteAnalysis: result }),
 
