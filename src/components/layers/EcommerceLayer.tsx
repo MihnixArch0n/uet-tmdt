@@ -1,16 +1,13 @@
 'use client';
 
 import React, { useEffect, useMemo, useState } from 'react';
-import { Layer, Popup, Source, useMap } from 'react-map-gl/maplibre';
+import { Layer, Source, useMap } from 'react-map-gl/maplibre';
 import type { MapLayerMouseEvent } from 'maplibre-gl';
 import { DemographicMetric, EcommerceMetric, RegionProperties } from '@/types/market';
 import { useMapStore } from '@/store/useMapStore';
-import { useTranslation } from '@/lib/i18n/useTranslation';
-import { getLocalizedRegionName } from '@/lib/i18n/boundaryTranslations';
 import { extractRegionProperties, loadFilteredBoundaries } from '@/lib/boundaries';
 import {
   computeChoroplethScale,
-  formatMetricValue,
   getMetricValue,
   loadEcommerceIndex,
   NO_DATA_COLOR_DARK,
@@ -18,14 +15,9 @@ import {
 } from '@/lib/ecommerceData';
 import { loadDemographicsIndex } from '@/lib/siteDataCache';
 import { isPoiClickTarget } from '@/lib/mapInteractions';
+import { EcommerceHoverPopup } from './EcommerceHoverPopup';
 
-interface HoveredRegion {
-  longitude: number;
-  latitude: number;
-  name: string;
-  nameEn?: string;
-  valueText: string;
-}
+const ECOMMERCE_FILL_LAYER_ID = 'ecommerce-choropleth-fill';
 
 /**
  * LAYER 3: Purchasing Power & E-Commerce Readiness (EBI)
@@ -36,7 +28,6 @@ export function EcommerceLayer() {
   const [recordsByCode, setRecordsByCode] = useState<Record<string, EcommerceMetric>>({});
   const [demoByCode, setDemoByCode] = useState<Record<string, DemographicMetric>>({});
   const [boundaryGeo, setBoundaryGeo] = useState<GeoJSON.FeatureCollection | null>(null);
-  const [hovered, setHovered] = useState<HoveredRegion | null>(null);
 
   const activeEcommerceMetric = useMapStore((s) => s.activeEcommerceMetric);
   const matchedRegionCodes = useMapStore((s) => s.matchedRegionCodes);
@@ -49,7 +40,6 @@ export function EcommerceLayer() {
   const activeAdminLevel = useMapStore((s) => s.activeAdminLevel);
   const drillParentCode = useMapStore((s) => s.drillParentCode);
 
-  const { language } = useTranslation();
   const { current: mapRef } = useMap();
 
   useEffect(() => {
@@ -136,39 +126,6 @@ export function EcommerceLayer() {
   useEffect(() => {
     if (!mapRef || activeAdminLevel === 'ward') return;
     const map = mapRef.getMap();
-    const layerId = 'ecommerce-choropleth-fill';
-
-    const handleMouseMove = (e: MapLayerMouseEvent) => {
-      const feature = e.features?.[0];
-      if (!feature) {
-        setHovered(null);
-        return;
-      }
-      const siteMode = useMapStore.getState().isSiteSelectionActive;
-      map.getCanvas().style.cursor = siteMode ? 'crosshair' : 'pointer';
-      if (siteMode) {
-        setHovered(null);
-        return;
-      }
-      const props = (feature.properties ?? {}) as Partial<RegionProperties>;
-      const code = props.code ?? '';
-      const record = recordsByCode[code];
-      const val = getMetricValue(record, activeEcommerceMetric);
-      setHovered({
-        longitude: e.lngLat.lng,
-        latitude: e.lngLat.lat,
-        name: props.name ?? code,
-        ...(typeof props.nameEn === 'string' && props.nameEn ? { nameEn: props.nameEn } : {}),
-        valueText: formatMetricValue(val, activeEcommerceMetric, language),
-      });
-    };
-
-    const handleMouseLeave = () => {
-      map.getCanvas().style.cursor = useMapStore.getState().isSiteSelectionActive
-        ? 'crosshair'
-        : '';
-      setHovered(null);
-    };
 
     const handleClick = (e: MapLayerMouseEvent) => {
       if (isSiteSelectionActive) return;
@@ -191,19 +148,21 @@ export function EcommerceLayer() {
       }
     };
 
-    map.on('mousemove', layerId, handleMouseMove);
-    map.on('mouseleave', layerId, handleMouseLeave);
-    map.on('click', layerId, handleClick);
+    map.on('click', ECOMMERCE_FILL_LAYER_ID, handleClick);
 
     return () => {
-      map.getCanvas().style.cursor = useMapStore.getState().isSiteSelectionActive
-        ? 'crosshair'
-        : '';
-      map.off('mousemove', layerId, handleMouseMove);
-      map.off('mouseleave', layerId, handleMouseLeave);
-      map.off('click', layerId, handleClick);
+      map.off('click', ECOMMERCE_FILL_LAYER_ID, handleClick);
     };
-  }, [mapRef, recordsByCode, demoByCode, activeAdminLevel, activeEcommerceMetric, language, isCompareMode, isSiteSelectionActive, assignCompareRegion, setSelectedRegion]);
+  }, [
+    mapRef,
+    recordsByCode,
+    demoByCode,
+    activeAdminLevel,
+    isCompareMode,
+    isSiteSelectionActive,
+    assignCompareRegion,
+    setSelectedRegion,
+  ]);
 
   if (activeAdminLevel === 'ward' || !enrichedGeoJson) return null;
 
@@ -232,7 +191,7 @@ export function EcommerceLayer() {
     <>
       <Source id="ecommerce-source" type="geojson" data={enrichedGeoJson}>
         <Layer
-          id="ecommerce-choropleth-fill"
+          id={ECOMMERCE_FILL_LAYER_ID}
           type="fill"
           paint={{
             'fill-color': fillColorExpression as never,
@@ -263,25 +222,11 @@ export function EcommerceLayer() {
         />
       </Source>
 
-      {hovered && (
-        <Popup
-          longitude={hovered.longitude}
-          latitude={hovered.latitude}
-          closeButton={false}
-          closeOnClick={false}
-          anchor="bottom"
-          offset={10}
-          maxWidth="none"
-          className="gis-map-popup gis-map-popup-hover z-30"
-        >
-          <div className="rounded-xl bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100 border border-zinc-200 dark:border-zinc-700 shadow-lg px-3 py-2 text-xs">
-            <div className="font-semibold text-zinc-900 dark:text-zinc-100">
-              {getLocalizedRegionName(hovered, language)}
-            </div>
-            <div className="text-zinc-600 dark:text-zinc-400">{hovered.valueText}</div>
-          </div>
-        </Popup>
-      )}
+      <EcommerceHoverPopup
+        layerId={ECOMMERCE_FILL_LAYER_ID}
+        recordsByCode={recordsByCode}
+        activeEcommerceMetric={activeEcommerceMetric}
+      />
     </>
   );
 }

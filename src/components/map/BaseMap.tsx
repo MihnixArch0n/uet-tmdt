@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import Map, { MapRef } from 'react-map-gl/maplibre';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { setWorkerUrl } from 'maplibre-gl';
@@ -41,8 +41,8 @@ export default function BaseMap() {
   const isMountedRef = useRef(true);
   const clickSeqRef = useRef(0);
 
-  // Atomic Zustand selectors (prevents unnecessary re-renders during pan/zoom)
-  const viewState = useMapStore((s) => s.viewState);
+  // Uncontrolled Map viewport (synced to Zustand onMoveEnd to avoid 60fps re-renders)
+  const [initialViewState] = useState(() => useMapStore.getState().viewState);
   const setViewState = useMapStore((s) => s.setViewState);
   const cameraCommand = useMapStore((s) => s.cameraCommand);
   const showBoundary = useMapStore((s) => s.layers.boundary);
@@ -205,8 +205,8 @@ export default function BaseMap() {
     <div className="relative w-full h-full">
       <Map
         ref={mapRef}
-        {...viewState}
-        onMove={(evt) => setViewState(evt.viewState)}
+        initialViewState={initialViewState}
+        onMoveEnd={(evt) => setViewState(evt.viewState)}
         mapStyle={currentMapStyle}
         style={{ width: '100%', height: '100%' }}
         cursor={isSiteSelectionActive ? 'crosshair' : undefined}
