@@ -12,6 +12,7 @@ import {
   User,
 } from 'lucide-react';
 import { useTranslation } from '@/lib/i18n/useTranslation';
+import { AI_DIALOG_COPY } from '@/lib/ai/copy';
 import {
   getFollowUpMessages,
   getPrimaryReportMessage,
@@ -46,24 +47,21 @@ const SAFE_STREAMDOWN_REHYPE_PLUGINS = [
 const MARKDOWN_PROSE_CLASS =
   'text-xs sm:text-sm leading-relaxed text-zinc-800 dark:text-zinc-200 space-y-2 [&_h2]:text-sm [&_h2]:sm:text-base [&_h2]:font-bold [&_h2]:text-zinc-900 dark:[&_h2]:text-zinc-100 [&_h2]:mt-3 [&_h2]:mb-1.5 [&_h3]:text-xs [&_h3]:sm:text-sm [&_h3]:font-semibold [&_h3]:text-zinc-900 dark:[&_h3]:text-zinc-100 [&_h3]:mt-2 [&_ul]:list-disc [&_ul]:pl-5 [&_ul]:space-y-1 [&_ol]:list-decimal [&_ol]:pl-5 [&_ol]:space-y-1 [&_p]:my-1 [&_strong]:font-semibold';
 
-interface ModelBadgeProps {
-  metadata?: ConsultantMessageMetadata;
-}
-
-function ModelBadge({ metadata }: ModelBadgeProps) {
-  const { t } = useTranslation();
+function ModelBadge({ metadata }: { metadata?: ConsultantMessageMetadata }) {
+  const { language } = useTranslation();
+  const copy = AI_DIALOG_COPY[language];
   if (!metadata?.modelLabel) return null;
 
   if (metadata.isFallback) {
     const tooltip = metadata.fallbackFrom
-      ? t.aiDialog.fallbackModelTooltip.replace('{primary}', metadata.fallbackFrom)
+      ? copy.fallbackModelTooltip.replace('{primary}', metadata.fallbackFrom)
       : undefined;
     return (
       <span
         title={tooltip}
         className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-medium border bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300 border-amber-300/80 dark:border-amber-700/70"
       >
-        {metadata.modelLabel} · {t.aiDialog.fallbackModelTag}
+        {metadata.modelLabel} · {copy.fallbackModelTag}
       </span>
     );
   }
@@ -75,22 +73,21 @@ function ModelBadge({ metadata }: ModelBadgeProps) {
   );
 }
 
-interface ReasoningDisclosureProps {
-  messageId: string;
-  reasoning: string;
-  expanded: boolean;
-  onToggle: (id: string) => void;
-  compact?: boolean;
-}
-
 function ReasoningDisclosure({
   messageId,
   reasoning,
   expanded,
   onToggle,
   compact = false,
-}: ReasoningDisclosureProps) {
-  const { t } = useTranslation();
+}: {
+  messageId: string;
+  reasoning: string;
+  expanded: boolean;
+  onToggle: (id: string) => void;
+  compact?: boolean;
+}) {
+  const { language } = useTranslation();
+  const copy = AI_DIALOG_COPY[language];
   if (!reasoning) return null;
 
   return (
@@ -108,7 +105,7 @@ function ReasoningDisclosure({
         ) : (
           <ChevronRight className={compact ? 'w-3 h-3' : 'w-3.5 h-3.5'} />
         )}
-        <span>{t.aiDialog.reasoningStatus}</span>
+        <span>{copy.reasoningStatus}</span>
       </button>
       {expanded && (
         <p
@@ -140,7 +137,8 @@ export function ConsultationOutput({
   copiedReport,
   onCopyReport,
 }: ConsultationOutputProps) {
-  const { t } = useTranslation();
+  const { language } = useTranslation();
+  const copy = AI_DIALOG_COPY[language];
   const [expandedReasoningIds, setExpandedReasoningIds] = useState<
     Record<string, boolean>
   >({});
@@ -168,7 +166,7 @@ export function ConsultationOutput({
           <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-zinc-200/80 dark:border-zinc-800">
             <div className="flex flex-wrap items-center gap-2 text-xs font-bold text-indigo-600 dark:text-indigo-400">
               <Bot className="w-4 h-4 shrink-0" />
-              <span>{t.aiDialog.strategicReport}</span>
+              <span>{copy.strategicReport}</span>
               {!isFallback && (
                 <ModelBadge metadata={primaryAssistantMessage?.metadata} />
               )}
@@ -179,9 +177,7 @@ export function ConsultationOutput({
                 <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-indigo-600 dark:text-indigo-400">
                   <Loader2 className="w-3.5 h-3.5 animate-spin" />
                   <span>
-                    {showReasoningStatus
-                      ? t.aiDialog.reasoningStatus
-                      : t.aiDialog.analyzing}
+                    {showReasoningStatus ? copy.reasoningStatus : copy.analyzing}
                   </span>
                 </span>
               )}
@@ -196,13 +192,13 @@ export function ConsultationOutput({
                     <>
                       <Check className="w-3.5 h-3.5 text-emerald-500" />
                       <span className="text-emerald-600 dark:text-emerald-400">
-                        {t.aiDialog.copiedReport}
+                        {copy.copiedReport}
                       </span>
                     </>
                   ) : (
                     <>
                       <Copy className="w-3.5 h-3.5" />
-                      <span>{t.aiDialog.copyReport}</span>
+                      <span>{copy.copyReport}</span>
                     </>
                   )}
                 </button>
@@ -233,13 +229,13 @@ export function ConsultationOutput({
           ) : (
             <div className="flex items-center gap-2 py-4 text-xs text-zinc-500 dark:text-zinc-400">
               <Loader2 className="w-4 h-4 animate-spin text-indigo-500" />
-              <span>{t.aiDialog.analyzing}</span>
+              <span>{copy.analyzing}</span>
             </div>
           )}
         </div>
       ) : (
         <div className="rounded-2xl border border-dashed border-zinc-300 dark:border-zinc-700 p-6 text-center text-xs text-zinc-500 dark:text-zinc-400">
-          {t.aiDialog.readyPrompt}
+          {copy.readyPrompt}
         </div>
       )}
 
@@ -266,7 +262,7 @@ export function ConsultationOutput({
                 <div className="max-w-[92%] rounded-2xl rounded-tl-sm border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950/70 px-3.5 py-2.5 space-y-1.5">
                   <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-semibold text-indigo-600 dark:text-indigo-400">
                     <Bot className="w-3.5 h-3.5" />
-                    <span>{t.aiDialog.title}</span>
+                    <span>{copy.title}</span>
                     <ModelBadge metadata={msg.metadata} />
                   </div>
 
@@ -292,7 +288,7 @@ export function ConsultationOutput({
                   ) : (
                     <div className="flex items-center gap-2 py-1 text-xs text-zinc-500 dark:text-zinc-400">
                       <Loader2 className="w-3.5 h-3.5 animate-spin text-indigo-500" />
-                      <span>{t.aiDialog.analyzing}</span>
+                      <span>{copy.analyzing}</span>
                     </div>
                   )}
                 </div>

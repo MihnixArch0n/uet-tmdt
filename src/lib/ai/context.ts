@@ -1,184 +1,62 @@
-import * as turf from '@turf/turf';
+import { ACTIVE_PROVINCE } from '@/config/province';
 import type { Language } from '@/lib/i18n/translations';
-import { getLocalizedRegionName } from '@/lib/i18n/boundaryTranslations';
-import { createCachedJsonLoader } from '@/lib/ai/format';
+import {
+  computeProvinceSummary,
+  computeWardSummary,
+  type AllMarketDatasets,
+} from '@/lib/marketData';
 import type {
   BusinessScenario,
   ConsultationDemographics,
-  ConsultationEcommerce,
-  ConsultationPoiSummary,
   ConsultationRegionContext,
   SessionKey,
   SiteEvaluationPayload,
 } from '@/types/ai-consultant';
-import type {
-  DemographicMetric,
-  EcommerceMetric,
-  PoiCategory,
-  RegionProperties,
+import {
+  ALL_COMPANY_INDUSTRIES,
+  ALL_EMPLOYEE_BANDS,
+  ALL_POI_CATEGORIES,
+  ALL_ROAD_CLASSES,
+  type CompanyEmployeeBand,
+  type CompanyIndustry,
+  type PoiCategory,
+  type RoadClass,
+  type SelectedEntity,
+  type WardDemographicMetric,
 } from '@/types/market';
 
-const LOGISTICS_CATEGORIES = new Set<PoiCategory>([
-  'warehouse',
-  'post_office',
-  'logistics_hub',
-]);
-const RETAIL_CATEGORIES = new Set<PoiCategory>(['mall', 'supermarket']);
-
-/**
- * Fetches and caches Layer 4 POI GeoJSON in module memory (never stored in Zustand).
- */
-export const loadCachedPoisGeoJson =
-  createCachedJsonLoader<GeoJSON.FeatureCollection>('/data/pois.geojson');
-
-/**
- * Fetches and caches Layer 2 demographics JSON for National overview aggregation.
- */
-export const loadCachedDemographics =
-  createCachedJsonLoader<DemographicMetric[]>('/data/demographics.json');
-
-/**
- * Fetches and caches Layer 3 ecommerce JSON for National overview aggregation.
- */
-export const loadCachedEcommerce =
-  createCachedJsonLoader<EcommerceMetric[]>('/data/ecommerce.json');
-
-/**
- * Aggregates Layer 4 logistics & retail POI counts for a region without zero-coercion
- * when the region falls outside demo POI coverage.
- */
-export function aggregatePoiSummary(
-  regionCode: string,
-  isNationalFallback: boolean,
-  poisGeoJson: GeoJSON.FeatureCollection | null,
-  options?: {
-    wardFeature?: GeoJSON.Feature<GeoJSON.Polygon | GeoJSON.MultiPolygon> | null;
-    parentProvinceCode?: string;
-  }
-): ConsultationPoiSummary {
-  if (!poisGeoJson || !Array.isArray(poisGeoJson.features) || poisGeoJson.features.length === 0) {
-    return {
-      logisticsCount: null,
-      retailCount: null,
-      hasPoiCoverage: false,
-      provenance: 'missing',
-    };
-  }
-
-  if (isNationalFallback || regionCode === 'VN') {
-    let logisticsCount = 0;
-    let retailCount = 0;
-
-    for (const feature of poisGeoJson.features) {
-      const cat = feature.properties?.category as PoiCategory | undefined;
-      if (cat && LOGISTICS_CATEGORIES.has(cat)) logisticsCount += 1;
-      if (cat && RETAIL_CATEGORIES.has(cat)) retailCount += 1;
-    }
-
-    return {
-      logisticsCount,
-      retailCount,
-      hasPoiCoverage: true,
-      provenance: isNationalFallback ? 'estimated' : 'official',
-    };
-  }
-
-  if (options?.wardFeature) {
-    const bbox = options.wardFeature.properties?.bbox as
-      | [number, number, number, number]
-      | undefined;
-    let logisticsCount = 0;
-    let retailCount = 0;
-
-    for (const feature of poisGeoJson.features) {
-      if (feature.geometry?.type !== 'Point') continue;
-      const coords = feature.geometry.coordinates;
-      if (!Array.isArray(coords) || coords.length < 2) continue;
-      const [lng, lat] = coords;
-      if (!Number.isFinite(lng) || !Number.isFinite(lat)) continue;
-
-      if (Array.isArray(bbox) && bbox.length >= 4) {
-        if (lng < bbox[0] || lng > bbox[2] || lat < bbox[1] || lat > bbox[3]) {
-          continue;
-        }
-      }
-
-      let inside = false;
-      try {
-        inside = turf.booleanPointInPolygon(turf.point([lng, lat]), options.wardFeature);
-      } catch {
-        inside = false;
-      }
-      if (!inside) continue;
-
-      const cat = feature.properties?.category as PoiCategory | undefined;
-      if (cat && LOGISTICS_CATEGORIES.has(cat)) logisticsCount += 1;
-      if (cat && RETAIL_CATEGORIES.has(cat)) retailCount += 1;
-    }
-
-    return {
-      logisticsCount,
-      retailCount,
-      hasPoiCoverage: true,
-      provenance: 'official',
-    };
-  }
-
-  const targetCode = options?.parentProvinceCode ?? regionCode;
-  const isParentFallback = Boolean(options?.parentProvinceCode && options.parentProvinceCode !== regionCode);
-  const matching = poisGeoJson.features.filter(
-    (feature) => feature.properties?.regionCode === targetCode
+function emptyByKey<K extends string>(keys: readonly K[]): Record<K, number> {
+  return keys.reduce(
+    (acc, k) => {
+      acc[k] = 0;
+      return acc;
+    },
+    {} as Record<K, number>,
   );
-
-  if (matching.length === 0) {
-    return {
-      logisticsCount: null,
-      retailCount: null,
-      hasPoiCoverage: false,
-      provenance: 'missing',
-    };
-  }
-
-  let logisticsCount = 0;
-  let retailCount = 0;
-  for (const feature of matching) {
-    const cat = feature.properties?.category as PoiCategory | undefined;
-    if (cat && LOGISTICS_CATEGORIES.has(cat)) logisticsCount += 1;
-    if (cat && RETAIL_CATEGORIES.has(cat)) retailCount += 1;
-  }
-
-  return {
-    logisticsCount,
-    retailCount,
-    hasPoiCoverage: true,
-    provenance: isParentFallback ? 'estimated' : 'official',
-  };
-}
-
-function selectNationalSourceRows<T extends { code: string }>(rows: T[]): T[] {
-  const provinceRows = rows.filter((item) => /^\d{2}$/.test(item.code));
-  return provinceRows.length > 0 ? provinceRows : rows;
 }
 
 function normalizeDemographics(
-  raw: DemographicMetric | null,
-  provenance: ConsultationDemographics['provenance']
+  raw: WardDemographicMetric | null,
+  fallbackAreaKm2?: number | null,
 ): ConsultationDemographics {
   if (!raw) {
     return {
-      areaKm2: null,
+      areaKm2: fallbackAreaKm2 ?? null,
       population: null,
       density: null,
+      households: null,
       genderRatio: null,
       ageGroups: null,
       urbanizationRate: null,
+      avgMonthlyIncome: null,
       provenance: 'missing',
     };
   }
   return {
-    ...(raw.areaKm2 !== undefined ? { areaKm2: raw.areaKm2 } : {}),
+    areaKm2: raw.areaKm2 ?? fallbackAreaKm2 ?? null,
     population: raw.population ?? null,
     density: raw.density ?? null,
+    households: raw.households ?? null,
     genderRatio: raw.genderRatio
       ? {
           male: raw.genderRatio.male ?? null,
@@ -194,295 +72,159 @@ function normalizeDemographics(
         }
       : null,
     urbanizationRate: raw.urbanizationRate ?? null,
-    provenance,
-    ...(Array.isArray(raw.estimatedFields) && raw.estimatedFields.length > 0
-      ? { estimatedFields: raw.estimatedFields }
-      : {}),
-  };
-}
-
-function normalizeEcommerce(
-  raw: EcommerceMetric | null,
-  provenance: ConsultationEcommerce['provenance'],
-  maxCategories?: number
-): ConsultationEcommerce {
-  if (!raw) {
-    return {
-      ebiScore: null,
-      ebiRank: null,
-      ebiSubIndices: null,
-      avgMonthlyIncome: null,
-      totalRetailSales: null,
-      monthlyOnlineOrders: null,
-      avgOrderValue: null,
-      topCategories: null,
-      provenance: 'missing',
-    };
-  }
-  const hasCategories =
-    Array.isArray(raw.topCategories) && raw.topCategories.length > 0;
-  return {
-    ebiScore: raw.ebiScore ?? null,
-    ...(raw.ebiRank !== undefined ? { ebiRank: raw.ebiRank } : {}),
-    ...(raw.ebiSubIndices !== undefined ? { ebiSubIndices: raw.ebiSubIndices } : {}),
     avgMonthlyIncome: raw.avgMonthlyIncome ?? null,
-    ...(raw.totalRetailSales !== undefined ? { totalRetailSales: raw.totalRetailSales } : {}),
-    monthlyOnlineOrders: raw.monthlyOnlineOrders ?? null,
-    avgOrderValue: raw.avgOrderValue ?? null,
-    topCategories: hasCategories
-      ? maxCategories
-        ? raw.topCategories.slice(0, maxCategories)
-        : raw.topCategories
-      : null,
-    provenance,
-    ...(Array.isArray(raw.estimatedFields) && raw.estimatedFields.length > 0
-      ? { estimatedFields: raw.estimatedFields }
-      : {}),
+    provenance: raw.dataSource === 'official' ? 'official' : 'mock',
   };
 }
 
-function buildNationalDemographics(
-  demoList: DemographicMetric[] | null
-): ConsultationDemographics {
-  if (!demoList || demoList.length === 0) {
-    return normalizeDemographics(null, 'missing');
-  }
-
-  const explicitNational = demoList.find((item) => item.code === 'VN');
-  if (explicitNational) {
-    return normalizeDemographics(explicitNational, 'official');
-  }
-
-  const rows = selectNationalSourceRows(demoList);
-  const totalPopulation = rows.reduce(
-    (acc, item) =>
-      acc +
-      (typeof item.population === 'number' && Number.isFinite(item.population)
-        ? item.population
-        : 0),
-    0
-  );
-
-  const weightedOrSimpleMean = (
-    selector: (item: DemographicMetric) => number | null | undefined,
-    decimals = 1
-  ): number | null => {
-    const valid = rows
-      .map((item) => ({
-        value: selector(item),
-        weight:
-          typeof item.population === 'number' &&
-          Number.isFinite(item.population) &&
-          item.population > 0
-            ? item.population
-            : 0,
-      }))
-      .filter(
-        (entry): entry is { value: number; weight: number } =>
-          typeof entry.value === 'number' && Number.isFinite(entry.value)
-      );
-
-    if (valid.length === 0) return null;
-
-    const totalWeight = valid.reduce((sum, entry) => sum + entry.weight, 0);
-    const mean =
-      totalWeight > 0
-        ? valid.reduce((sum, entry) => sum + entry.value * entry.weight, 0) /
-          totalWeight
-        : valid.reduce((sum, entry) => sum + entry.value, 0) / valid.length;
-
-    return decimals === 0 ? Math.round(mean) : Number(mean.toFixed(decimals));
-  };
-
-  const validDensities = rows
-    .map((item) => item.density)
-    .filter((v): v is number => typeof v === 'number' && Number.isFinite(v));
-  const avgDensity =
-    validDensities.length > 0
-      ? Math.round(
-          validDensities.reduce((acc, v) => acc + v, 0) / validDensities.length
-        )
-      : null;
-
-  const avgUrban = weightedOrSimpleMean((item) => item.urbanizationRate, 1);
-  const avgMale = weightedOrSimpleMean((item) => item.genderRatio?.male, 1);
-  const avgFemale = weightedOrSimpleMean((item) => item.genderRatio?.female, 1);
-  const avgUnder18 = weightedOrSimpleMean((item) => item.ageGroups?.under18, 1);
-  const avgGenZ = weightedOrSimpleMean((item) => item.ageGroups?.genZ, 1);
-  const avgWorkingAge = weightedOrSimpleMean(
-    (item) => item.ageGroups?.workingAge,
-    1
-  );
-  const avgAbove45 = weightedOrSimpleMean((item) => item.ageGroups?.above45, 1);
-
-  return {
-    population: totalPopulation,
-    density: avgDensity,
-    genderRatio:
-      avgMale !== null || avgFemale !== null
-        ? { male: avgMale, female: avgFemale }
-        : null,
-    ageGroups:
-      avgUnder18 !== null ||
-      avgGenZ !== null ||
-      avgWorkingAge !== null ||
-      avgAbove45 !== null
-        ? {
-            under18: avgUnder18,
-            genZ: avgGenZ,
-            workingAge: avgWorkingAge,
-            above45: avgAbove45,
-          }
-        : null,
-    urbanizationRate: avgUrban,
-    provenance: 'estimated',
-  };
+function resolveTargetWardCode(selectedEntity: SelectedEntity | null): string | null {
+  if (!selectedEntity) return null;
+  if (selectedEntity.type === 'ward') return selectedEntity.code;
+  if (selectedEntity.type === 'company') return selectedEntity.properties.wardCode;
+  if (selectedEntity.type === 'poi') return selectedEntity.properties.wardCode;
+  if (selectedEntity.type === 'road') return selectedEntity.properties.wardCode;
+  return null;
 }
 
-function buildNationalEcommerce(
-  ecomList: EcommerceMetric[] | null
-): ConsultationEcommerce {
-  if (!ecomList || ecomList.length === 0) {
-    return normalizeEcommerce(null, 'missing');
-  }
-
-  const explicitNational = ecomList.find((item) => item.code === 'VN');
-  if (explicitNational) {
-    return normalizeEcommerce(explicitNational, 'official', 4);
-  }
-
-  const rows = selectNationalSourceRows(ecomList);
-  const avgFinite = (
-    selector: (item: EcommerceMetric) => number | null | undefined
-  ): number | null => {
-    const valid = rows
-      .map(selector)
-      .filter((v): v is number => typeof v === 'number' && Number.isFinite(v));
-    return valid.length > 0
-      ? valid.reduce((acc, v) => acc + v, 0) / valid.length
-      : null;
-  };
-
-  const avgEbi = avgFinite((x) => x.ebiScore);
-  const avgIncome = avgFinite((x) => x.avgMonthlyIncome);
-  const avgOrders = avgFinite((x) => x.monthlyOnlineOrders);
-  const avgAov = avgFinite((x) => x.avgOrderValue);
-  const totalRetailSales = rows.reduce(
-    (sum, x) =>
-      sum +
-      (typeof x.totalRetailSales === 'number' && Number.isFinite(x.totalRetailSales)
-        ? x.totalRetailSales
-        : 0),
-    0
-  );
-
-  const firstCategories = rows.find(
-    (item) => Array.isArray(item.topCategories) && item.topCategories.length > 0
-  )?.topCategories;
-
+/**
+ * Builds an empty placeholder context using ACTIVE_PROVINCE before static JSONs finish loading.
+ */
+export function buildDefaultProvinceContext(language: Language): ConsultationRegionContext {
   return {
-    ebiScore: avgEbi !== null ? Number(avgEbi.toFixed(1)) : null,
-    ebiRank: null,
-    ebiSubIndices: null,
-    avgMonthlyIncome: avgIncome !== null ? Math.round(avgIncome) : null,
-    totalRetailSales: totalRetailSales > 0 ? Math.round(totalRetailSales) : null,
-    monthlyOnlineOrders: avgOrders !== null ? Number(avgOrders.toFixed(1)) : null,
-    avgOrderValue: avgAov !== null ? Math.round(avgAov) : null,
-    topCategories: firstCategories ? firstCategories.slice(0, 4) : null,
-    provenance: 'estimated',
+    code: ACTIVE_PROVINCE.code,
+    name: language === 'en' ? ACTIVE_PROVINCE.nameEn : ACTIVE_PROVINCE.name,
+    level: 'province',
+    areaKm2: ACTIVE_PROVINCE.areaKm2,
+    demographics: normalizeDemographics(null, ACTIVE_PROVINCE.areaKm2),
+    companySummary: {
+      totalCompanies: 0,
+      byIndustry: emptyByKey<CompanyIndustry>(ALL_COMPANY_INDUSTRIES),
+      byEmployeeBand: emptyByKey<CompanyEmployeeBand>(ALL_EMPLOYEE_BANDS),
+      provenance: 'missing',
+    },
+    poiSummary: {
+      totalPois: 0,
+      byCategory: emptyByKey<PoiCategory>(ALL_POI_CATEGORIES),
+      logisticsCount: 0,
+      retailCount: 0,
+      hasPoiCoverage: false,
+      provenance: 'missing',
+    },
+    roadSummary: {
+      totalSegments: 0,
+      totalLengthKm: 0,
+      byClass: emptyByKey<RoadClass>(ALL_ROAD_CLASSES),
+      provenance: 'missing',
+    },
   };
 }
 
 /**
- * Assembles the 4-layer quantitative context for a selected region or National overview.
+ * Assembles the 6-layer quantitative context for the selected entity (ward, parent ward
+ * for company/poi/road, or ACTIVE_PROVINCE overview when nothing / province is selected).
  */
 export function buildConsultationRegionContext(params: {
-  selectedRegion: RegionProperties | null;
-  selectedDemographics: DemographicMetric | null;
-  selectedEcommerce: EcommerceMetric | null;
-  poisGeoJson: GeoJSON.FeatureCollection | null;
+  selectedEntity: SelectedEntity | null;
+  datasets: Pick<
+    AllMarketDatasets,
+    'province' | 'wards' | 'roads' | 'pois' | 'wardDemographics' | 'companies'
+  > | null;
   language: Language;
-  nationalDemographicsList?: DemographicMetric[] | null;
-  nationalEcommerceList?: EcommerceMetric[] | null;
-  parentProvinceRegion?: RegionProperties | null;
-  parentProvinceDemographics?: DemographicMetric | null;
-  parentProvinceEcommerce?: EcommerceMetric | null;
-  wardFeature?: GeoJSON.Feature<GeoJSON.Polygon | GeoJSON.MultiPolygon> | null;
 }): ConsultationRegionContext {
-  const {
-    selectedRegion,
-    selectedDemographics,
-    selectedEcommerce,
-    poisGeoJson,
-    language,
-    nationalDemographicsList = null,
-    nationalEcommerceList = null,
-    parentProvinceRegion = null,
-    parentProvinceDemographics = null,
-    parentProvinceEcommerce = null,
-    wardFeature = null,
-  } = params;
+  const { selectedEntity, datasets, language } = params;
 
-  if (!selectedRegion) {
-    return {
-      code: 'VN-NATIONAL',
-      name: language === 'vi' ? 'Việt Nam (Toàn quốc)' : 'Vietnam (National)',
-      level: 'country',
-      isNationalFallback: true,
-      demographics: buildNationalDemographics(nationalDemographicsList),
-      ecommerce: buildNationalEcommerce(nationalEcommerceList),
-      poiSummary: aggregatePoiSummary('VN-NATIONAL', true, poisGeoJson),
-    };
+  if (!datasets) {
+    return buildDefaultProvinceContext(language);
   }
 
-  if (selectedRegion.level === 'ward') {
-    const effectiveDemo = selectedDemographics ?? parentProvinceDemographics ?? null;
-    const effectiveEcom = selectedEcommerce ?? parentProvinceEcommerce ?? null;
-    const hasParentReference = Boolean(effectiveDemo || effectiveEcom);
-    const wardProvenance: ConsultationDemographics['provenance'] = hasParentReference
-      ? 'estimated'
-      : 'missing';
-
-    const localizedName = getLocalizedRegionName(selectedRegion, language);
-    const localizedParentName = parentProvinceRegion
-      ? getLocalizedRegionName(parentProvinceRegion, language)
-      : undefined;
-
-    return {
-      code: selectedRegion.code,
-      name: localizedName,
-      level: 'ward',
-      ...(selectedRegion.parentCode ? { parentCode: selectedRegion.parentCode } : {}),
-      ...(localizedParentName ? { parentProvinceName: localizedParentName } : {}),
-      ...(selectedRegion.areaKm2 !== undefined ? { areaKm2: selectedRegion.areaKm2 } : {}),
-      ...(selectedRegion.unitType ? { unitType: selectedRegion.unitType } : {}),
-      isWardParentReference: hasParentReference,
-      isNationalFallback: false,
-      demographics: normalizeDemographics(effectiveDemo, wardProvenance),
-      ecommerce: normalizeEcommerce(effectiveEcom, wardProvenance),
-      poiSummary: aggregatePoiSummary(selectedRegion.code, false, poisGeoJson, {
-        wardFeature,
-        parentProvinceCode: selectedRegion.parentCode,
-      }),
-    };
+  const wardCode = resolveTargetWardCode(selectedEntity);
+  if (wardCode) {
+    const wardSummary = computeWardSummary(wardCode, datasets);
+    if (wardSummary) {
+      const hasAnyOfficialPoi = datasets.pois.features.some(
+        (f) => f.properties.wardCode === wardCode && f.properties.dataSource === 'official',
+      );
+      const hasAnyMockPoi = datasets.pois.features.some(
+        (f) => f.properties.wardCode === wardCode && f.properties.dataSource === 'mock',
+      );
+      return {
+        code: wardSummary.code,
+        name: wardSummary.name,
+        level: 'ward',
+        areaKm2: wardSummary.areaKm2,
+        unitType: wardSummary.unitType,
+        parentProvinceName:
+          language === 'en' ? ACTIVE_PROVINCE.nameEn : ACTIVE_PROVINCE.name,
+        demographics: normalizeDemographics(wardSummary.demographics, wardSummary.areaKm2),
+        companySummary: {
+          totalCompanies: wardSummary.companyCount,
+          byIndustry: wardSummary.companyCountsByIndustry,
+          byEmployeeBand: wardSummary.companyCountsByBand,
+          provenance: wardSummary.companyCount > 0 ? 'mock' : 'missing',
+        },
+        poiSummary: {
+          totalPois: wardSummary.poiCount,
+          byCategory: wardSummary.poiCountsByCategory,
+          logisticsCount: wardSummary.poiCountsByCategory.logistics ?? 0,
+          retailCount: wardSummary.poiCountsByCategory.retail ?? 0,
+          hasPoiCoverage: wardSummary.poiCount > 0,
+          provenance:
+            wardSummary.poiCount === 0
+              ? 'missing'
+              : hasAnyOfficialPoi && !hasAnyMockPoi
+              ? 'official'
+              : 'mock',
+        },
+        roadSummary: {
+          totalSegments: wardSummary.roadCount,
+          totalLengthKm: wardSummary.roadLengthKm,
+          byClass: wardSummary.roadCountsByClass,
+          provenance: wardSummary.roadCount > 0 ? 'mock' : 'missing',
+        },
+      };
+    }
   }
 
-  const areaKm2 = selectedRegion.areaKm2 ?? selectedDemographics?.areaKm2;
-
+  const provSummary = computeProvinceSummary(datasets);
   return {
-    code: selectedRegion.code,
-    name: getLocalizedRegionName(selectedRegion, language),
-    level: selectedRegion.level,
-    ...(areaKm2 !== undefined ? { areaKm2 } : {}),
-    isNationalFallback: false,
-    demographics: normalizeDemographics(selectedDemographics, 'official'),
-    ecommerce: normalizeEcommerce(selectedEcommerce, 'official'),
-    poiSummary: aggregatePoiSummary(selectedRegion.code, false, poisGeoJson),
+    code: provSummary.code || ACTIVE_PROVINCE.code,
+    name:
+      language === 'en'
+        ? ACTIVE_PROVINCE.nameEn
+        : provSummary.name || ACTIVE_PROVINCE.name,
+    level: 'province',
+    areaKm2: provSummary.areaKm2 || ACTIVE_PROVINCE.areaKm2,
+    demographics: normalizeDemographics(
+      provSummary.demographics,
+      provSummary.areaKm2 || ACTIVE_PROVINCE.areaKm2,
+    ),
+    companySummary: {
+      totalCompanies: provSummary.totalCompanies,
+      byIndustry: provSummary.companyCountsByIndustry,
+      byEmployeeBand: provSummary.companyCountsByBand,
+      provenance: provSummary.totalCompanies > 0 ? 'mock' : 'missing',
+    },
+    poiSummary: {
+      totalPois: provSummary.totalPois,
+      byCategory: provSummary.poiCountsByCategory,
+      logisticsCount: provSummary.poiCountsByCategory.logistics ?? 0,
+      retailCount: provSummary.poiCountsByCategory.retail ?? 0,
+      hasPoiCoverage: provSummary.totalPois > 0,
+      officialCount: provSummary.officialPoiCount,
+      mockCount: provSummary.mockPoiCount,
+      provenance: provSummary.totalPois > 0 ? 'official' : 'missing',
+    },
+    roadSummary: {
+      totalSegments: provSummary.totalRoads,
+      totalLengthKm: provSummary.totalRoadLengthKm,
+      byClass: provSummary.roadCountsByClass,
+      provenance: provSummary.totalRoads > 0 ? 'mock' : 'missing',
+    },
   };
 }
 
 /**
- * Generates deterministic session key for (region, scenario, language, siteEvaluation) per FR-011.
+ * Generates deterministic session key for (region, scenario, language, siteEvaluation).
  */
 export function buildSessionKey(params: {
   regionCode: string | null | undefined;
@@ -490,7 +232,7 @@ export function buildSessionKey(params: {
   language: Language;
   siteEvaluation: (SiteEvaluationPayload & { attached?: boolean }) | null;
 }): SessionKey {
-  const normalizedCode = params.regionCode?.trim() || 'VN-NATIONAL';
+  const normalizedCode = params.regionCode?.trim() || ACTIVE_PROVINCE.code;
   const siteEval = params.siteEvaluation;
   const isAttached = Boolean(siteEval && siteEval.attached !== false);
 

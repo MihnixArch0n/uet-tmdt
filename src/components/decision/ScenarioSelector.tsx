@@ -3,6 +3,7 @@
 import React from 'react';
 import { Store, ShoppingBag, Truck } from 'lucide-react';
 import { useTranslation } from '@/lib/i18n/useTranslation';
+import { AI_DIALOG_COPY } from '@/lib/ai/copy';
 import type { BusinessScenario } from '@/types/ai-consultant';
 
 interface ScenarioSelectorProps {
@@ -25,16 +26,17 @@ export function ScenarioSelector({
   onChange,
   disabled = false,
 }: ScenarioSelectorProps) {
-  const { t } = useTranslation();
+  const { language } = useTranslation();
+  const copy = AI_DIALOG_COPY[language];
 
   return (
-    <section aria-label={t.aiDialog.scenarioSectionTitle} className="space-y-2">
+    <section aria-label={copy.scenarioSectionTitle} className="space-y-2">
       <div className="text-xs font-semibold text-zinc-700 dark:text-zinc-300">
-        {t.aiDialog.scenarioSectionTitle}
+        {copy.scenarioSectionTitle}
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
         {SCENARIO_OPTIONS.map(({ id, icon: Icon }) => {
-          const copy = t.aiDialog.scenarios[id];
+          const itemCopy = copy.scenarios[id];
           const isSelected = value === id;
 
           return (
@@ -66,7 +68,7 @@ export function ScenarioSelector({
                         : 'text-zinc-800 dark:text-zinc-200'
                     }`}
                   >
-                    {copy.title}
+                    {itemCopy.title}
                   </span>
                 </div>
                 <span
@@ -76,11 +78,11 @@ export function ScenarioSelector({
                       : 'bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400'
                   }`}
                 >
-                  {copy.badge}
+                  {itemCopy.badge}
                 </span>
               </div>
               <p className="text-[11px] leading-relaxed text-zinc-600 dark:text-zinc-400">
-                {copy.description}
+                {itemCopy.description}
               </p>
             </button>
           );

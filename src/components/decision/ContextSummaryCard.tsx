@@ -3,41 +3,27 @@
 import React from 'react';
 import {
   AlertOctagon,
-  Building2,
+  Briefcase,
   Info,
   MapPin,
   PackageCheck,
-  ShoppingBag,
+  Route,
   Target,
   Users,
+  Wallet,
 } from 'lucide-react';
 import { useTranslation } from '@/lib/i18n/useTranslation';
-import { getLocalizedWardUnitType } from '@/lib/i18n/boundaryTranslations';
+import { AI_DIALOG_COPY } from '@/lib/ai/copy';
 import type {
   ConsultationRegionContext,
   SiteEvaluationContext,
 } from '@/types/ai-consultant';
-import type { AdminLevel } from '@/types/market';
 
 interface ContextSummaryCardProps {
   regionContext: ConsultationRegionContext;
   siteEvaluation?: SiteEvaluationContext | null;
   onToggleSiteAttachment?: (nextAttached: boolean) => void;
   disableSiteToggle?: boolean;
-}
-
-function getTierLabel(
-  level: AdminLevel,
-  t: ReturnType<typeof useTranslation>['t']
-): string {
-  switch (level) {
-    case 'country':
-      return t.aiDialog.tierCountry;
-    case 'province':
-      return t.aiDialog.tierProvince;
-    case 'ward':
-      return t.aiDialog.tierWard;
-  }
 }
 
 function MetricTile({
@@ -62,7 +48,7 @@ function MetricTile({
         </span>
       </div>
       <div
-        className={`text-xs font-bold ${
+        className={`text-xs font-bold tabular-nums ${
           isMissing
             ? 'text-zinc-500 dark:text-zinc-400 italic'
             : 'text-zinc-900 dark:text-zinc-100'
@@ -80,47 +66,35 @@ export function ContextSummaryCard({
   onToggleSiteAttachment,
   disableSiteToggle = false,
 }: ContextSummaryCardProps) {
-  const { t, language } = useTranslation();
-  const { demographics, ecommerce, poiSummary } = regionContext;
+  const { language } = useTranslation();
+  const copy = AI_DIALOG_COPY[language];
+  const { demographics, companySummary, poiSummary, roadSummary } = regionContext;
 
-  const tierLabel = getTierLabel(regionContext.level, t);
+  const tierLabel =
+    regionContext.level === 'province' ? copy.tierProvince : copy.tierWard;
 
   const populationValue =
     demographics.population !== null
       ? `${demographics.population.toLocaleString('en-US')}${
           demographics.density !== null
-            ? ` (${demographics.density.toLocaleString('en-US')} ${t.drawer.densityUnit})`
+            ? ` (${demographics.density.toLocaleString('en-US')} ${copy.densityUnit})`
             : ''
         }`
       : '';
 
-  const ebiValue =
-    ecommerce.ebiScore !== null
-      ? `${ecommerce.ebiScore}/100${
-          typeof ecommerce.ebiRank === 'number' ? ` (#${ecommerce.ebiRank}/34)` : ''
-        }`
-      : '';
   const incomeValue =
-    ecommerce.avgMonthlyIncome !== null
-      ? `${ecommerce.avgMonthlyIncome.toLocaleString('en-US')} VND`
-      : '';
-  const aovValue =
-    ecommerce.avgOrderValue !== null
-      ? `${ecommerce.avgOrderValue.toLocaleString('en-US')} VND`
+    demographics.avgMonthlyIncome !== null
+      ? `${demographics.avgMonthlyIncome.toLocaleString('en-US')} VND`
       : '';
 
-  const logisticsValue =
-    poiSummary.logisticsCount !== null
-      ? `${poiSummary.logisticsCount} ${language === 'vi' ? 'điểm' : 'hubs'}`
-      : '';
-  const retailValue =
-    poiSummary.retailCount !== null
-      ? `${poiSummary.retailCount} ${language === 'vi' ? 'điểm' : 'sites'}`
-      : '';
+  const roadValue = `${roadSummary.totalLengthKm.toFixed(1)} km (${roadSummary.totalSegments})`;
+  const poiValue = `${poiSummary.totalPois} (${poiSummary.logisticsCount} / ${poiSummary.retailCount})`;
+  const companyValue = `${companySummary.totalCompanies}`;
+  const logRetValue = `${poiSummary.logisticsCount} / ${poiSummary.retailCount}`;
 
   return (
     <section
-      aria-label={t.aiDialog.systemContextTitle}
+      aria-label={copy.systemContextTitle}
       className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900/70 p-3.5 space-y-3"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -130,9 +104,7 @@ export function ContextSummaryCard({
             {regionContext.name}
           </span>
           <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 border border-indigo-200/70 dark:border-indigo-800/60">
-            {regionContext.unitType
-              ? (getLocalizedWardUnitType(regionContext.unitType, language) ?? tierLabel)
-              : tierLabel}
+            {regionContext.unitType ?? tierLabel}
           </span>
           {typeof regionContext.areaKm2 === 'number' &&
             Number.isFinite(regionContext.areaKm2) && (
@@ -142,72 +114,65 @@ export function ContextSummaryCard({
             )}
         </div>
         <span className="text-[11px] font-medium text-zinc-500 dark:text-zinc-400">
-          {t.aiDialog.systemContextTitle}
+          {copy.systemContextTitle}
         </span>
       </div>
 
-      {regionContext.isWardParentReference && (
-        <div className="flex items-start gap-2 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200/70 dark:border-amber-800/40 px-3 py-2 text-xs text-amber-800 dark:text-amber-300">
+      {regionContext.level === 'province' && (
+        <div className="flex items-start gap-2 rounded-xl bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-200/70 dark:border-indigo-800/40 px-3 py-2 text-xs text-indigo-800 dark:text-indigo-300">
           <Info className="w-4 h-4 shrink-0 mt-0.5" />
-          <span>
-            {language === 'vi'
-              ? `Phường/Xã không có thống kê GSO/EBI riêng. Các chỉ số Dân số, EBI, Thu nhập dưới đây tham chiếu từ Tỉnh/Thành chủ quản (${regionContext.parentProvinceName ?? regionContext.parentCode ?? ''}); diện tích & POI phản ánh trực tiếp địa bàn.`
-              : `No ward-level GSO/EBI table exists. Population, EBI, and Income below reference the parent province (${regionContext.parentProvinceName ?? regionContext.parentCode ?? ''}), while area and POIs reflect this ward directly.`}
-          </span>
-        </div>
-      )}
-
-      {regionContext.isNationalFallback && (
-        <div className="flex items-start gap-2 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200/70 dark:border-amber-800/40 px-3 py-2 text-xs text-amber-800 dark:text-amber-300">
-          <Info className="w-4 h-4 shrink-0 mt-0.5" />
-          <span>{t.aiDialog.selectPrompt}</span>
+          <span>{copy.provinceDefaultNote}</span>
         </div>
       )}
 
       <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
         <MetricTile
           icon={<Users className="w-3.5 h-3.5 text-emerald-500 shrink-0" />}
-          label={t.aiDialog.population}
+          label={copy.population}
           value={populationValue}
           isMissing={demographics.population === null}
-          missingText={t.aiDialog.noData}
+          missingText={copy.noData}
         />
         <MetricTile
-          icon={<ShoppingBag className="w-3.5 h-3.5 text-indigo-500 shrink-0" />}
-          label={t.aiDialog.ebiScore}
-          value={ebiValue}
-          isMissing={ecommerce.ebiScore === null}
-          missingText={t.aiDialog.noData}
-        />
-        <MetricTile
-          icon={<ShoppingBag className="w-3.5 h-3.5 text-violet-500 shrink-0" />}
-          label={t.aiDialog.avgIncome}
+          icon={<Wallet className="w-3.5 h-3.5 text-violet-500 shrink-0" />}
+          label={copy.avgIncome}
           value={incomeValue}
-          isMissing={ecommerce.avgMonthlyIncome === null}
-          missingText={t.aiDialog.noData}
+          isMissing={demographics.avgMonthlyIncome === null}
+          missingText={copy.noData}
         />
         <MetricTile
-          icon={<ShoppingBag className="w-3.5 h-3.5 text-sky-500 shrink-0" />}
-          label={t.aiDialog.avgOrderValue}
-          value={aovValue}
-          isMissing={ecommerce.avgOrderValue === null}
-          missingText={t.aiDialog.noData}
+          icon={<Route className="w-3.5 h-3.5 text-sky-500 shrink-0" />}
+          label={copy.roads}
+          value={roadValue}
+          isMissing={roadSummary.provenance === 'missing'}
+          missingText={copy.noData}
         />
         <MetricTile
           icon={<PackageCheck className="w-3.5 h-3.5 text-amber-500 shrink-0" />}
-          label={t.aiDialog.logisticsPois}
-          value={logisticsValue}
-          isMissing={!poiSummary.hasPoiCoverage || poiSummary.logisticsCount === null}
-          missingText={t.aiDialog.noData}
+          label={copy.pois}
+          value={poiValue}
+          isMissing={!poiSummary.hasPoiCoverage}
+          missingText={copy.noData}
         />
         <MetricTile
-          icon={<Building2 className="w-3.5 h-3.5 text-rose-500 shrink-0" />}
-          label={t.aiDialog.retailPois}
-          value={retailValue}
-          isMissing={!poiSummary.hasPoiCoverage || poiSummary.retailCount === null}
-          missingText={t.aiDialog.noData}
+          icon={<Briefcase className="w-3.5 h-3.5 text-indigo-500 shrink-0" />}
+          label={copy.companies}
+          value={companyValue}
+          isMissing={companySummary.provenance === 'missing'}
+          missingText={copy.noData}
+        />
+        <MetricTile
+          icon={<MapPin className="w-3.5 h-3.5 text-rose-500 shrink-0" />}
+          label={copy.logisticsAndRetail}
+          value={logRetValue}
+          isMissing={!poiSummary.hasPoiCoverage}
+          missingText={copy.noData}
         />
       </div>
+
+      <p className="text-[10px] text-zinc-500 dark:text-zinc-400 leading-relaxed">
+        {copy.mockDataNote}
+      </p>
 
       {/* 3-Concentric-Ring Site Evaluation Sub-Card */}
       {siteEvaluation && (
@@ -222,12 +187,12 @@ export function ContextSummaryCard({
             <div className="flex items-center gap-2 min-w-0">
               <Target className="w-4 h-4 text-amber-500 shrink-0" />
               <span className="text-xs font-bold text-zinc-900 dark:text-zinc-100">
-                {t.aiDialog.siteSectionTitle}
+                {copy.siteSectionTitle}
               </span>
               {siteEvaluation.isExclusionTriggered && (
                 <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300 border border-rose-200 dark:border-rose-800/60">
                   <AlertOctagon className="w-3 h-3" />
-                  <span>{t.aiDialog.siteExclusionBadge}</span>
+                  <span>{copy.siteExclusionBadge}</span>
                 </span>
               )}
             </div>
@@ -245,8 +210,8 @@ export function ContextSummaryCard({
                 }`}
               >
                 {siteEvaluation.attached
-                  ? t.aiDialog.siteAttachToggle
-                  : t.aiDialog.siteDetachToggle}
+                  ? copy.siteAttachToggle
+                  : copy.siteDetachToggle}
               </button>
             )}
           </div>
@@ -254,17 +219,17 @@ export function ContextSummaryCard({
           {!siteEvaluation.isWithinSelectedRegion && (
             <div className="flex items-start gap-1.5 text-[11px] text-amber-800 dark:text-amber-300">
               <Info className="w-3.5 h-3.5 shrink-0 mt-0.5" />
-              <span>{t.aiDialog.siteOutOfRegionNote}</span>
+              <span>{copy.siteOutOfRegionNote}</span>
             </div>
           )}
 
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
-            <div className="rounded-lg bg-white/80 dark:bg-zinc-900/70 border border-zinc-200/70 dark:border-zinc-800 px-2.5 py-1.5">
-              <span className="text-zinc-500 dark:text-zinc-400 block">
-                {t.aiDialog.siteScoreLabel}
+          <div className="grid grid-cols-2 sm:grid-cols-6 gap-2 text-[11px]">
+            <div className="rounded-lg bg-white/80 dark:bg-zinc-900/70 border border-zinc-200/70 dark:border-zinc-800 px-2 py-1.5">
+              <span className="text-[10px] text-zinc-500 dark:text-zinc-400 block truncate">
+                {copy.siteScoreLabel}
               </span>
               <span
-                className={`font-bold ${
+                className={`font-bold tabular-nums ${
                   siteEvaluation.isExclusionTriggered
                     ? 'text-rose-600 dark:text-rose-400'
                     : 'text-amber-600 dark:text-amber-400'
@@ -273,27 +238,43 @@ export function ContextSummaryCard({
                 {siteEvaluation.suitabilityScore}/100
               </span>
             </div>
-            <div className="rounded-lg bg-white/80 dark:bg-zinc-900/70 border border-zinc-200/70 dark:border-zinc-800 px-2.5 py-1.5">
-              <span className="text-zinc-500 dark:text-zinc-400 block">
-                {t.aiDialog.sitePopulationLabel}
+            <div className="rounded-lg bg-white/80 dark:bg-zinc-900/70 border border-zinc-200/70 dark:border-zinc-800 px-2 py-1.5">
+              <span className="text-[10px] text-zinc-500 dark:text-zinc-400 block truncate">
+                {copy.sitePopulationLabel}
               </span>
-              <span className="font-bold text-zinc-900 dark:text-zinc-100">
+              <span className="font-bold text-zinc-900 dark:text-zinc-100 tabular-nums">
                 ~{siteEvaluation.estimatedPopulation.toLocaleString('en-US')}
               </span>
             </div>
-            <div className="rounded-lg bg-white/80 dark:bg-zinc-900/70 border border-zinc-200/70 dark:border-zinc-800 px-2.5 py-1.5">
-              <span className="text-zinc-500 dark:text-zinc-400 block">
-                {t.aiDialog.siteLogisticsLabel}
+            <div className="rounded-lg bg-white/80 dark:bg-zinc-900/70 border border-zinc-200/70 dark:border-zinc-800 px-2 py-1.5">
+              <span className="text-[10px] text-zinc-500 dark:text-zinc-400 block truncate">
+                {copy.siteCompaniesLabel}
               </span>
-              <span className="font-bold text-zinc-900 dark:text-zinc-100">
+              <span className="font-bold text-indigo-600 dark:text-indigo-400 tabular-nums">
+                {siteEvaluation.companyCount}
+              </span>
+            </div>
+            <div className="rounded-lg bg-white/80 dark:bg-zinc-900/70 border border-zinc-200/70 dark:border-zinc-800 px-2 py-1.5">
+              <span className="text-[10px] text-zinc-500 dark:text-zinc-400 block truncate">
+                {copy.siteRoadLabel}
+              </span>
+              <span className="font-bold text-sky-600 dark:text-sky-400 tabular-nums">
+                {siteEvaluation.roadLengthKm.toFixed(1)} km
+              </span>
+            </div>
+            <div className="rounded-lg bg-white/80 dark:bg-zinc-900/70 border border-zinc-200/70 dark:border-zinc-800 px-2 py-1.5">
+              <span className="text-[10px] text-zinc-500 dark:text-zinc-400 block truncate">
+                {copy.siteLogisticsLabel}
+              </span>
+              <span className="font-bold text-zinc-900 dark:text-zinc-100 tabular-nums">
                 {siteEvaluation.logisticsHubCount}
               </span>
             </div>
-            <div className="rounded-lg bg-white/80 dark:bg-zinc-900/70 border border-zinc-200/70 dark:border-zinc-800 px-2.5 py-1.5">
-              <span className="text-zinc-500 dark:text-zinc-400 block">
-                {t.aiDialog.siteCompetitorsLabel}
+            <div className="rounded-lg bg-white/80 dark:bg-zinc-900/70 border border-zinc-200/70 dark:border-zinc-800 px-2 py-1.5">
+              <span className="text-[10px] text-zinc-500 dark:text-zinc-400 block truncate">
+                {copy.siteCompetitorsLabel}
               </span>
-              <span className="font-bold text-zinc-900 dark:text-zinc-100">
+              <span className="font-bold text-zinc-900 dark:text-zinc-100 tabular-nums">
                 {siteEvaluation.competitorCount}
               </span>
             </div>

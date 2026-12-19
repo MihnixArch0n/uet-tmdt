@@ -1,18 +1,14 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import {
-  buildConsultationRegionContext,
-  loadCachedDemographics,
-  loadCachedEcommerce,
-  loadCachedPoisGeoJson,
-} from '@/lib/ai/context';
+import { buildConsultationRegionContext } from '@/lib/ai/context';
 import {
   isSitePointWithinRegion,
-  loadCachedBoundaryGeoJson,
+  loadCachedBoundaryCollections,
 } from '@/lib/ai/siteAttachment';
-import { loadAllRegionProperties, loadWardsForProvince } from '@/lib/boundaries';
+import { loadAllMarketDatasets, type AllMarketDatasets } from '@/lib/marketData';
 import type { Language } from '@/lib/i18n/translations';
+import type { SiteAnalysisSummary } from '@/store/useMapStore';
 import type {
   AiServerMode,
   ConsultationRegionContext,
@@ -20,18 +16,17 @@ import type {
   SiteEvaluationPayload,
 } from '@/types/ai-consultant';
 import type {
-  DemographicMetric,
-  EcommerceMetric,
-  RegionProperties,
-  SiteAnalysisResult,
+  ProvinceBoundaryCollection,
+  SelectedEntity,
+  WardBoundaryCollection,
 } from '@/types/market';
+import type { ConcentricSiteAnalysisResult } from '@/types/site-selection';
 
 interface UseConsultationDatasetsParams {
   isAiModalOpen: boolean;
-  selectedRegion: RegionProperties | null;
-  selectedDemographics: DemographicMetric | null;
-  selectedEcommerce: EcommerceMetric | null;
-  lastSiteAnalysis: SiteAnalysisResult | null;
+  selectedEntity: SelectedEntity | null;
+  siteAnalysisResult: SiteAnalysisSummary | null;
+  detailedSiteResult: ConcentricSiteAnalysisResult | null;
   language: Language;
 }
 
@@ -44,69 +39,45 @@ interface UseConsultationDatasetsResult {
 }
 
 /**
- * Lazy-loads Layer 1-4 static datasets and AI server mode when the AI dialog opens,
+ * Lazy-loads all 6 static market datasets and AI server mode when the AI dialog opens,
  * and derives grounded regionContext + site evaluation attachment state.
  */
 export function useConsultationDatasets({
   isAiModalOpen,
-  selectedRegion,
-  selectedDemographics,
-  selectedEcommerce,
-  lastSiteAnalysis,
+  selectedEntity,
+  siteAnalysisResult,
+  detailedSiteResult,
   language,
 }: UseConsultationDatasetsParams): UseConsultationDatasetsResult {
-  const [poisGeoJson, setPoisGeoJson] = useState<GeoJSON.FeatureCollection | null>(null);
-  const [boundaryGeoJson, setBoundaryGeoJson] = useState<GeoJSON.FeatureCollection | null>(null);
-  const [wardBoundaryState, setWardBoundaryState] = useState<{
-    parentCode: string;
-    data: GeoJSON.FeatureCollection;
-  } | null>(null);
-  const [allRegions, setAllRegions] = useState<Record<string, RegionProperties>>({});
-  const [nationalDemos, setNationalDemos] = useState<DemographicMetric[] | null>(null);
-  const [nationalEcom, setNationalEcom] = useState<EcommerceMetric[] | null>(null);
-  const [manualSiteAttachMap, setManualSiteAttachMap] = useState<Record<string, boolean>>({});
+  const [datasets, setDatasets] = useState<AllMarketDatasets | null>(null);
+  const [boundaryCols, setBoundaryCols] = useState<{
+    province: ProvinceBoundaryCollection | null;
+    wards: WardBoundaryCollection | null;
+  }>({ province: null, wards: null });
+  const [manualSiteAttachMap, setManualSiteAttachMap] = useState<
+    Record<string, boolean>
+  >({});
   const [aiServerMode, setAiServerMode] = useState<AiServerMode | null>(null);
 
   useEffect(() => {
     if (!isAiModalOpen) return;
     let cancelled = false;
 
-    void loadCachedPoisGeoJson().then((data) => {
-      if (!cancelled && data) setPoisGeoJson(data);
-    });
-
-    if (lastSiteAnalysis) {
-      void loadCachedBoundaryGeoJson().then((data) => {
-        if (!cancelled && data) setBoundaryGeoJson(data);
-      });
-    }
-
-    if (!selectedRegion || selectedRegion.level === 'ward') {
-      void loadCachedDemographics().then((data) => {
-        if (!cancelled && data) setNationalDemos(data);
-      });
-      void loadCachedEcommerce().then((data) => {
-        if (!cancelled && data) setNationalEcom(data);
-      });
-    }
-
-    if (selectedRegion?.level === 'ward') {
-      void loadAllRegionProperties()
-        .then((map) => {
-          if (!cancelled) setAllRegions(map);
+    if (!datasets) {
+      void loadAllMarketDatasets()
+        .then((loaded) => {
+          if (!cancelled) {
+            setDatasets(loaded);
+            setBoundaryCols({ province: loaded.province, wards: loaded.wards });
+          }
         })
-        .catch(() => {});
-
-      if (selectedRegion.parentCode && /^\d{2}$/.test(selectedRegion.parentCode)) {
-        const targetParentCode = selectedRegion.parentCode;
-        void loadWardsForProvince(targetParentCode)
-          .then((data) => {
-            if (!cancelled) {
-              setWardBoundaryState({ parentCode: targetParentCode, data });
-            }
-          })
-          .catch(() => {});
-      }
+        .catch(() => {
+          // Graceful degradation to placeholder context
+        });
+    } else if (siteAnalysisResult && !boundaryCols.province) {
+      void loadCachedBoundaryCollections().then((cols) => {
+        if (!cancelled) setBoundaryCols(cols);
+      });
     }
 
     if (aiServerMode === null) {
@@ -126,96 +97,31 @@ export function useConsultationDatasets({
     return () => {
       cancelled = true;
     };
-  }, [isAiModalOpen, selectedRegion, lastSiteAnalysis, aiServerMode]);
-
-  const wardBoundaryGeoJson = useMemo(() => {
-    if (
-      selectedRegion?.level !== 'ward' ||
-      !selectedRegion.parentCode ||
-      wardBoundaryState?.parentCode !== selectedRegion.parentCode
-    ) {
-      return null;
-    }
-    return wardBoundaryState.data;
-  }, [selectedRegion, wardBoundaryState]);
-
-  const wardParentContext = useMemo(() => {
-    if (!selectedRegion || selectedRegion.level !== 'ward') {
-      return {
-        parentProvinceRegion: null,
-        parentProvinceDemographics: null,
-        parentProvinceEcommerce: null,
-        wardFeature: null,
-      };
-    }
-
-    const parentCode = selectedRegion.parentCode;
-    const parentProvinceRegion = parentCode ? allRegions[parentCode] ?? null : null;
-    const parentProvinceDemographics =
-      parentCode && nationalDemos
-        ? nationalDemos.find((d) => d.code === parentCode) ?? null
-        : null;
-    const parentProvinceEcommerce =
-      parentCode && nationalEcom
-        ? nationalEcom.find((e) => e.code === parentCode) ?? null
-        : null;
-    const rawWardFeat = wardBoundaryGeoJson?.features.find(
-      (f) => f.properties?.code === selectedRegion.code
-    );
-    const wardFeature =
-      rawWardFeat &&
-      (rawWardFeat.geometry?.type === 'Polygon' ||
-        rawWardFeat.geometry?.type === 'MultiPolygon')
-        ? (rawWardFeat as GeoJSON.Feature<GeoJSON.Polygon | GeoJSON.MultiPolygon>)
-        : null;
-
-    return {
-      parentProvinceRegion,
-      parentProvinceDemographics,
-      parentProvinceEcommerce,
-      wardFeature,
-    };
-  }, [selectedRegion, allRegions, nationalDemos, nationalEcom, wardBoundaryGeoJson]);
+  }, [isAiModalOpen, datasets, siteAnalysisResult, boundaryCols.province, aiServerMode]);
 
   const regionContext = useMemo(
     () =>
       buildConsultationRegionContext({
-        selectedRegion,
-        selectedDemographics,
-        selectedEcommerce,
-        poisGeoJson,
+        selectedEntity,
+        datasets,
         language,
-        nationalDemographicsList: nationalDemos,
-        nationalEcommerceList: nationalEcom,
-        ...wardParentContext,
       }),
-    [
-      selectedRegion,
-      selectedDemographics,
-      selectedEcommerce,
-      poisGeoJson,
-      language,
-      nationalDemos,
-      nationalEcom,
-      wardParentContext,
-    ]
+    [selectedEntity, datasets, language],
   );
 
   const siteAttachmentKey = useMemo(() => {
-    if (!lastSiteAnalysis) return 'none';
-    return `${regionContext.code}::${lastSiteAnalysis.center[0].toFixed(4)},${lastSiteAnalysis.center[1].toFixed(4)}:${lastSiteAnalysis.radiusKm}:${lastSiteAnalysis.suitabilityScore}`;
-  }, [regionContext.code, lastSiteAnalysis]);
+    if (!siteAnalysisResult) return 'none';
+    return `${regionContext.code}::${siteAnalysisResult.center[0].toFixed(4)},${siteAnalysisResult.center[1].toFixed(4)}:${siteAnalysisResult.radiusKm}:${siteAnalysisResult.totalScore}`;
+  }, [regionContext.code, siteAnalysisResult]);
 
   const siteEvaluationContext: SiteEvaluationContext | null = useMemo(() => {
-    if (!lastSiteAnalysis) return null;
-    const activeContainmentCollection =
-      selectedRegion?.level === 'ward' && wardBoundaryGeoJson
-        ? wardBoundaryGeoJson
-        : boundaryGeoJson;
+    if (!siteAnalysisResult) return null;
     const isWithinSelectedRegion = isSitePointWithinRegion(
-      lastSiteAnalysis.center,
-      selectedRegion,
-      activeContainmentCollection
+      siteAnalysisResult.center,
+      regionContext.level,
+      regionContext.code,
+      boundaryCols.province,
+      boundaryCols.wards,
     );
     const manualOverride = manualSiteAttachMap[siteAttachmentKey];
     const attached =
@@ -223,24 +129,39 @@ export function useConsultationDatasets({
         ? manualOverride
         : isWithinSelectedRegion;
 
+    const logisticCount = detailedSiteResult
+      ? detailedSiteResult.logisticsHubCount
+      : Math.max(0, siteAnalysisResult.poiCount - siteAnalysisResult.competitionCount);
+    const roadSegmentsCount = detailedSiteResult
+      ? detailedSiteResult.roadSegmentsCount
+      : 0;
+    const isExclusionTriggered = detailedSiteResult
+      ? detailedSiteResult.isExclusionTriggered
+      : Boolean(siteAnalysisResult.excludedReason) ||
+        siteAnalysisResult.reachablePopulation3km < 5_000;
+
     return {
-      center: lastSiteAnalysis.center,
-      radiusKm: lastSiteAnalysis.radiusKm,
-      estimatedPopulation: lastSiteAnalysis.estimatedPopulation,
-      competitorCount: lastSiteAnalysis.competitorCount,
-      logisticsHubCount: lastSiteAnalysis.logisticsHubCount,
-      suitabilityScore: lastSiteAnalysis.suitabilityScore,
-      isExclusionTriggered:
-        lastSiteAnalysis.estimatedPopulation < 5000 ||
-        lastSiteAnalysis.suitabilityScore === 0,
+      center: siteAnalysisResult.center,
+      radiusKm: siteAnalysisResult.radiusKm,
+      estimatedPopulation: siteAnalysisResult.reachablePopulation3km,
+      competitorCount: siteAnalysisResult.competitionCount,
+      logisticsHubCount: logisticCount,
+      companyCount: siteAnalysisResult.companyCount,
+      roadLengthKm: siteAnalysisResult.roadLengthKm,
+      roadSegmentsCount,
+      businessDensity: siteAnalysisResult.businessDensity,
+      suitabilityScore: siteAnalysisResult.totalScore,
+      isExclusionTriggered,
       isWithinSelectedRegion,
       attached,
     };
   }, [
-    lastSiteAnalysis,
-    selectedRegion,
-    boundaryGeoJson,
-    wardBoundaryGeoJson,
+    siteAnalysisResult,
+    detailedSiteResult,
+    regionContext.level,
+    regionContext.code,
+    boundaryCols.province,
+    boundaryCols.wards,
     manualSiteAttachMap,
     siteAttachmentKey,
   ]);
@@ -253,6 +174,10 @@ export function useConsultationDatasets({
       estimatedPopulation: siteEvaluationContext.estimatedPopulation,
       competitorCount: siteEvaluationContext.competitorCount,
       logisticsHubCount: siteEvaluationContext.logisticsHubCount,
+      companyCount: siteEvaluationContext.companyCount,
+      roadLengthKm: siteEvaluationContext.roadLengthKm,
+      roadSegmentsCount: siteEvaluationContext.roadSegmentsCount,
+      businessDensity: siteEvaluationContext.businessDensity,
       suitabilityScore: siteEvaluationContext.suitabilityScore,
       isExclusionTriggered: siteEvaluationContext.isExclusionTriggered,
     };
@@ -265,7 +190,7 @@ export function useConsultationDatasets({
         [siteAttachmentKey]: nextAttached,
       }));
     },
-    [siteAttachmentKey]
+    [siteAttachmentKey],
   );
 
   return {

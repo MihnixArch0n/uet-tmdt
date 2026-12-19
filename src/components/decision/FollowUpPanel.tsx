@@ -9,6 +9,7 @@ import {
   Send,
 } from 'lucide-react';
 import { useTranslation } from '@/lib/i18n/useTranslation';
+import { AI_DIALOG_COPY } from '@/lib/ai/copy';
 import { MAX_FOLLOWUP_LENGTH, MAX_FOLLOWUP_TURNS } from '@/lib/ai/schema';
 import type {
   BusinessScenario,
@@ -34,14 +35,15 @@ export function FollowUpPanel({
   onSubmitQuestion,
   onRetryFailed,
 }: FollowUpPanelProps) {
-  const { t } = useTranslation();
+  const { language } = useTranslation();
+  const copy = AI_DIALOG_COPY[language];
   const [draft, setDraft] = useState('');
 
   if (isFallbackMode) {
     return (
       <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-100/70 dark:bg-zinc-900/60 px-3.5 py-2.5 flex items-center gap-2 text-xs text-zinc-600 dark:text-zinc-400">
         <Lock className="w-4 h-4 text-zinc-400 shrink-0" />
-        <span>{t.aiDialog.fallbackFollowUpDisabled}</span>
+        <span>{copy.fallbackFollowUpDisabled}</span>
       </div>
     );
   }
@@ -53,7 +55,7 @@ export function FollowUpPanel({
   const canSubmit =
     !isGenerating && !limitReached && trimmed.length > 0 && !isTooLong;
 
-  const suggestedQuestions = t.aiDialog.suggestedQuestions[scenario];
+  const suggestedQuestions = copy.suggestedQuestions[scenario];
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -64,28 +66,24 @@ export function FollowUpPanel({
 
   return (
     <section
-      aria-label={t.aiDialog.followUpTitle}
+      aria-label={copy.followUpTitle}
       className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900/70 p-3.5 space-y-3"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 text-xs font-bold text-zinc-800 dark:text-zinc-200">
           <MessageSquarePlus className="w-4 h-4 text-indigo-500 shrink-0" />
-          <span>{t.aiDialog.followUpTitle}</span>
+          <span>{copy.followUpTitle}</span>
         </div>
         <span className="text-[11px] font-medium text-zinc-500 dark:text-zinc-400">
           {limitReached
-            ? t.aiDialog.followUpLimitReached
-            : t.aiDialog.followUpRemaining.replace(
-                '{count}',
-                String(remainingTurns)
-              )}
+            ? copy.followUpLimitReached
+            : copy.followUpRemaining.replace('{count}', String(remainingTurns))}
         </span>
       </div>
 
-      {/* Scenario-tailored suggested questions */}
       <div className="space-y-1.5">
         <div className="text-[11px] font-medium text-zinc-500 dark:text-zinc-400">
-          {t.aiDialog.suggestedQuestionsTitle}
+          {copy.suggestedQuestionsTitle}
         </div>
         <div className="flex flex-wrap gap-1.5">
           {suggestedQuestions.map((question) => (
@@ -102,13 +100,14 @@ export function FollowUpPanel({
         </div>
       </div>
 
-      {/* Inline error & retry for failed follow-up turn */}
       {lastFailedFollowUp && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-300/80 dark:border-rose-800/60 bg-rose-50 dark:bg-rose-950/30 px-3 py-2 text-xs text-rose-800 dark:text-rose-200">
           <div className="flex items-start gap-2 flex-1 min-w-[200px]">
             <AlertCircle className="w-4 h-4 text-rose-500 shrink-0 mt-0.5" />
             <div className="min-w-0">
-              <p className="font-medium break-words">{lastFailedFollowUp.errorMessage}</p>
+              <p className="font-medium break-words">
+                {lastFailedFollowUp.errorMessage}
+              </p>
               <p className="text-[11px] opacity-80 truncate max-w-full">
                 “{lastFailedFollowUp.question}”
               </p>
@@ -121,12 +120,11 @@ export function FollowUpPanel({
             className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-semibold text-[11px] cursor-pointer disabled:opacity-50 shrink-0"
           >
             <RefreshCw className="w-3 h-3" />
-            <span>{t.aiDialog.followUpRetry}</span>
+            <span>{copy.followUpRetry}</span>
           </button>
         </div>
       )}
 
-      {/* Validated follow-up input form */}
       <form onSubmit={handleSubmit} className="space-y-1.5">
         <div className="flex items-center gap-2">
           <input
@@ -135,11 +133,9 @@ export function FollowUpPanel({
             disabled={isGenerating || limitReached}
             onChange={(e) => setDraft(e.target.value)}
             placeholder={
-              limitReached
-                ? t.aiDialog.followUpLimitReached
-                : t.aiDialog.followUpPlaceholder
+              limitReached ? copy.followUpLimitReached : copy.followUpPlaceholder
             }
-            aria-label={t.aiDialog.followUpPlaceholder}
+            aria-label={copy.followUpPlaceholder}
             aria-invalid={isTooLong}
             className={`flex-1 px-3 py-2 rounded-xl text-xs bg-zinc-50 dark:bg-zinc-800/80 text-zinc-900 dark:text-zinc-100 placeholder-zinc-400 border focus:outline-none transition-colors disabled:opacity-60 ${
               isTooLong
@@ -153,7 +149,7 @@ export function FollowUpPanel({
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-45 disabled:cursor-not-allowed text-white text-xs font-semibold cursor-pointer transition-colors shrink-0"
           >
             <Send className="w-3.5 h-3.5" />
-            <span>{t.aiDialog.followUpSend}</span>
+            <span>{copy.followUpSend}</span>
           </button>
         </div>
 
@@ -166,10 +162,7 @@ export function FollowUpPanel({
             }
           >
             {isTooLong
-              ? t.aiDialog.followUpTooLong.replace(
-                  '{length}',
-                  String(trimmed.length)
-                )
+              ? copy.followUpTooLong.replace('{length}', String(trimmed.length))
               : '.'}
           </span>
           <span

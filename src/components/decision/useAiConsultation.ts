@@ -3,7 +3,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useChat } from '@ai-sdk/react';
 import { useMapStore } from '@/store/useMapStore';
+import { useSiteScoringStore } from '@/store/useSiteScoringStore';
 import { useTranslation } from '@/lib/i18n/useTranslation';
+import { AI_DIALOG_COPY } from '@/lib/ai/copy';
 import {
   countCompletedFollowUps,
   createAnalyzeTransport,
@@ -13,9 +15,7 @@ import {
   resolveFollowUpErrorState,
   resolveReportErrorFallback,
 } from '@/lib/ai/consultationState';
-import {
-  buildSessionKey,
-} from '@/lib/ai/context';
+import { buildSessionKey } from '@/lib/ai/context';
 import { buildFallbackReport } from '@/lib/ai/fallback';
 import { MAX_FOLLOWUP_LENGTH, MAX_FOLLOWUP_TURNS } from '@/lib/ai/schema';
 import { useConsultationDatasets } from './useConsultationDatasets';
@@ -48,21 +48,20 @@ interface PendingFollowUpRef {
   prevFollowUpCount: number;
 }
 
-// Temporary consultation sessions stored in browser memory; cleared on page reload (FR-011).
 const consultationSessions = new Map<SessionKey, ConsultationSession>();
 
 export function useAiConsultation() {
   const isAiModalOpen = useMapStore((s) => s.isAiModalOpen);
   const setAiModalOpen = useMapStore((s) => s.setAiModalOpen);
-  const selectedRegion = useMapStore((s) => s.selectedRegion);
-  const selectedDemographics = useMapStore((s) => s.selectedDemographics);
-  const selectedEcommerce = useMapStore((s) => s.selectedEcommerce);
-  const lastSiteAnalysis = useMapStore((s) => s.lastSiteAnalysis);
-  const { t, language } = useTranslation();
+  const selectedEntity = useMapStore((s) => s.selectedEntity);
+  const siteAnalysisResult = useMapStore((s) => s.siteAnalysisResult);
+  const detailedSiteResult = useSiteScoringStore((s) => s.detailedResult);
+  const { language } = useTranslation();
+  const copy = AI_DIALOG_COPY[language];
 
   const [scenario, setScenario] = useState<BusinessScenario>('o2o_showroom');
   const [sessionMap, setSessionMap] = useState<Record<SessionKey, ConsultationSession>>(
-    () => Object.fromEntries(consultationSessions)
+    () => Object.fromEntries(consultationSessions),
   );
   const [copiedReport, setCopiedReport] = useState(false);
   const [mockDebugOverride, setMockDebugOverride] = useState<boolean | null>(null);
@@ -70,7 +69,7 @@ export function useAiConsultation() {
   const [hasAiDebugParam] = useState(
     () =>
       typeof window !== 'undefined' &&
-      new URLSearchParams(window.location.search).get('aiDebug') === '1'
+      new URLSearchParams(window.location.search).get('aiDebug') === '1',
   );
 
   const {
@@ -81,10 +80,9 @@ export function useAiConsultation() {
     handleToggleSiteAttachment,
   } = useConsultationDatasets({
     isAiModalOpen,
-    selectedRegion,
-    selectedDemographics,
-    selectedEcommerce,
-    lastSiteAnalysis,
+    selectedEntity,
+    siteAnalysisResult,
+    detailedSiteResult,
     language,
   });
 
@@ -100,7 +98,7 @@ export function useAiConsultation() {
   }, []);
 
   const [{ transport: analyzeTransport, getLastError, clearLastError }] = useState(() =>
-    createAnalyzeTransport()
+    createAnalyzeTransport(),
   );
 
   const sessionKey = useMemo(
@@ -111,7 +109,7 @@ export function useAiConsultation() {
         language,
         siteEvaluation: siteEvaluationContext,
       }),
-    [regionContext.code, scenario, language, siteEvaluationContext]
+    [regionContext.code, scenario, language, siteEvaluationContext],
   );
 
   const activeSession = sessionMap[sessionKey];
@@ -128,7 +126,7 @@ export function useAiConsultation() {
         [normalized.key]: normalized,
       }));
     },
-    []
+    [],
   );
 
   const latestContextRef = useRef({
@@ -154,7 +152,7 @@ export function useAiConsultation() {
     (
       reason: FallbackReason,
       customReport?: string | null,
-      retryAfterSeconds: number | null = null
+      retryAfterSeconds: number | null = null,
     ) => {
       clearWatchdogTimers();
       inFlightLockRef.current = false;
@@ -183,7 +181,7 @@ export function useAiConsultation() {
         updatedAt: Date.now(),
       });
     },
-    [clearWatchdogTimers, persistSession]
+    [clearWatchdogTimers, persistSession],
   );
 
   const {
@@ -240,7 +238,7 @@ export function useAiConsultation() {
             lastFailedFollowUp: resolveFollowUpErrorState(
               pendingFollowUp.question,
               null,
-              ctx.language
+              ctx.language,
             ),
           });
           return;
@@ -314,7 +312,6 @@ export function useAiConsultation() {
         return;
       }
 
-      // Preserve prior report & turns if a follow-up request fails (FR-008, FR-015)
       if (pendingFollowUp) {
         setMessages(pendingFollowUp.prevMessages);
         persistSession({
@@ -328,7 +325,7 @@ export function useAiConsultation() {
           lastFailedFollowUp: resolveFollowUpErrorState(
             pendingFollowUp.question,
             apiErr,
-            ctx.language
+            ctx.language,
           ),
         });
         return;
@@ -340,7 +337,7 @@ export function useAiConsultation() {
       activateFallback(
         fallback.reason,
         fallback.customReport,
-        fallback.retryAfterSeconds
+        fallback.retryAfterSeconds,
       );
     },
   });
@@ -349,7 +346,6 @@ export function useAiConsultation() {
     setMessagesRef.current = setMessages;
   }, [setMessages]);
 
-  // Cancel any in-flight stream and prevent stale writes when switching sessionKey
   useEffect(() => {
     return () => {
       if (inFlightLockRef.current) {
@@ -363,7 +359,6 @@ export function useAiConsultation() {
     };
   }, [sessionKey, clearWatchdogTimers, stop]);
 
-  // Cleanup copy timer on unmount
   useEffect(() => {
     return () => {
       clearWatchdogTimers();
@@ -374,7 +369,6 @@ export function useAiConsultation() {
     };
   }, [clearWatchdogTimers]);
 
-  // Dual-timer watchdog (10s inactivity reset on stream activity + 30s hard cap)
   const triggerTimeoutFallback = useCallback(() => {
     void stop();
     const ctx = latestContextRef.current;
@@ -451,7 +445,6 @@ export function useAiConsultation() {
     setAiModalOpen(false);
   }, [chatStatus, handleStopGeneration, setAiModalOpen]);
 
-  // ESC key closes modal cleanly; Ctrl+Shift+M / Cmd+Shift+M toggles hidden Mock Controls when server is in mock mode
   useEffect(() => {
     if (!isAiModalOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -514,8 +507,8 @@ export function useAiConsultation() {
 
     const triggerText =
       language === 'vi'
-        ? `Hãy tạo báo cáo tư vấn chiến lược thương mại điện tử cho khu vực ${regionContext.name}.`
-        : `Generate a strategic e-commerce consultation report for ${regionContext.name}.`;
+        ? `Hãy tạo báo cáo tư vấn chiến lược thị trường dựa trên 6 lớp dữ liệu cho ${regionContext.name}.`
+        : `Generate a 6-layer strategic market research consultation report for ${regionContext.name}.`;
 
     void sendMessage(
       { text: triggerText },
@@ -528,7 +521,7 @@ export function useAiConsultation() {
           regionContext,
           siteEvaluation: siteEvaluationPayload,
         },
-      }
+      },
     );
   }, [
     chatStatus,
@@ -619,7 +612,7 @@ export function useAiConsultation() {
             regionContext,
             siteEvaluation: siteEvaluationPayload,
           },
-        }
+        },
       );
     },
     [
@@ -637,7 +630,7 @@ export function useAiConsultation() {
       regionContext,
       siteEvaluationPayload,
       activeSession?.lastFailedFollowUp,
-    ]
+    ],
   );
 
   const handleRetryFailedFollowUp = useCallback(() => {
@@ -656,7 +649,7 @@ export function useAiConsultation() {
         setCopiedReport(false);
       }, 2000);
     } catch {
-      // ignore clipboard denial in restricted environments
+      // ignore clipboard denial
     }
   }, []);
 
@@ -664,7 +657,8 @@ export function useAiConsultation() {
     aiServerMode === 'mock' && (mockDebugOverride ?? hasAiDebugParam);
 
   return {
-    t,
+    copy,
+    aiServerMode,
     isAiModalOpen,
     scenario,
     setScenario,
