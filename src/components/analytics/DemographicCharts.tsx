@@ -1,5 +1,6 @@
 'use client';
 
+import React, { useState } from 'react';
 import {
   Bar,
   BarChart,
@@ -12,452 +13,450 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import type { DemographicMetric, EcommerceMetric } from '@/types/market';
-import { useTranslation } from '@/lib/i18n/useTranslation';
-import { translateCategoryName } from '@/lib/i18n/categoryTranslations';
+import type {
+  CompanyIndustry,
+  PoiCategory,
+  WardDemographicMetric,
+} from '@/types/market';
 import { useMapStore } from '@/store/useMapStore';
+import { useTranslation } from '@/lib/i18n/useTranslation';
 import {
-  AgeChartDatum,
-  asDemographicRecord,
   buildAgeChartData,
+  buildCompanyIndustryChartData,
   buildGenderChartData,
-  buildUrbanRuralData,
+  buildPoiCategoryChartData,
+  buildTopWardsChartData,
   computeSexRatioPer100Female,
+  formatCompactNumber,
   formatCount,
   getMissingDataLabel,
-  isFiniteNumber,
 } from './demographicHelpers';
 
-const AGE_COLORS = ['#94a3b8', '#6366f1', '#10b981', '#f59e0b'];
-const GENDER_COLORS = ['#3b82f6', '#ec4899'];
-const URBAN_COLORS = ['#0ea5e9', '#34d399'];
-
-interface Props {
-  demographics?: DemographicMetric | null;
-  ecommerce?: EcommerceMetric | null;
+function useChartTheme() {
+  const theme = useMapStore((s) => s.theme);
+  const isDark = theme === 'dark';
+  return {
+    isDark,
+    gridColor: isDark ? '#27272a' : '#e4e4e7',
+    axisColor: isDark ? '#a1a1aa' : '#52525b',
+    tooltipStyle: {
+      backgroundColor: isDark ? '#18181b' : '#ffffff',
+      borderColor: isDark ? '#3f3f46' : '#e4e4e7',
+      borderRadius: '10px',
+      fontSize: '12px',
+      color: isDark ? '#f4f4f5' : '#18181b',
+      boxShadow: '0 10px 25px -5px rgb(0 0 0 / 0.15)',
+    },
+  };
 }
 
-interface CategoryDatum {
-  name: string;
-  share: number;
-  growthRate: number | null;
-}
-
-function EmptyChartNotice({ message }: { message: string }) {
+function ChartCard({
+  title,
+  badge,
+  children,
+}: {
+  title: string;
+  badge?: React.ReactNode;
+  children: React.ReactNode;
+}) {
   return (
-    <div className="h-32 w-full flex flex-col items-center justify-center gap-1 text-center px-4">
-      <span className="text-xs font-medium text-zinc-500 dark:text-zinc-400">{message}</span>
+    <div className="rounded-xl border border-zinc-200/80 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-900/60 p-3">
+      <div className="flex items-center justify-between gap-2 mb-2">
+        <h3 className="text-[11px] font-bold uppercase tracking-wider text-zinc-600 dark:text-zinc-300 truncate">
+          {title}
+        </h3>
+        {badge}
+      </div>
+      {children}
     </div>
   );
 }
 
-/**
- * =============================================================================
- * DEMOGRAPHIC & MARKET CHARTS (Recharts v3)
- * OWNED BY: MEMBER 3 (Đàm Hồng Quân)
- * Visualizations:
- * 1. 4 Age Groups Distribution (Under 18, Gen Z 18–25, Working 26–45, Above 45)
- * 2. Gender Ratio Donut Chart (Male vs Female + Sex Ratio per 100 females)
- * 3. Urbanization vs Rural Distribution (Recharts Bar + Breakdown Cards)
- * 4. Top E-Commerce Categories Breakdown
- * All charts safely display "Chưa có dữ liệu" / "No data" when values are null.
- * =============================================================================
- */
-export function DemographicCharts({ demographics, ecommerce }: Props) {
-  const { t, language } = useTranslation();
-  const theme = useMapStore((state) => state.theme);
-
-  const record = asDemographicRecord(demographics);
-  const missingLabel = getMissingDataLabel(language);
-
-  const { data: ageData, hasPartialMissing: hasPartialAgeMissing } = buildAgeChartData(
-    record,
-    language
+function EmptyChartNotice({ message }: { message: string }) {
+  return (
+    <div className="h-28 w-full flex items-center justify-center text-xs text-zinc-400 dark:text-zinc-500 text-center px-3">
+      {message}
+    </div>
   );
-  const genderData = buildGenderChartData(record, language);
-  const sexRatioPer100Female = computeSexRatioPer100Female(record);
-  const urbanRuralData = buildUrbanRuralData(record, language);
+}
 
-  const categoryData: CategoryDatum[] = Array.isArray(ecommerce?.topCategories)
-    ? ecommerce.topCategories
-        .filter((cat) => cat && typeof cat.category === 'string' && isFiniteNumber(cat.marketShare))
-        .map((cat) => ({
-          name: translateCategoryName(cat.category, language),
-          share: cat.marketShare,
-          growthRate: isFiniteNumber(cat.growthRate) ? cat.growthRate : null,
-        }))
-    : [];
+// ── 1. Top 8 Wards (Population / Density toggle) ────────────────────────────
+export function TopWardsChart({
+  topWards,
+  onSelectWard,
+}: {
+  topWards: Array<{ code: string; name: string; population: number; density: number }>;
+  onSelectWard?: (code: string) => void;
+}) {
+  const [metric, setMetric] = useState<'population' | 'density'>('population');
+  const { t, language } = useTranslation();
+  const { gridColor, axisColor, tooltipStyle } = useChartTheme();
 
-  const tooltipContentStyle = {
-    backgroundColor: 'var(--popover)',
-    borderColor: 'var(--border)',
-    borderRadius: '8px',
-    color: 'var(--popover-foreground)',
-    fontSize: '12px',
-  };
-
-  const axisTickColor = theme === 'dark' ? '#a1a1aa' : '#52525b';
-  const gridStrokeColor = theme === 'dark' ? '#27272a' : '#e4e4e7';
+  const data = buildTopWardsChartData(topWards, metric);
 
   return (
-    <div className="space-y-5 mt-2 pb-1">
-      {/* 1. 4 Age Groups Distribution */}
-      <section>
-        <div className="flex items-center justify-between gap-2 mb-2">
-          <h4 className="text-xs font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400 truncate">
-            {t.charts.ageTitle} (%)
-          </h4>
-          {ageData.length > 0 && (
-            <span className="text-[10px] font-medium px-2 py-0.5 rounded-full bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-300 shrink-0">
-              {language === 'vi' ? 'Mục tiêu TMĐT: 18–45' : 'Core E-Com: 18–45'}
-            </span>
-          )}
+    <ChartCard
+      title={t.drawer.charts.topWards}
+      badge={
+        <div className="flex items-center gap-0.5 p-0.5 rounded-lg bg-zinc-200/80 dark:bg-zinc-800 text-[10px] font-semibold">
+          <button
+            type="button"
+            onClick={() => setMetric('population')}
+            className={`px-1.5 py-0.5 rounded cursor-pointer transition-colors ${
+              metric === 'population'
+                ? 'bg-white dark:bg-zinc-900 text-indigo-600 dark:text-indigo-400 shadow-xs'
+                : 'text-zinc-500 dark:text-zinc-400'
+            }`}
+          >
+            {language === 'vi' ? 'Dân số' : 'Pop'}
+          </button>
+          <button
+            type="button"
+            onClick={() => setMetric('density')}
+            className={`px-1.5 py-0.5 rounded cursor-pointer transition-colors ${
+              metric === 'density'
+                ? 'bg-white dark:bg-zinc-900 text-indigo-600 dark:text-indigo-400 shadow-xs'
+                : 'text-zinc-500 dark:text-zinc-400'
+            }`}
+          >
+            {language === 'vi' ? 'Mật độ' : 'Dens'}
+          </button>
         </div>
-
-        <div className="bg-zinc-50 dark:bg-zinc-800/50 rounded-xl p-3 border border-zinc-100 dark:border-zinc-800/80">
-          {ageData.length > 0 ? (
-            <>
-              <div className="h-[175px] w-full">
-                <ResponsiveContainer width="100%" height={175} minWidth={0}>
-                  <BarChart
-                    data={ageData}
-                    layout="vertical"
-                    margin={{ top: 4, right: 18, left: 4, bottom: 4 }}
-                  >
-                    <CartesianGrid
-                      strokeDasharray="3 3"
-                      horizontal={false}
-                      stroke={gridStrokeColor}
-                    />
-                    <XAxis
-                      type="number"
-                      domain={[0, (dataMax: number) => Math.max(60, Math.ceil(dataMax / 10) * 10)]}
-                      tickFormatter={(v) => `${v}%`}
-                      tick={{ fontSize: 10, fill: axisTickColor }}
-                      axisLine={false}
-                      tickLine={false}
-                    />
-                    <YAxis
-                      dataKey="label"
-                      type="category"
-                      width={106}
-                      tick={{ fontSize: 10, fill: axisTickColor }}
-                      axisLine={false}
-                      tickLine={false}
-                    />
-                    <Tooltip
-                      contentStyle={tooltipContentStyle}
-                      formatter={(value, _name, item) => {
-                        const datum = item.payload as AgeChartDatum | undefined;
-                        const countText =
-                          datum?.count !== null && datum?.count !== undefined
-                            ? ` (~${formatCount(datum.count, language)})`
-                            : '';
-                        return [
-                          `${value ?? 0}%${countText}`,
-                          language === 'vi' ? 'Tỷ trọng' : 'Share',
-                        ];
-                      }}
-                    />
-                    <Bar dataKey="pct" radius={[0, 6, 6, 0]} barSize={20}>
-                      {ageData.map((entry, index) => (
-                        <Cell
-                          key={entry.key}
-                          fill={AGE_COLORS[index % AGE_COLORS.length]}
-                        />
-                      ))}
-                    </Bar>
-                  </BarChart>
-                </ResponsiveContainer>
-              </div>
-
-              {/* Age Group Summary Pills */}
-              <div className="grid grid-cols-2 gap-1.5 mt-2 pt-2 border-t border-zinc-200/70 dark:border-zinc-800">
-                {ageData.map((item, idx) => (
-                  <div
-                    key={item.key}
-                    className={`flex items-center justify-between px-2 py-1 rounded-lg text-[11px] ${
-                      item.isTarget
-                        ? 'bg-indigo-50/70 dark:bg-indigo-950/30 text-zinc-800 dark:text-zinc-100'
-                        : 'bg-white/70 dark:bg-zinc-900/50 text-zinc-600 dark:text-zinc-400'
-                    }`}
-                  >
-                    <span className="flex items-center gap-1.5 truncate">
-                      <span
-                        className="w-2 h-2 rounded-full shrink-0"
-                        style={{ backgroundColor: AGE_COLORS[idx % AGE_COLORS.length] }}
-                      />
-                      <span className="truncate">{item.label}</span>
-                    </span>
-                    <span className="font-semibold ml-1">{item.pct}%</span>
-                  </div>
+      }
+    >
+      {data.length === 0 ? (
+        <EmptyChartNotice message={getMissingDataLabel(language)} />
+      ) : (
+        <div className="h-52 w-full">
+          <ResponsiveContainer width="100%" height="100%">
+            <BarChart
+              data={data}
+              layout="vertical"
+              margin={{ top: 2, right: 12, left: 4, bottom: 2 }}
+            >
+              <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke={gridColor} />
+              <XAxis
+                type="number"
+                tick={{ fontSize: 10, fill: axisColor }}
+                tickFormatter={(v) => formatCompactNumber(Number(v), language)}
+                axisLine={false}
+                tickLine={false}
+              />
+              <YAxis
+                type="category"
+                dataKey="shortName"
+                width={96}
+                tick={{ fontSize: 10, fill: axisColor }}
+                axisLine={false}
+                tickLine={false}
+              />
+              <Tooltip
+                contentStyle={tooltipStyle}
+                formatter={(value) => [
+                  metric === 'population'
+                    ? formatCount(Number(value), language)
+                    : `${formatCount(Number(value), language)} ${language === 'vi' ? 'người/km²' : 'ppl/km²'}`,
+                  metric === 'population' ? t.drawer.metrics.population : t.drawer.metrics.density,
+                ]}
+                labelFormatter={(_, payload) =>
+                  payload?.[0]?.payload?.name ?? ''
+                }
+              />
+              <Bar
+                dataKey="value"
+                radius={[0, 6, 6, 0]}
+                className={onSelectWard ? 'cursor-pointer' : undefined}
+                onClick={(entry) => {
+                  const code = entry?.payload?.code;
+                  if (typeof code === 'string' && onSelectWard) {
+                    onSelectWard(code);
+                  }
+                }}
+              >
+                {data.map((entry, idx) => (
+                  <Cell
+                    key={entry.code}
+                    fill={idx < 3 ? '#4f46e5' : '#818cf8'}
+                  />
                 ))}
-              </div>
-
-              {hasPartialAgeMissing && (
-                <p className="text-[10px] text-amber-600 dark:text-amber-400 mt-1.5">
-                  {language === 'vi'
-                    ? '* Một số nhóm tuổi chưa có dữ liệu chính thức.'
-                    : '* Some age brackets do not have published data.'}
-                </p>
-              )}
-            </>
-          ) : (
-            <EmptyChartNotice
-              message={
-                language === 'vi'
-                  ? `${missingLabel} (cơ cấu 4 nhóm tuổi)`
-                  : `${missingLabel} (age group distribution)`
-              }
-            />
-          )}
+              </Bar>
+            </BarChart>
+          </ResponsiveContainer>
         </div>
-      </section>
+      )}
+    </ChartCard>
+  );
+}
 
-      {/* 2. Gender Ratio Donut Chart */}
-      <section>
-        <div className="flex items-center justify-between mb-2">
-          <h4 className="text-xs font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
-            {language === 'vi' ? 'Tỷ lệ giới tính (Nam / Nữ)' : 'Gender Ratio (Male / Female)'}
-          </h4>
-          {sexRatioPer100Female && (
-            <span className="text-[10px] text-zinc-500 dark:text-zinc-400">
-              {sexRatioPer100Female}{' '}
-              {language === 'vi' ? 'nam / 100 nữ' : 'males / 100 females'}
-            </span>
-          )}
+// ── 2. Company Industry Breakdown ───────────────────────────────────────────
+export function CompanyIndustryChart({
+  counts,
+}: {
+  counts: Record<CompanyIndustry, number>;
+}) {
+  const { t, language } = useTranslation();
+  const { gridColor, axisColor, tooltipStyle } = useChartTheme();
+  const data = buildCompanyIndustryChartData(counts, language);
+
+  return (
+    <ChartCard title={t.drawer.charts.companyIndustries}>
+      {data.length === 0 ? (
+        <EmptyChartNotice message={getMissingDataLabel(language)} />
+      ) : (
+        <div className="space-y-2.5">
+          <div className="h-44 w-full">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart
+                data={data}
+                layout="vertical"
+                margin={{ top: 2, right: 12, left: 4, bottom: 2 }}
+              >
+                <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke={gridColor} />
+                <XAxis
+                  type="number"
+                  tick={{ fontSize: 10, fill: axisColor }}
+                  allowDecimals={false}
+                  axisLine={false}
+                  tickLine={false}
+                />
+                <YAxis
+                  type="category"
+                  dataKey="label"
+                  width={126}
+                  tick={{ fontSize: 10, fill: axisColor }}
+                  axisLine={false}
+                  tickLine={false}
+                />
+                <Tooltip
+                  contentStyle={tooltipStyle}
+                  formatter={(value, _, item) => [
+                    `${formatCount(Number(value), language)} (${item?.payload?.pct ?? 0}%)`,
+                    t.drawer.metrics.companies,
+                  ]}
+                />
+                <Bar dataKey="count" radius={[0, 5, 5, 0]}>
+                  {data.map((entry) => (
+                    <Cell key={entry.key} fill={entry.color} />
+                  ))}
+                </Bar>
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
         </div>
+      )}
+    </ChartCard>
+  );
+}
 
-        <div className="bg-zinc-50 dark:bg-zinc-800/50 rounded-xl p-3 border border-zinc-100 dark:border-zinc-800/80">
-          {genderData.length > 0 ? (
-            <div className="grid grid-cols-5 items-center gap-2">
-              <div className="col-span-2 h-[126px]">
-                <ResponsiveContainer width="100%" height={126} minWidth={0}>
-                  <PieChart>
-                    <Pie
-                      data={genderData}
-                      cx="50%"
-                      cy="50%"
-                      innerRadius={32}
-                      outerRadius={50}
-                      paddingAngle={3}
-                      dataKey="value"
-                    >
-                      {genderData.map((entry, index) => (
-                        <Cell
-                          key={entry.key}
-                          fill={GENDER_COLORS[index % GENDER_COLORS.length]}
-                        />
-                      ))}
-                    </Pie>
-                    <Tooltip
-                      contentStyle={tooltipContentStyle}
-                      formatter={(value) => [`${value ?? 0}%`, language === 'vi' ? 'Tỷ lệ' : 'Ratio']}
-                    />
-                  </PieChart>
-                </ResponsiveContainer>
-              </div>
+// ── 3. POI Category Breakdown ───────────────────────────────────────────────
+export function PoiCategoryChart({
+  counts,
+}: {
+  counts: Record<PoiCategory, number>;
+}) {
+  const { t, language } = useTranslation();
+  const { tooltipStyle } = useChartTheme();
+  const data = buildPoiCategoryChartData(counts, language);
 
-              <div className="col-span-3 space-y-2">
-                {genderData.map((entry, index) => (
-                  <div
-                    key={entry.key}
-                    className="flex items-center justify-between p-2 rounded-lg bg-white/80 dark:bg-zinc-900/60 border border-zinc-100 dark:border-zinc-800"
-                  >
-                    <div className="flex items-center gap-2">
-                      <span
-                        className="w-2.5 h-2.5 rounded-full shrink-0"
-                        style={{ backgroundColor: GENDER_COLORS[index % GENDER_COLORS.length] }}
-                      />
-                      <div>
-                        <div className="text-xs font-semibold text-zinc-800 dark:text-zinc-200">
-                          {entry.name}
-                        </div>
-                        <div className="text-[10px] text-zinc-400">
-                          {entry.count !== null
-                            ? `~${formatCount(entry.count, language)}`
-                            : missingLabel}
-                        </div>
-                      </div>
-                    </div>
-                    <span className="text-sm font-bold text-zinc-900 dark:text-zinc-100">
-                      {entry.value}%
-                    </span>
-                  </div>
-                ))}
-              </div>
-            </div>
-          ) : (
-            <EmptyChartNotice
-              message={
-                language === 'vi'
-                  ? `${missingLabel} (tỷ lệ giới tính)`
-                  : `${missingLabel} (gender ratio)`
-              }
-            />
-          )}
-        </div>
-      </section>
-
-      {/* 3. Urbanization Rate (Urban vs Rural Chart) */}
-      <section>
-        <div className="flex items-center justify-between mb-2">
-          <h4 className="text-xs font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
-            {language === 'vi'
-              ? 'Cơ cấu đô thị hóa (Thành thị / Nông thôn)'
-              : 'Urbanization Split (Urban / Rural)'}
-          </h4>
-        </div>
-
-        <div className="bg-zinc-50 dark:bg-zinc-800/50 rounded-xl p-3 border border-zinc-100 dark:border-zinc-800/80">
-          {urbanRuralData.length > 0 ? (
-            <>
-              <div className="h-[96px] w-full">
-                <ResponsiveContainer width="100%" height={96} minWidth={0}>
-                  <BarChart
-                    data={urbanRuralData}
-                    layout="vertical"
-                    margin={{ top: 2, right: 18, left: 4, bottom: 2 }}
-                  >
-                    <CartesianGrid
-                      strokeDasharray="3 3"
-                      horizontal={false}
-                      stroke={gridStrokeColor}
-                    />
-                    <XAxis
-                      type="number"
-                      domain={[0, 100]}
-                      tickFormatter={(v) => `${v}%`}
-                      tick={{ fontSize: 10, fill: axisTickColor }}
-                      axisLine={false}
-                      tickLine={false}
-                    />
-                    <YAxis
-                      dataKey="name"
-                      type="category"
-                      width={76}
-                      tick={{ fontSize: 10, fill: axisTickColor }}
-                      axisLine={false}
-                      tickLine={false}
-                    />
-                    <Tooltip
-                      contentStyle={tooltipContentStyle}
-                      formatter={(value) => [`${value ?? 0}%`, language === 'vi' ? 'Tỷ lệ' : 'Share']}
-                    />
-                    <Bar dataKey="pct" radius={[0, 6, 6, 0]} barSize={18}>
-                      {urbanRuralData.map((entry, idx) => (
-                        <Cell key={entry.key} fill={URBAN_COLORS[idx % URBAN_COLORS.length]} />
-                      ))}
-                    </Bar>
-                  </BarChart>
-                </ResponsiveContainer>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2 mt-2 pt-2 border-t border-zinc-200/70 dark:border-zinc-800">
-                {urbanRuralData.map((entry, idx) => (
-                  <div
-                    key={entry.key}
-                    className="flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-white/80 dark:bg-zinc-900/60 border border-zinc-100 dark:border-zinc-800"
-                  >
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-1.5 text-[11px] font-medium text-zinc-700 dark:text-zinc-300">
-                        <span
-                          className="w-2 h-2 rounded-full shrink-0"
-                          style={{ backgroundColor: URBAN_COLORS[idx % URBAN_COLORS.length] }}
-                        />
-                        <span className="truncate">{entry.name}</span>
-                      </div>
-                      <div className="text-[10px] text-zinc-400">
-                        {entry.count !== null
-                          ? `~${formatCount(entry.count, language)}`
-                          : missingLabel}
-                      </div>
-                    </div>
-                    <span className="text-xs font-bold text-zinc-900 dark:text-zinc-100">
-                      {entry.pct}%
-                    </span>
-                  </div>
-                ))}
-              </div>
-            </>
-          ) : (
-            <EmptyChartNotice
-              message={
-                language === 'vi'
-                  ? `${missingLabel} (tỷ lệ đô thị hóa)`
-                  : `${missingLabel} (urbanization rate)`
-              }
-            />
-          )}
-        </div>
-      </section>
-
-      {/* 4. Top Hot E-Commerce Product Categories */}
-      <section>
-        <div className="flex items-center justify-between gap-2 mb-2">
-          <h4 className="text-xs font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400 truncate">
-            {language === 'vi' ? 'Ngành hàng TMĐT nổi bật (%)' : 'Top E-Commerce Categories (%)'}
-          </h4>
-        </div>
-        <div className="min-h-[140px] w-full bg-zinc-50 dark:bg-zinc-800/50 rounded-xl p-2.5 border border-zinc-100 dark:border-zinc-800/80">
-          {categoryData.length > 0 ? (
-            <div className="h-[165px] w-full">
-              <ResponsiveContainer width="100%" height={165} minWidth={0}>
-                <BarChart
-                  data={categoryData}
-                  layout="vertical"
-                  margin={{ top: 4, right: 16, left: 6, bottom: 4 }}
+  return (
+    <ChartCard title={t.drawer.charts.poiBreakdown}>
+      {data.length === 0 ? (
+        <EmptyChartNotice message={getMissingDataLabel(language)} />
+      ) : (
+        <div className="flex items-center gap-3">
+          <div className="w-28 h-28 shrink-0">
+            <ResponsiveContainer width="100%" height="100%">
+              <PieChart>
+                <Pie
+                  data={data}
+                  dataKey="count"
+                  nameKey="label"
+                  innerRadius={26}
+                  outerRadius={46}
+                  paddingAngle={2}
+                  strokeWidth={0}
                 >
-                  <CartesianGrid
-                    strokeDasharray="3 3"
-                    horizontal={false}
-                    stroke={gridStrokeColor}
+                  {data.map((entry) => (
+                    <Cell key={entry.key} fill={entry.color} />
+                  ))}
+                </Pie>
+                <Tooltip
+                  contentStyle={tooltipStyle}
+                  formatter={(value, name, item) => [
+                    `${formatCount(Number(value), language)} (${item?.payload?.pct ?? 0}%)`,
+                    String(name),
+                  ]}
+                />
+              </PieChart>
+            </ResponsiveContainer>
+          </div>
+          <div className="flex-1 min-w-0 space-y-1.5">
+            {data.map((item) => (
+              <div key={item.key} className="flex items-center justify-between gap-2 text-[11px]">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <span
+                    className="w-2.5 h-2.5 rounded-full shrink-0"
+                    style={{ backgroundColor: item.color }}
                   />
-                  <XAxis
-                    type="number"
-                    domain={[0, (dataMax: number) => Math.max(50, Math.ceil(dataMax / 10) * 10)]}
-                    tickFormatter={(v) => `${v}%`}
-                    tick={{ fontSize: 10, fill: axisTickColor }}
-                    axisLine={false}
-                    tickLine={false}
-                  />
-                  <YAxis
-                    dataKey="name"
-                    type="category"
-                    width={108}
-                    tick={{ fontSize: 10, fill: axisTickColor }}
-                    axisLine={false}
-                    tickLine={false}
-                  />
+                  <span className="text-zinc-700 dark:text-zinc-300 truncate">{item.label}</span>
+                </div>
+                <span className="font-mono font-semibold text-zinc-900 dark:text-zinc-100 tabular-nums shrink-0">
+                  {item.count}
+                  <span className="text-[10px] font-normal text-zinc-400 ml-1">
+                    {item.pct}%
+                  </span>
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </ChartCard>
+  );
+}
+
+// ── 4. Age Group & Gender Ratio Charts (Province & Ward) ────────────────────
+export function AgeGenderCharts({
+  demographics,
+}: {
+  demographics: WardDemographicMetric | null | undefined;
+}) {
+  const { t, language } = useTranslation();
+  const { gridColor, axisColor, tooltipStyle } = useChartTheme();
+
+  const ageData = buildAgeChartData(demographics, language);
+  const genderData = buildGenderChartData(demographics, language);
+  const sexRatio = computeSexRatioPer100Female(demographics);
+
+  if (ageData.length === 0 && genderData.length === 0) {
+    return (
+      <ChartCard title={t.drawer.charts.ageDistribution}>
+        <EmptyChartNotice message={getMissingDataLabel(language)} />
+      </ChartCard>
+    );
+  }
+
+  return (
+    <div className="space-y-3">
+      {/* Age Groups */}
+      <ChartCard title={t.drawer.charts.ageDistribution}>
+        {ageData.length === 0 ? (
+          <EmptyChartNotice message={getMissingDataLabel(language)} />
+        ) : (
+          <div className="h-36 w-full">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart
+                data={ageData}
+                margin={{ top: 4, right: 6, left: -18, bottom: 2 }}
+              >
+                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={gridColor} />
+                <XAxis
+                  dataKey="label"
+                  tick={{ fontSize: 10, fill: axisColor }}
+                  axisLine={false}
+                  tickLine={false}
+                />
+                <YAxis
+                  tick={{ fontSize: 10, fill: axisColor }}
+                  unit="%"
+                  axisLine={false}
+                  tickLine={false}
+                />
+                <Tooltip
+                  contentStyle={tooltipStyle}
+                  formatter={(value, _, item) => {
+                    const count = item?.payload?.count;
+                    const countStr =
+                      typeof count === 'number'
+                        ? ` (${formatCount(count, language)})`
+                        : '';
+                    return [`${value}%${countStr}`, t.drawer.charts.ageDistribution];
+                  }}
+                />
+                <Bar dataKey="pct" radius={[5, 5, 0, 0]}>
+                  {ageData.map((entry) => (
+                    <Cell key={entry.key} fill={entry.color} />
+                  ))}
+                </Bar>
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        )}
+      </ChartCard>
+
+      {/* Gender Ratio */}
+      <ChartCard
+        title={t.drawer.charts.genderRatio}
+        badge={
+          sexRatio !== null ? (
+            <span className="text-[10px] font-mono text-zinc-500 dark:text-zinc-400">
+              {sexRatio} ♂ / 100 ♀
+            </span>
+          ) : undefined
+        }
+      >
+        {genderData.length === 0 ? (
+          <EmptyChartNotice message={getMissingDataLabel(language)} />
+        ) : (
+          <div className="flex items-center gap-4">
+            <div className="w-24 h-24 shrink-0">
+              <ResponsiveContainer width="100%" height="100%">
+                <PieChart>
+                  <Pie
+                    data={genderData}
+                    dataKey="value"
+                    nameKey="name"
+                    innerRadius={24}
+                    outerRadius={40}
+                    paddingAngle={2}
+                    strokeWidth={0}
+                  >
+                    {genderData.map((entry) => (
+                      <Cell key={entry.key} fill={entry.color} />
+                    ))}
+                  </Pie>
                   <Tooltip
-                    contentStyle={tooltipContentStyle}
-                    formatter={(value, _name, item) => {
-                      const datum = item.payload as CategoryDatum | undefined;
-                      const growth =
-                        datum?.growthRate !== null && datum?.growthRate !== undefined
-                          ? ` (${datum.growthRate >= 0 ? '+' : ''}${datum.growthRate}% YoY)`
+                    contentStyle={tooltipStyle}
+                    formatter={(value, name, item) => {
+                      const count = item?.payload?.count;
+                      const countStr =
+                        typeof count === 'number'
+                          ? ` (${formatCount(count, language)})`
                           : '';
-                      return [
-                        `${value ?? 0}%${growth}`,
-                        language === 'vi' ? 'Thị phần' : 'Market Share',
-                      ];
+                      return [`${value}%${countStr}`, String(name)];
                     }}
                   />
-                  <Bar dataKey="share" fill="#6366f1" radius={[0, 5, 5, 0]} barSize={18} />
-                </BarChart>
+                </PieChart>
               </ResponsiveContainer>
             </div>
-          ) : (
-            <EmptyChartNotice
-              message={
-                language === 'vi'
-                  ? `${missingLabel} (ngành hàng TMĐT)`
-                  : `${missingLabel} (e-commerce categories)`
-              }
-            />
-          )}
-        </div>
-      </section>
+            <div className="flex-1 space-y-2">
+              {genderData.map((item) => (
+                <div key={item.key} className="flex items-center justify-between text-xs">
+                  <div className="flex items-center gap-2">
+                    <span
+                      className="w-2.5 h-2.5 rounded-full"
+                      style={{ backgroundColor: item.color }}
+                    />
+                    <span className="text-zinc-700 dark:text-zinc-300 font-medium">
+                      {item.name}
+                    </span>
+                  </div>
+                  <div className="text-right font-mono tabular-nums">
+                    <div className="font-bold text-zinc-900 dark:text-zinc-100">
+                      {item.value}%
+                    </div>
+                    {item.count !== null && (
+                      <div className="text-[10px] text-zinc-400">
+                        {formatCount(item.count, language)}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </ChartCard>
     </div>
   );
 }

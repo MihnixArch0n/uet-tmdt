@@ -1,86 +1,105 @@
 'use client';
 
 import React, { useEffect } from 'react';
-import { SearchBar } from '../search/SearchBar';
-import { MarketFilterPanel } from '../filters/MarketFilterPanel';
-import { SiteSelectionTool } from '../decision/SiteSelectionTool';
-import { Map, Sparkles, SunMedium, Moon, GitCompare } from 'lucide-react';
+import { Compass, Map, Moon, Sparkles, SunMedium } from 'lucide-react';
+import { ACTIVE_PROVINCE } from '@/config/province';
 import { useMapStore } from '@/store/useMapStore';
 import { useTranslation } from '@/lib/i18n/useTranslation';
+import { SearchBar } from '../search/SearchBar';
+import { MarketResearchFilterPanel } from '../filters/MarketResearchFilterPanel';
+import { SiteSelectionTool } from '../decision/SiteSelectionTool';
 
 export function Navbar() {
   const setAiModalOpen = useMapStore((s) => s.setAiModalOpen);
   const theme = useMapStore((s) => s.theme);
   const toggleTheme = useMapStore((s) => s.toggleTheme);
-  const isCompareMode = useMapStore((s) => s.isCompareMode);
-  const setCompareMode = useMapStore((s) => s.setCompareMode);
+  const setSelectedEntity = useMapStore((s) => s.setSelectedEntity);
+  const resetProvinceView = useMapStore((s) => s.resetProvinceView);
+  const hydratePreferences = useMapStore((s) => s.hydratePreferences);
+  const selectedEntityType = useMapStore((s) => s.selectedEntity?.type ?? null);
+
   const { t, language, setLanguage } = useTranslation();
-  const hydratePreferences = useMapStore((state) => state.hydratePreferences);
 
   useEffect(() => {
     hydratePreferences();
   }, [hydratePreferences]);
 
+  const provinceName = language === 'en' ? ACTIVE_PROVINCE.nameEn : ACTIVE_PROVINCE.name;
+  const provinceBadge =
+    language === 'en'
+      ? `Quang Ninh • ${ACTIVE_PROVINCE.wardCount} Wards`
+      : `Quảng Ninh • ${ACTIVE_PROVINCE.wardCount} Xã/Phường`;
+
+  const handleProvinceOverview = () => {
+    setSelectedEntity({
+      type: 'province',
+      code: ACTIVE_PROVINCE.code,
+      name: provinceName,
+    });
+    resetProvinceView();
+  };
+
   return (
-    <header className="h-16 px-4 bg-white/90 dark:bg-zinc-900/90 backdrop-blur-md border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between gap-3 lg:gap-4 z-30 relative shrink-0 shadow-sm transition-colors">
-      {/* Brand logo & Project title */}
+    <header className="h-16 px-3 lg:px-4 bg-white/95 dark:bg-zinc-900/95 backdrop-blur-md border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between gap-2 lg:gap-3 z-30 relative shrink-0 shadow-sm transition-colors">
+      {/* Brand logo, Project title & Active Province badge */}
       <div className="flex items-center gap-2.5 min-w-0 shrink">
         <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-indigo-600 to-violet-600 flex items-center justify-center text-white shadow-md shadow-indigo-500/20 shrink-0">
           <Map className="w-5 h-5" />
         </div>
         <div className="min-w-0">
           <h1 className="text-sm font-bold tracking-tight text-zinc-900 dark:text-zinc-100 flex items-center gap-2 min-w-0">
-            <span className="truncate">{t.nav.title}</span>
+            <span className="truncate">{t.app.name}</span>
             <span className="hidden 2xl:inline-flex whitespace-nowrap shrink-0 text-[10px] bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 font-semibold px-2 py-0.5 rounded-full border border-indigo-200 dark:border-indigo-800">
-              {t.nav.badge}
+              {provinceBadge}
             </span>
           </h1>
-          <p className="hidden xl:block text-[11px] text-zinc-500 dark:text-zinc-400 truncate max-w-[220px] 2xl:max-w-[300px]">
-            {t.nav.subtitle}
+          <p className="hidden xl:block text-[11px] text-zinc-500 dark:text-zinc-400 truncate max-w-[240px] 2xl:max-w-[320px]">
+            {t.app.subtitle}
           </p>
         </div>
       </div>
 
-      {/* Central region search bar (Member 2) */}
+      {/* Central local search bar */}
       <div className="hidden md:block flex-1 min-w-[180px] max-w-md">
         <SearchBar />
       </div>
 
       {/* Right action controls */}
       <div className="flex items-center gap-1.5 xl:gap-2 shrink-0">
-        {/* Site Selection radius buffer tool (Member 5) */}
-        <SiteSelectionTool />
-
-        {/* Multi-criteria filter panel (Member 4) */}
-        <MarketFilterPanel />
-
-        {/* Two-Region Compare Mode toggle (Member 4) */}
+        {/* Province Overview trigger */}
         <button
           type="button"
-          aria-pressed={isCompareMode}
-          aria-label={t.compare.buttonLabel}
-          title={t.compare.buttonLabel}
-          onClick={() => setCompareMode(!isCompareMode)}
+          data-testid="province-overview-btn"
+          onClick={handleProvinceOverview}
+          aria-pressed={selectedEntityType === 'province'}
+          aria-label={t.drawer.entityLabels.province}
+          title={`${t.drawer.entityLabels.province} (${provinceName})`}
           className={`h-9 px-2.5 xl:px-3 whitespace-nowrap shrink-0 flex items-center justify-center gap-1.5 rounded-xl border text-sm font-medium shadow-sm transition-all cursor-pointer ${
-            isCompareMode
-              ? 'bg-indigo-600 text-white border-indigo-600'
+            selectedEntityType === 'province'
+              ? 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border-indigo-300 dark:border-indigo-700'
               : 'bg-white dark:bg-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-700/80 border-zinc-200 dark:border-zinc-700 text-zinc-700 dark:text-zinc-200'
           }`}
         >
-          <GitCompare className="w-4 h-4 shrink-0" />
-          <span className="hidden xl:inline">{t.compare.buttonLabel}</span>
+          <Compass className="w-4 h-4 shrink-0 text-indigo-500" />
+          <span className="hidden xl:inline">{t.app.resetView}</span>
         </button>
 
-        {/* AI Strategic consultant trigger (Member 1) */}
+        {/* Site Selection 3-ring tool */}
+        <SiteSelectionTool />
+
+        {/* Multi-criteria 6-layer filter panel */}
+        <MarketResearchFilterPanel />
+
+        {/* AI Strategic consultant trigger */}
         <button
           type="button"
           onClick={() => setAiModalOpen(true)}
-          aria-label={t.nav.aiConsultant}
-          title={t.nav.aiConsultant}
+          aria-label={t.ai.buttonLabel}
+          title={t.ai.buttonLabel}
           className="h-9 px-2.5 xl:px-3 whitespace-nowrap shrink-0 flex items-center justify-center gap-1.5 bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 text-white rounded-xl text-sm font-medium shadow-sm transition-all cursor-pointer"
         >
           <Sparkles className="w-4 h-4 text-amber-300 shrink-0" />
-          <span className="hidden xl:inline">{t.nav.aiConsultant}</span>
+          <span className="hidden xl:inline">{t.ai.buttonLabel}</span>
         </button>
 
         {/* Divider */}
@@ -99,7 +118,7 @@ export function Navbar() {
                 : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-200'
             }`}
           >
-            <span>VI</span>
+            VI
           </button>
           <button
             type="button"
@@ -112,7 +131,7 @@ export function Navbar() {
                 : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-200'
             }`}
           >
-            <span>EN</span>
+            EN
           </button>
         </div>
 
@@ -120,14 +139,14 @@ export function Navbar() {
         <button
           type="button"
           onClick={toggleTheme}
-          title={t.nav.toggleTheme}
+          title={theme === 'dark' ? t.app.lightMode : t.app.darkMode}
+          aria-label={theme === 'dark' ? t.app.lightMode : t.app.darkMode}
           className="h-9 w-9 flex items-center justify-center shrink-0 rounded-xl bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200 dark:hover:bg-zinc-700/80 text-zinc-700 dark:text-zinc-200 border border-zinc-200 dark:border-zinc-700 transition-all cursor-pointer"
-          aria-label={t.nav.toggleTheme}
         >
           {theme === 'dark' ? (
-            <SunMedium className="w-4 h-4 text-amber-400 transition-transform rotate-0 hover:rotate-45" />
+            <SunMedium className="w-4 h-4 text-amber-400 transition-transform" />
           ) : (
-            <Moon className="w-4 h-4 text-indigo-600 transition-transform -rotate-12 hover:rotate-0" />
+            <Moon className="w-4 h-4 text-indigo-600 transition-transform" />
           )}
         </button>
       </div>
