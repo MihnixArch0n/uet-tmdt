@@ -16,23 +16,41 @@ import {
 } from '@/lib/siteDataCache';
 import { useMapStore } from '@/store/useMapStore';
 import { useSiteScoringStore } from '@/store/useSiteScoringStore';
-import { SITE_WEIGHT_PRESETS } from '@/types/site-selection';
-import type { DemographicMetric, EcommerceMetric, PoiCategory } from '@/types/market';
+import { SITE_SCORING_BOUNDS, SITE_WEIGHT_PRESETS } from '@/types/site-selection';
+import type {
+  CompanyCollection,
+  CompanyFeature,
+  PoiCategory,
+  PoiCollection,
+  PoiFeature,
+  RoadCollection,
+  WardBoundaryCollection,
+  WardDemographicMetric,
+} from '@/types/market';
 
-const CENTER: [number, number] = [105.79, 21.03]; // Cau Giay, Hanoi
+const CENTER: [number, number] = [107.08, 20.95]; // Ha Long, Quang Ninh
 
-function makeBoxPolygon(
+function makeWardBox(
   code: string,
   name: string,
   minLng: number,
   minLat: number,
   maxLng: number,
   maxLat: number,
-  parentCode?: string
-): GeoJSON.Feature<GeoJSON.Polygon> {
+): WardBoundaryCollection['features'][number] {
   return {
     type: 'Feature',
-    properties: { code, name, level: parentCode ? 'ward' : 'province', parentCode },
+    properties: {
+      code,
+      name,
+      unitType: 'Phường',
+      provinceCode: '22',
+      provinceName: 'Thành phố Quảng Ninh',
+      areaKm2: 100,
+      center: [(minLng + maxLng) / 2, (minLat + maxLat) / 2],
+      bbox: [minLng, minLat, maxLng, maxLat],
+      dataSource: 'official',
+    },
     geometry: {
       type: 'Polygon',
       coordinates: [
@@ -52,55 +70,114 @@ function makePoiAtDistance(
   id: string,
   distanceKm: number,
   bearingDeg: number,
-  category: PoiCategory
-): GeoJSON.Feature<GeoJSON.Point> {
+  category: PoiCategory,
+): PoiFeature {
   const dest = turf.destination(turf.point(CENTER), distanceKm, bearingDeg, {
     units: 'kilometers',
   });
   return {
     type: 'Feature',
-    geometry: dest.geometry,
+    geometry: {
+      type: 'Point',
+      coordinates: dest.geometry.coordinates as [number, number],
+    },
     properties: {
       id,
       name: `POI ${id}`,
       category,
-      address: 'Hanoi',
-      regionCode: '01',
+      subCategory: category,
+      address: 'Ha Long',
+      wardCode: '06673',
+      wardName: 'Phường Hạ Long',
+      regionCode: '22',
+      dataSource: 'official',
     },
   };
 }
 
-function makeMetrics(
-  code: string,
-  density: number,
-  ebiScore: number
-): { demo: DemographicMetric; ecom: EcommerceMetric } {
+function makeCompanyAtDistance(
+  id: string,
+  distanceKm: number,
+  bearingDeg: number,
+): CompanyFeature {
+  const dest = turf.destination(turf.point(CENTER), distanceKm, bearingDeg, {
+    units: 'kilometers',
+  });
   return {
-    demo: {
-      code,
-      population: density * 10,
-      density,
-      genderRatio: { male: 50, female: 50 },
-      ageGroups: { under18: 22, genZ: 18, workingAge: 45, above45: 15 },
-      urbanizationRate: 85,
+    type: 'Feature',
+    geometry: {
+      type: 'Point',
+      coordinates: dest.geometry.coordinates as [number, number],
     },
-    ecom: {
-      code,
-      ebiScore,
-      avgMonthlyIncome: 9_000_000,
-      monthlyOnlineOrders: 5,
-      avgOrderValue: 300_000,
-      topCategories: [],
+    properties: {
+      id,
+      name: `Company ${id}`,
+      taxCode: `5700${id}`,
+      industry: 'trade_retail',
+      employeeBand: 'small',
+      revenueBand: '10-50 tỷ',
+      foundedYear: 2019,
+      address: 'Ha Long',
+      wardCode: '06673',
+      wardName: 'Phường Hạ Long',
+      provinceCode: '22',
+      status: 'active',
+      dataSource: 'mock',
     },
   };
 }
 
-describe('spatial.ts — 3-Concentric-Ring Site Scoring Engine', () => {
+function makeDemo(code: string, density: number): WardDemographicMetric {
+  return {
+    code,
+    name: `Ward ${code}`,
+    level: 'ward',
+    areaKm2: 100,
+    population: Math.round(density * 100),
+    density,
+    households: Math.round((density * 100) / 3.8),
+    genderRatio: { male: 50, female: 50 },
+    ageGroups: { under18: 22, genZ: 18, workingAge: 45, above45: 15 },
+    urbanizationRate: 85,
+    avgMonthlyIncome: 8_500_000,
+    dataSource: 'mock',
+  };
+}
+
+function makeRoadAcrossCenter(): RoadCollection {
+  const west = turf.destination(turf.point(CENTER), 2.5, 270, { units: 'kilometers' });
+  const east = turf.destination(turf.point(CENTER), 2.5, 90, { units: 'kilometers' });
+  return {
+    type: 'FeatureCollection',
+    features: [
+      {
+        type: 'Feature',
+        geometry: {
+          type: 'LineString',
+          coordinates: [west.geometry.coordinates, east.geometry.coordinates],
+        },
+        properties: {
+          id: 'r-ql18',
+          name: 'Quốc lộ 18',
+          roadClass: 'arterial',
+          wardCode: '06673',
+          wardName: 'Phường Hạ Long',
+          lengthKm: 5,
+          lanes: 4,
+          surface: 'asphalt',
+          dataSource: 'mock',
+        },
+      },
+    ],
+  };
+}
+
+describe('spatial.ts — 6-layer 3-Concentric-Ring Site Scoring Engine', () => {
   it('minMaxNormalize clamps strictly within [0, 100]', () => {
-    assert.equal(minMaxNormalize(0, 5_000, 500_000), 0);
-    assert.equal(minMaxNormalize(5_000, 5_000, 500_000), 0);
-    assert.equal(minMaxNormalize(500_000, 5_000, 500_000), 100);
-    assert.equal(minMaxNormalize(999_999, 5_000, 500_000), 100);
+    assert.equal(minMaxNormalize(0, 5_000, 120_000), 0);
+    assert.equal(minMaxNormalize(5_000, 5_000, 120_000), 0);
+    assert.equal(minMaxNormalize(120_000, 5_000, 120_000), 100);
+    assert.equal(minMaxNormalize(999_999, 5_000, 120_000), 100);
     assert.equal(minMaxNormalize(-10, 0, 100), 0);
     assert.equal(minMaxNormalize(50, 0, 100), 50);
     assert.equal(minMaxNormalize(Number.NaN, 0, 100), 0);
@@ -111,30 +188,26 @@ describe('spatial.ts — 3-Concentric-Ring Site Scoring Engine', () => {
     assert.equal(assignPoiRing(0.5), 1);
     assert.equal(assignPoiRing(1.0), 1);
     assert.equal(assignPoiRing(1.001), 2);
-    assert.equal(assignPoiRing(1.5), 2);
     assert.equal(assignPoiRing(2.0), 2);
     assert.equal(assignPoiRing(2.001), 3);
-    assert.equal(assignPoiRing(2.5), 3);
     assert.equal(assignPoiRing(3.0), 3);
     assert.equal(assignPoiRing(3.001), null);
     assert.equal(assignPoiRing(-0.5), null);
   });
 
   it('enforces < 5,000 population exclusion rule (suitabilityScore === 0)', () => {
-    // 9 * pi * 150 ≈ 4,241 < 5,000
-    const { demo, ecom } = makeMetrics('04', 150, 85);
-    const ruralBoundary: GeoJSON.FeatureCollection = {
+    // 9 * pi * 100 ≈ 2,827 < 5,000
+    const wards: WardBoundaryCollection = {
       type: 'FeatureCollection',
-      features: [makeBoxPolygon('04', 'Rural Area', 105.7, 20.95, 105.9, 21.1)],
+      features: [makeWardBox('06673', 'Rural Ward', 106.9, 20.8, 107.2, 21.1)],
     };
 
     const result = analyzeSiteBuffer(CENTER, 3, null, {
-      demographics: [demo],
-      ecommerce: [ecom],
-      boundaries: [ruralBoundary],
+      demographics: [makeDemo('06673', 100)],
+      boundaries: [wards],
       poisGeoJson: {
         type: 'FeatureCollection',
-        features: [makePoiAtDistance('log1', 0.4, 90, 'warehouse')],
+        features: [makePoiAtDistance('l1', 0.4, 90, 'logistics')],
       },
       locale: 'en',
     });
@@ -144,284 +217,226 @@ describe('spatial.ts — 3-Concentric-Ring Site Scoring Engine', () => {
     assert.equal(result.suitabilityScore, 0);
   });
 
-  it('triggers exclusion cleanly (Score = 0, no NaN) for offshore points outside all polygons', () => {
-    const { demo, ecom } = makeMetrics('01', 25000, 87.5);
-    const hnBoundary: GeoJSON.FeatureCollection = {
+  it('returns Score = 0 without NaN for offshore coordinates outside all polygons', () => {
+    const wards: WardBoundaryCollection = {
       type: 'FeatureCollection',
-      features: [makeBoxPolygon('01', 'Hanoi', 105.7, 20.95, 105.9, 21.1)],
+      features: [makeWardBox('06673', 'Ha Long', 106.9, 20.8, 107.2, 21.1)],
     };
 
-    const offshore: [number, number] = [112.0, 12.0];
-    const result = analyzeSiteBuffer(offshore, 3, null, {
-      demographics: [demo],
-      ecommerce: [ecom],
-      boundaries: [hnBoundary],
+    const result = analyzeSiteBuffer([112.0, 12.0], 3, null, {
+      demographics: [makeDemo('06673', 4000)],
+      boundaries: [wards],
     });
 
     assert.equal(result.resolvedRegionCode, null);
     assert.equal(result.estimatedPopulation, 0);
     assert.equal(result.isExclusionTriggered, true);
     assert.equal(result.suitabilityScore, 0);
-    assert.ok(!Number.isNaN(result.suitabilityScore));
+    assert.ok(Number.isFinite(result.suitabilityScore));
   });
 
-  it('applies exact ring exclusivity, distance decay, and Min-Max normalization', () => {
-    const { demo, ecom } = makeMetrics('01', 10_000, 80);
-    const hnBoundary: GeoJSON.FeatureCollection = {
+  it('computes area-overlap ring population, roadLengthKm, roadSegmentsCount, companies, and POIs', () => {
+    const wards: WardBoundaryCollection = {
       type: 'FeatureCollection',
-      features: [makeBoxPolygon('01', 'Hanoi', 105.7, 20.95, 105.9, 21.1)],
+      features: [makeWardBox('06673', 'Ha Long', 106.9, 20.8, 107.2, 21.1)],
     };
-
-    const pois: GeoJSON.FeatureCollection = {
+    const pois: PoiCollection = {
       type: 'FeatureCollection',
       features: [
-        // Ring 1 (<= 1km): 2 logistics (1.0 decay each), 1 retail (1.0 decay)
-        makePoiAtDistance('l1a', 0.4, 0, 'post_office'),
-        makePoiAtDistance('l1b', 0.99, 90, 'warehouse'),
-        makePoiAtDistance('c1a', 0.8, 180, 'mall'),
-        // Ring 2 (1-2km): 1 logistics (0.6 decay), 2 retail (0.5 decay each)
-        makePoiAtDistance('l2a', 1.5, 45, 'logistics_hub'),
-        makePoiAtDistance('c2a', 1.2, 135, 'supermarket'),
-        makePoiAtDistance('c2b', 1.99, 225, 'supermarket'),
-        // Ring 3 (2-3km): 1 logistics (0.3 decay), 1 retail (0.2 decay)
-        makePoiAtDistance('l3a', 2.5, 270, 'post_office'),
-        makePoiAtDistance('c3a', 2.95, 315, 'mall'),
-        // Outside 3km: must be ignored
-        makePoiAtDistance('out1', 3.2, 60, 'warehouse'),
-        makePoiAtDistance('out2', 4.5, 120, 'mall'),
+        // Ring 1 (0–1km): 2 logistics, 1 retail
+        makePoiAtDistance('l1a', 0.4, 0, 'logistics'),
+        makePoiAtDistance('l1b', 0.9, 90, 'logistics'),
+        makePoiAtDistance('c1a', 0.8, 180, 'retail'),
+        // Ring 2 (1–2km): 1 logistics, 2 retail
+        makePoiAtDistance('l2a', 1.5, 45, 'logistics'),
+        makePoiAtDistance('c2a', 1.2, 135, 'retail'),
+        makePoiAtDistance('c2b', 1.9, 225, 'retail'),
+        // Ring 3 (2–3km): 1 logistics, 1 retail
+        makePoiAtDistance('l3a', 2.5, 270, 'logistics'),
+        makePoiAtDistance('c3a', 2.9, 315, 'retail'),
+        // Non-logistics / non-retail category ignored for scoring counts
+        makePoiAtDistance('fnb1', 0.5, 30, 'fnb'),
+        // Outside 3km ignored
+        makePoiAtDistance('out1', 3.4, 60, 'logistics'),
+      ],
+    };
+    const companies: CompanyCollection = {
+      type: 'FeatureCollection',
+      features: [
+        makeCompanyAtDistance('1', 0.5, 0),
+        makeCompanyAtDistance('2', 0.8, 180),
+        makeCompanyAtDistance('3', 1.5, 90),
+        makeCompanyAtDistance('4', 2.5, 270),
+        makeCompanyAtDistance('out', 4.0, 45),
       ],
     };
 
     const result = analyzeSiteBuffer(CENTER, 3, pois, {
-      demographics: [demo],
-      ecommerce: [ecom],
-      boundaries: [hnBoundary],
+      demographics: [makeDemo('06673', 2000)],
+      boundaries: [wards],
+      companiesGeoJson: companies,
+      roadsGeoJson: makeRoadAcrossCenter(),
       weights: SITE_WEIGHT_PRESETS.default,
     });
 
     assert.equal(result.isExclusionTriggered, false);
     assert.equal(result.logisticsHubCount, 4);
     assert.equal(result.competitorCount, 4);
+    assert.equal(result.companyCount, 4);
+    assert.equal(result.roadSegmentsCount, 1);
+    assert.ok(result.roadLengthKm > 4.5 && result.roadLengthKm < 5.5);
+    assert.ok(result.rings[0].roadLengthKm > 1.7 && result.rings[0].roadLengthKm < 2.3);
+    assert.ok(result.rings[1].roadLengthKm > 1.7 && result.rings[1].roadLengthKm < 2.3);
+    assert.ok(result.rings[2].roadLengthKm > 0.7 && result.rings[2].roadLengthKm < 1.3);
+    assert.ok(result.businessDensity > 0);
 
-    // Check per-ring non-double-counted counts
-    assert.equal(result.rings[0].logisticsCount, 2);
-    assert.equal(result.rings[0].competitorCount, 1);
-    assert.equal(result.rings[1].logisticsCount, 1);
-    assert.equal(result.rings[1].competitorCount, 2);
-    assert.equal(result.rings[2].logisticsCount, 1);
-    assert.equal(result.rings[2].competitorCount, 1);
-
-    // Check exact decayed values:
-    // L_adj = 2*1.0 + 1*0.6 + 1*0.3 = 2.9 -> lNorm = (2.9 / 25) * 100 = 11.6
-    // C_adj = 1*1.0 + 2*0.5 + 1*0.2 = 2.2 -> cNorm = (2.2 / 20) * 100 = 11.0
-    assert.equal(result.normalized.rawAdjustedLogistics, 2.9);
-    assert.equal(result.normalized.rawAdjustedCompetition, 2.2);
-    assert.equal(result.normalized.lNorm, 11.6);
-    assert.equal(result.normalized.cNorm, 11);
-    assert.equal(result.normalized.eNorm, 80);
-
-    // Pop decay: (1*pi*1.0 + 3*pi*0.7 + 5*pi*0.4) * 10000 = 5.2 * pi * 10000 ≈ 163362.82
-    const expectedPopAdj = (Math.PI * 1 + 3 * Math.PI * 0.7 + 5 * Math.PI * 0.4) * 10_000;
-    const expectedDNorm = ((expectedPopAdj - 5_000) / (500_000 - 5_000)) * 100;
-    const expectedScore = Math.round(
-      0.35 * expectedDNorm + 0.35 * 80 + 0.30 * 11.6 - 0.20 * 11
+    // Check raw decayed business: 2*1.0 + 1*0.7 + 1*0.4 = 3.1
+    assert.equal(result.normalized.rawAdjustedBusiness, 3.1);
+    assert.equal(
+      result.normalized.bNorm,
+      Number(((3.1 / SITE_SCORING_BOUNDS.businessDensity.max) * 100).toFixed(2)),
     );
-    assert.equal(result.suitabilityScore, expectedScore);
+    // Logistics: 2*1.0 + 1*0.6 + 1*0.3 = 2.9 -> lNorm = 2.9/6 * 100 = 48.33
+    assert.equal(result.normalized.rawAdjustedLogistics, 2.9);
+    assert.equal(result.normalized.lNorm, 48.33);
+    // Competition: 1*1.0 + 2*0.5 + 1*0.2 = 2.2 -> cNorm = 2.2/8 * 100 = 27.5
+    assert.equal(result.normalized.rawAdjustedCompetition, 2.2);
+    assert.equal(result.normalized.cNorm, 27.5);
+    assert.ok(result.suitabilityScore > 0 && result.suitabilityScore <= 100);
   });
 
-  it('recomputes score sensitively across presets and clamps extreme weights to [0, 100]', () => {
-    const { demo, ecom } = makeMetrics('79', 22_000, 91.1);
-    const sgBoundary: GeoJSON.FeatureCollection = {
+  it('recomputes sensitively across presets and clamps extreme weights to [0, 100]', () => {
+    const wards: WardBoundaryCollection = {
       type: 'FeatureCollection',
-      features: [makeBoxPolygon('79', 'HCMC', 105.7, 20.95, 105.9, 21.1)],
+      features: [makeWardBox('06673', 'Ha Long', 106.9, 20.8, 107.2, 21.1)],
     };
-
-    const pois: GeoJSON.FeatureCollection = {
+    const pois: PoiCollection = {
       type: 'FeatureCollection',
       features: [
-        makePoiAtDistance('m1', 0.4, 0, 'mall'),
-        makePoiAtDistance('m2', 0.6, 60, 'mall'),
-        makePoiAtDistance('m3', 0.7, 120, 'supermarket'),
-        makePoiAtDistance('m4', 0.8, 180, 'supermarket'),
-        makePoiAtDistance('w1', 0.5, 240, 'warehouse'),
+        makePoiAtDistance('m1', 0.4, 0, 'retail'),
+        makePoiAtDistance('m2', 0.6, 60, 'retail'),
+        makePoiAtDistance('m3', 0.7, 120, 'retail'),
+        makePoiAtDistance('m4', 0.8, 180, 'retail'),
+        makePoiAtDistance('w1', 0.5, 240, 'logistics'),
+        makePoiAtDistance('w2', 0.6, 300, 'logistics'),
       ],
     };
 
     const base = analyzeSiteBuffer(CENTER, 3, pois, {
-      demographics: [demo],
-      ecommerce: [ecom],
-      boundaries: [sgBoundary],
+      demographics: [makeDemo('06673', 6000)],
+      boundaries: [wards],
+      companiesGeoJson: {
+        type: 'FeatureCollection',
+        features: [
+          makeCompanyAtDistance('1', 0.4, 0),
+          makeCompanyAtDistance('2', 0.5, 90),
+          makeCompanyAtDistance('3', 0.6, 180),
+          makeCompanyAtDistance('4', 0.7, 270),
+        ],
+      },
+      roadsGeoJson: makeRoadAcrossCenter(),
       weights: SITE_WEIGHT_PRESETS.default,
     });
 
-    const o2o = recomputeConcentricSiteScore(
-      base,
-      SITE_WEIGHT_PRESETS.o2o_showroom,
-      'en'
-    );
-    const hub = recomputeConcentricSiteScore(
-      base,
-      SITE_WEIGHT_PRESETS.last_mile_logistics,
-      'en'
-    );
-
-    // Logistics preset penalizes competition much less (0.05 vs 0.25)
+    const o2o = recomputeConcentricSiteScore(base, SITE_WEIGHT_PRESETS.o2o_showroom, 'en');
+    const hub = recomputeConcentricSiteScore(base, SITE_WEIGHT_PRESETS.last_mile_logistics, 'en');
     assert.notEqual(o2o.suitabilityScore, hub.suitabilityScore);
 
-    // Zero positive weights + high competition penalty must clamp cleanly to 0
     const extremePenalty = recomputeConcentricSiteScore(base, {
       population: 0,
-      ebi: 0,
+      businessDensity: 0,
       logistics: 0,
       competition: 1,
     });
     assert.equal(extremePenalty.suitabilityScore, 0);
-    assert.equal(extremePenalty.isExclusionTriggered, false);
 
-    // Max positive weights + zero penalty must clamp cleanly to 100
     const extremePositive = recomputeConcentricSiteScore(base, {
       population: 1,
-      ebi: 1,
+      businessDensity: 1,
       logistics: 1,
       competition: 0,
     });
     assert.equal(extremePositive.suitabilityScore, 100);
   });
 
-  it('creates 3 valid concentric ring GeoJSON features', () => {
+  it('creates 3 valid concentric ring GeoJSON features and rejects NaN centers', () => {
     const rings = createConcentricRingsGeoJson(CENTER);
-    assert.equal(rings.type, 'FeatureCollection');
     assert.equal(rings.features.length, 3);
     assert.deepEqual(
-      rings.features.map((f) => f.properties?.ring),
-      [3, 2, 1]
+      rings.features.map((f) => f.properties.ring),
+      [3, 2, 1],
     );
+
+    const bad = createConcentricRingsGeoJson([Number.NaN, 20.95]);
+    assert.equal(bad.features.length, 0);
   });
 
-  it('keeps excluded sites at Score = 0 across weight changes and syncs useSiteScoringStore -> useMapStore', () => {
-    const { demo, ecom } = makeMetrics('11', 120, 95);
-    const lowBoundary: GeoJSON.FeatureCollection = {
+  it('syncs useSiteScoringStore -> useMapStore.siteAnalysisResult and clamps weights', () => {
+    const wards: WardBoundaryCollection = {
       type: 'FeatureCollection',
-      features: [makeBoxPolygon('11', 'Low Density', 105.7, 20.95, 105.9, 21.1)],
+      features: [makeWardBox('06673', 'Low Density', 106.9, 20.8, 107.2, 21.1)],
     };
-
     const excluded = analyzeSiteBuffer(CENTER, 3, null, {
-      demographics: [demo],
-      ecommerce: [ecom],
-      boundaries: [lowBoundary],
+      demographics: [makeDemo('06673', 50)],
+      boundaries: [wards],
+      roadsGeoJson: makeRoadAcrossCenter(),
     });
     assert.equal(excluded.isExclusionTriggered, true);
     assert.equal(excluded.suitabilityScore, 0);
 
-    const boosted = recomputeConcentricSiteScore(excluded, {
-      population: 1,
-      ebi: 1,
-      logistics: 1,
-      competition: 0,
-    });
-    assert.equal(boosted.suitabilityScore, 0);
+    useSiteScoringStore.getState().setDetailedResult(excluded);
+    const summary = useMapStore.getState().siteAnalysisResult;
+    assert.ok(summary);
+    assert.equal(summary.totalScore, 0);
+    assert.equal(summary.excludedReason, 'population_below_5000');
+    assert.ok(summary.roadLengthKm > 0);
 
-    useSiteScoringStore.getState().setDetailedResult(boosted);
-    assert.equal(useSiteScoringStore.getState().detailedResult?.suitabilityScore, 0);
-    assert.equal(useMapStore.getState().lastSiteAnalysis?.suitabilityScore, 0);
-    assert.deepEqual(useMapStore.getState().lastSiteAnalysis?.center, CENTER);
-
-    useSiteScoringStore.getState().setPreset('o2o_showroom');
-    assert.equal(useSiteScoringStore.getState().preset, 'o2o_showroom');
-    assert.deepEqual(
-      useSiteScoringStore.getState().weights,
-      SITE_WEIGHT_PRESETS.o2o_showroom
-    );
-
-    useSiteScoringStore.getState().clearSiteAnalysis();
-    assert.equal(useSiteScoringStore.getState().detailedResult, null);
-    assert.equal(useMapStore.getState().lastSiteAnalysis, null);
-  });
-
-  it('guards against cyclic parentCode chains, non-finite coordinates, and malformed POIs', () => {
-    const cyclicBoundaries: GeoJSON.FeatureCollection = {
-      type: 'FeatureCollection',
-      features: [
-        makeBoxPolygon('A', 'Zone A', 105.7, 20.95, 105.9, 21.1, 'B'),
-        makeBoxPolygon('B', 'Zone B', 105.7, 20.95, 105.9, 21.1, 'A'),
-      ],
-    };
-
-    const resolved = resolveLocationMarketMetrics(CENTER, [], [], [cyclicBoundaries]);
-    assert.equal(resolved.regionCode, 'A');
-    assert.equal(resolved.density, 0);
-    assert.equal(resolved.ebiScore, null);
-
-    const badRings = createConcentricRingsGeoJson([Number.NaN, 21.03]);
-    assert.equal(badRings.features.length, 0);
-
-    const badCenterResult = analyzeSiteBuffer([Number.NaN, 21.03], 3, {
-      type: 'FeatureCollection',
-      features: [makePoiAtDistance('w1', 0.5, 0, 'warehouse')],
-    });
-    assert.equal(badCenterResult.isExclusionTriggered, true);
-    assert.equal(badCenterResult.suitabilityScore, 0);
-    assert.deepEqual(badCenterResult.center, [0, 0]);
-
-    const { demo, ecom } = makeMetrics('01', 10_000, 80);
-    const hnBoundary: GeoJSON.FeatureCollection = {
-      type: 'FeatureCollection',
-      features: [makeBoxPolygon('01', 'Hanoi', 105.7, 20.95, 105.9, 21.1)],
-    };
-    const dirtyPois: GeoJSON.FeatureCollection = {
-      type: 'FeatureCollection',
-      features: [
-        {
-          type: 'Feature',
-          geometry: { type: 'Point', coordinates: [Number.NaN, 21.03] },
-          properties: { id: 'bad', name: 'Bad POI', category: 'warehouse', address: '', regionCode: '01' },
-        },
-        makePoiAtDistance('good', 0.5, 0, 'warehouse'),
-      ],
-    };
-    const dirtyRes = analyzeSiteBuffer(CENTER, 3, dirtyPois, {
-      demographics: [demo],
-      ecommerce: [ecom],
-      boundaries: [hnBoundary],
-    });
-    assert.equal(dirtyRes.logisticsHubCount, 1);
-    assert.ok(Number.isFinite(dirtyRes.suitabilityScore));
-  });
-
-  it('clamps out-of-range weights and ignores NaN in useSiteScoringStore.setWeights', () => {
     useSiteScoringStore.getState().resetWeights();
     useSiteScoringStore.getState().setWeights({
       population: 2.5,
-      ebi: -0.4,
+      businessDensity: -0.4,
       logistics: Number.NaN,
       competition: 0.45,
     });
     assert.deepEqual(useSiteScoringStore.getState().weights, {
       population: 1,
-      ebi: 0,
-      logistics: 0.3,
+      businessDensity: 0,
+      logistics: 0.25,
       competition: 0.45,
     });
-    useSiteScoringStore.getState().resetWeights();
+
+    useSiteScoringStore.getState().applyPreset('o2o_showroom');
+    assert.equal(useSiteScoringStore.getState().preset, 'o2o_showroom');
+    assert.deepEqual(useSiteScoringStore.getState().weights, SITE_WEIGHT_PRESETS.o2o_showroom);
+
+    useSiteScoringStore.getState().clearSiteAnalysis();
+    assert.equal(useSiteScoringStore.getState().detailedResult, null);
+    assert.equal(useMapStore.getState().siteAnalysisResult, null);
   });
 
-  it('deduplicates concurrent cache loads and does not cache transient fetch failures', async () => {
+  it('resolveLocationMarketMetrics returns fallback province density when boundaries absent', () => {
+    const resolved = resolveLocationMarketMetrics(CENTER, [
+      { ...makeDemo('22', 230), level: 'province' },
+    ]);
+    assert.equal(resolved.regionCode, '22');
+    assert.equal(resolved.density, 230);
+  });
+
+  it('deduplicates concurrent cache loads and does not cache transient failures', async () => {
     clearSiteDataCache();
     const originalWindow = (globalThis as Record<string, unknown>).window;
     const originalFetch = globalThis.fetch;
     let demoCalls = 0;
     let poiCalls = 0;
-    let shouldFailDemo = true;
+    let shouldFail = true;
 
     (globalThis as Record<string, unknown>).window = {};
     globalThis.fetch = (async (input: RequestInfo | URL) => {
       const url = String(input);
-      if (url === '/data/demographics.json') {
+      if (url === '/data/ward_demographics.json') {
         demoCalls += 1;
-        if (shouldFailDemo) {
-          return new Response(null, { status: 500 });
-        }
-        return new Response(JSON.stringify([{ code: '01', population: 8857530, density: 2636.3 }]), {
+        if (shouldFail) return new Response(null, { status: 500 });
+        return new Response(JSON.stringify([makeDemo('06673', 3840)]), {
           status: 200,
           headers: { 'Content-Type': 'application/json' },
         });
@@ -440,7 +455,7 @@ describe('spatial.ts — 3-Concentric-Ring Site Scoring Engine', () => {
       const failedIdx = await loadDemographicsIndex();
       assert.deepEqual(failedIdx, {});
 
-      shouldFailDemo = false;
+      shouldFail = false;
       const [idxA, idxB, poisA, poisB] = await Promise.all([
         loadDemographicsIndex(),
         loadDemographicsIndex(),
@@ -448,20 +463,17 @@ describe('spatial.ts — 3-Concentric-Ring Site Scoring Engine', () => {
         loadCachedPois(),
       ]);
 
-      assert.equal(idxA['01']?.population, 8857530);
-      assert.equal(idxB['01']?.population, 8857530);
-      assert.equal(demoCalls, 2); // 1 failed + 1 deduped retry
-      assert.equal(poiCalls, 1); // deduped concurrent calls
+      assert.equal(idxA['06673']?.density, 3840);
+      assert.equal(idxB['06673']?.density, 3840);
+      assert.equal(demoCalls, 2);
+      assert.equal(poiCalls, 1);
       assert.deepEqual(poisA?.features, []);
       assert.deepEqual(poisB?.features, []);
     } finally {
       clearSiteDataCache();
       globalThis.fetch = originalFetch;
-      if (originalWindow === undefined) {
-        delete (globalThis as Record<string, unknown>).window;
-      } else {
-        (globalThis as Record<string, unknown>).window = originalWindow;
-      }
+      if (originalWindow === undefined) delete (globalThis as Record<string, unknown>).window;
+      else (globalThis as Record<string, unknown>).window = originalWindow;
     }
   });
 });

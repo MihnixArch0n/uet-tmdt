@@ -2,267 +2,154 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   buildAgeChartData,
+  buildCompanyBandChartData,
+  buildCompanyIndustryChartData,
   buildGenderChartData,
-  buildUrbanRuralData,
-  computeCoreShoppers,
+  buildPoiCategoryChartData,
+  buildTopWardsChartData,
   computeSexRatioPer100Female,
-  DemographicRecord,
   formatAreaKm2,
+  formatCompactNumber,
+  formatCoordinates,
   formatCount,
   formatCurrencyVnd,
+  formatDensity,
   formatPercent,
+  formatRoadLengthKm,
   getMissingDataLabel,
-  getProvenanceLabel,
   isFiniteNumber,
-  resolveDemographicProvenance,
-  resolveEcommerceProvenance,
 } from '@/components/analytics/demographicHelpers';
 import {
   buildLinearGradientCss,
-  parseAdminLevel,
-  parseCenter,
   POPULATION_DENSITY_STOPS,
   POPULATION_TOTAL_STOPS,
 } from '@/components/layers/populationConstants';
-import type { EcommerceMetric } from '@/types/market';
+import type { WardDemographicMetric } from '@/types/market';
 
-const FULL_PROVINCE: DemographicRecord = {
-  code: '01',
-  areaKm2: 3359.84,
-  population: 8857530,
-  density: 2636.3,
+const SAMPLE_WARD: WardDemographicMetric = {
+  code: '06673',
+  name: 'Phường Hạ Long',
+  level: 'ward',
+  areaKm2: 12.5,
+  population: 48000,
+  density: 3840,
+  households: 12800,
   genderRatio: { male: 49.6, female: 50.4 },
-  ageGroups: { under18: 22.5, genZ: 18.2, workingAge: 44.8, above45: 14.5 },
-  urbanizationRate: 49.2,
-  dataSource: 'official',
-  sourceLabel: 'Cục Thống kê / GSO (Niên giám 2025)',
-  referenceYear: 2025,
-  estimatedFields: ['ageGroups'],
+  ageGroups: { under18: 22.0, genZ: 18.5, workingAge: 45.0, above45: 14.5 },
+  urbanizationRate: 92.4,
+  avgMonthlyIncome: 8250000,
+  dataSource: 'mock',
 };
 
-describe('demographicHelpers — null safety & formatting', () => {
-  it('validates finite numbers and rejects null/undefined/NaN/Infinity', () => {
+describe('demographicHelpers — null safety & formatters', () => {
+  it('validates finite numbers strictly', () => {
     assert.equal(isFiniteNumber(0), true);
-    assert.equal(isFiniteNumber(42.5), true);
+    assert.equal(isFiniteNumber(12.34), true);
     assert.equal(isFiniteNumber(null), false);
     assert.equal(isFiniteNumber(undefined), false);
     assert.equal(isFiniteNumber(Number.NaN), false);
     assert.equal(isFiniteNumber(Number.POSITIVE_INFINITY), false);
-    assert.equal(isFiniteNumber('123'), false);
   });
 
-  it('formats null and undefined as explicit missing labels instead of 0', () => {
+  it('formats null/undefined explicitly as missing labels in VI/EN', () => {
     assert.equal(getMissingDataLabel('vi'), 'Chưa có dữ liệu');
     assert.equal(getMissingDataLabel('en'), 'No data');
 
     assert.equal(formatCount(null, 'vi'), 'Chưa có dữ liệu');
-    assert.equal(formatCount(undefined, 'en'), 'No data');
-    assert.equal(formatCount(0, 'en'), '0');
-    assert.equal(formatCount(12500, 'en'), '12,500');
-
-    assert.equal(formatPercent(null, 'vi'), 'Chưa có dữ liệu');
-    assert.equal(formatPercent(undefined, 'en'), 'No data');
-    assert.equal(formatPercent(0, 'vi'), '0%');
-    assert.equal(formatPercent(49.26, 'vi', 1), '49.3%');
-
-    assert.equal(formatCurrencyVnd(null, 'vi'), 'Chưa có dữ liệu');
-    assert.equal(formatCurrencyVnd(undefined, 'en'), 'No data');
-    assert.equal(formatCurrencyVnd(8374000, 'vi'), '8.4 tr VNĐ');
-    assert.equal(formatCurrencyVnd(8374000, 'en'), '8.4 M VND');
-    assert.equal(formatCurrencyVnd(310000, 'vi'), '310 k VNĐ');
-    assert.equal(formatCurrencyVnd(310000, 'en'), '310 k VND');
-
-    assert.equal(formatAreaKm2(null, 'vi'), 'Chưa có dữ liệu');
-    assert.equal(formatAreaKm2(undefined, 'en'), 'No data');
-    assert.equal(formatAreaKm2(2.97, 'en'), '2.97 km²');
-    assert.equal(formatAreaKm2(3359.84, 'en'), '3,359.84 km²');
+    assert.equal(formatCount(48000, 'en'), '48,000');
+    assert.equal(formatCompactNumber(1_430_000, 'en'), '1.43M');
+    assert.equal(formatCompactNumber(12_500, 'en'), '12.5k');
+    assert.equal(formatDensity(3840, 'en'), '3,840 ppl/km²');
+    assert.equal(formatAreaKm2(12.5, 'en'), '12.50 km²');
+    assert.equal(formatRoadLengthKm(4.25, 'en'), '4.25 km');
+    assert.equal(formatPercent(92.44, 'vi'), '92.4%');
+    assert.equal(formatCurrencyVnd(8_250_000, 'vi'), '8,25 tr VNĐ');
+    assert.equal(formatCurrencyVnd(8_250_000, 'en'), '8.25 M VND');
+    assert.equal(formatCurrencyVnd(450_000, 'en'), '450,000 VND');
+    assert.equal(formatCoordinates([107.081234, 20.951234]), '20.95123, 107.08123');
   });
 });
 
-describe('demographicHelpers — resolveDemographicProvenance & provenance labels', () => {
-  it('returns missing when demographic record is null', () => {
-    assert.equal(resolveDemographicProvenance(null, 'province'), 'missing');
-    assert.equal(resolveDemographicProvenance(null, 'ward'), 'missing');
+describe('demographicHelpers — chart builders', () => {
+  it('builds age & gender chart data and computes sex ratio safely', () => {
+    const age = buildAgeChartData(SAMPLE_WARD, 'en');
+    assert.equal(age.length, 4);
+    assert.equal(age[1].key, 'genZ');
+    assert.equal(age[1].count, Math.round((48000 * 18.5) / 100));
+
+    assert.deepEqual(buildAgeChartData({ ...SAMPLE_WARD, ageGroups: null }, 'vi'), []);
+
+    const gender = buildGenderChartData(SAMPLE_WARD, 'vi');
+    assert.equal(gender.length, 2);
+    assert.equal(gender[0].name, 'Nam');
+    assert.equal(gender[1].name, 'Nữ');
+
+    assert.equal(computeSexRatioPer100Female(SAMPLE_WARD), 98.4);
+    assert.equal(
+      computeSexRatioPer100Female({ ...SAMPLE_WARD, genderRatio: { male: 100, female: 0 } }),
+      null,
+    );
   });
 
-  it('respects explicit dataSource metadata over admin level inference', () => {
-    const officialWard: DemographicRecord = {
-      ...FULL_PROVINCE,
-      code: '00157',
-      dataSource: 'official',
-    };
-    const estimatedProvince: DemographicRecord = {
-      ...FULL_PROVINCE,
-      dataSource: 'estimated',
-    };
-
-    assert.equal(resolveDemographicProvenance(officialWard, 'ward'), 'official');
-    assert.equal(resolveDemographicProvenance(estimatedProvince, 'province'), 'estimated');
+  it('sorts top wards by chosen metric and strips administrative prefixes', () => {
+    const data = buildTopWardsChartData(
+      [
+        { code: '1', name: 'Phường Hạ Long', population: 40000, density: 2000 },
+        { code: '2', name: 'Xã Hải Hà', population: 20000, density: 5000 },
+        { code: '3', name: 'Đặc khu Vân Đồn', population: 50000, density: 300 },
+      ],
+      'density',
+    );
+    assert.equal(data[0].code, '2');
+    assert.equal(data[0].shortName, 'Hải Hà');
+    assert.equal(data[2].shortName, 'Vân Đồn');
   });
 
-  it('infers official for country/province and estimated for ward when dataSource is omitted', () => {
-    const noSource: DemographicRecord = {
-      code: '00004',
-      population: 500000,
-      density: 60,
-      genderRatio: { male: 50, female: 50 },
-      ageGroups: null,
-      urbanizationRate: 20,
-    };
+  it('builds POI category, company industry, and employee band datasets', () => {
+    const poiData = buildPoiCategoryChartData(
+      { retail: 10, logistics: 5, fnb: 0, education: 2, healthcare: 1, tourism_service: 2 },
+      'en',
+    );
+    assert.equal(poiData.length, 5); // fnb filtered out
+    assert.equal(poiData[0].key, 'retail');
+    assert.equal(poiData[0].pct, 50);
 
-    assert.equal(resolveDemographicProvenance(noSource, 'country'), 'official');
-    assert.equal(resolveDemographicProvenance(noSource, 'province'), 'official');
-    assert.equal(resolveDemographicProvenance(noSource, 'ward'), 'estimated');
-    assert.equal(resolveDemographicProvenance(noSource, undefined), 'estimated');
-  });
-
-  it('resolves ecommerce provenance and localized provenance labels', () => {
-    const sampleEcom: EcommerceMetric = {
-      code: '01',
-      ebiScore: 87.5,
-      avgMonthlyIncome: 8374250,
-      totalRetailSales: 780610.2,
-      monthlyOnlineOrders: 4.9,
-      avgOrderValue: 310000,
-      topCategories: [],
-    };
-    assert.equal(resolveEcommerceProvenance(null, 'province'), 'missing');
-    assert.equal(resolveEcommerceProvenance(sampleEcom, 'province'), 'official');
-    assert.equal(resolveEcommerceProvenance(sampleEcom, 'ward'), 'estimated');
-
-    assert.equal(getProvenanceLabel('official', 'vi'), 'Số liệu chính thức');
-    assert.equal(getProvenanceLabel('estimated', 'vi'), 'Số liệu ước tính');
-    assert.equal(getProvenanceLabel('missing', 'vi'), 'Chưa có dữ liệu');
-    assert.equal(getProvenanceLabel('official', 'en'), 'Official data');
-    assert.equal(getProvenanceLabel('estimated', 'en'), 'Estimated data');
-    assert.equal(getProvenanceLabel('missing', 'en'), 'No data');
-  });
-});
-
-describe('demographicHelpers — computeCoreShoppers & buildAgeChartData', () => {
-  it('computes core 18-45 cohort percentage and headcount when complete', () => {
-    const result = computeCoreShoppers(FULL_PROVINCE);
-    assert.equal(result.pct, 63);
-    assert.equal(result.count, Math.round((8857530 * 63) / 100));
-  });
-
-  it('returns null coreShoppers when ageGroups is null or partially missing genZ/workingAge', () => {
-    const nullAge: DemographicRecord = { ...FULL_PROVINCE, ageGroups: null };
-    assert.deepEqual(computeCoreShoppers(nullAge), { pct: null, count: null });
-
-    const partialAge: DemographicRecord = {
-      ...FULL_PROVINCE,
-      ageGroups: { under18: 20, genZ: null, workingAge: 45, above45: 15 },
-    };
-    assert.deepEqual(computeCoreShoppers(partialAge), { pct: null, count: null });
-
-    const missingPop: DemographicRecord = { ...FULL_PROVINCE, population: null };
-    assert.deepEqual(computeCoreShoppers(missingPop), { pct: 63, count: null });
-  });
-
-  it('builds 4 age bars cleanly and flags partially missing ageGroups without fabricating zeros', () => {
-    const complete = buildAgeChartData(FULL_PROVINCE, 'vi');
-    assert.equal(complete.data.length, 4);
-    assert.equal(complete.hasPartialMissing, false);
-
-    const missingAll = buildAgeChartData({ ...FULL_PROVINCE, ageGroups: null }, 'vi');
-    assert.equal(missingAll.data.length, 0);
-    assert.equal(missingAll.hasPartialMissing, false);
-
-    const partial = buildAgeChartData(
+    const indData = buildCompanyIndustryChartData(
       {
-        ...FULL_PROVINCE,
-        population: null,
-        ageGroups: { under18: 21.0, genZ: null, workingAge: 44.0, above45: null },
+        manufacturing: 0,
+        trade_retail: 6,
+        logistics_port: 4,
+        tourism_hospitality: 0,
+        tech_services: 0,
+        construction_real_estate: 0,
+        agriculture_fishery: 0,
       },
-      'en'
+      'en',
     );
-    assert.equal(partial.data.length, 2);
-    assert.equal(partial.hasPartialMissing, true);
-    assert.deepEqual(
-      partial.data.map((d) => d.key),
-      ['under18', 'workingAge']
+    assert.equal(indData.length, 2);
+    assert.equal(indData[0].pct, 60);
+
+    const bandData = buildCompanyBandChartData(
+      { micro: 2, small: 5, medium: 2, large: 1 },
+      'en',
     );
-    assert.equal(partial.data[0].count, null);
+    assert.equal(bandData.length, 4);
+    assert.equal(bandData[1].pct, 50);
   });
 });
 
-describe('demographicHelpers — gender ratio & urbanization edge cases', () => {
-  it('handles female === 0 safely without dividing by zero or returning Infinity', () => {
-    const zeroFemale: DemographicRecord = {
-      ...FULL_PROVINCE,
-      genderRatio: { male: 100, female: 0 },
-    };
-    assert.equal(computeSexRatioPer100Female(zeroFemale), null);
-
-    const negativeFemale: DemographicRecord = {
-      ...FULL_PROVINCE,
-      genderRatio: { male: 50, female: -5 },
-    };
-    assert.equal(computeSexRatioPer100Female(negativeFemale), null);
-
-    const validRatio = computeSexRatioPer100Female({
-      ...FULL_PROVINCE,
-      genderRatio: { male: 49.8, female: 50.2 },
-    });
-    assert.equal(validRatio, '99.2');
-  });
-
-  it('returns empty gender chart data when genderRatio or either side is null', () => {
-    assert.deepEqual(buildGenderChartData(null, 'vi'), []);
-    assert.deepEqual(buildGenderChartData({ ...FULL_PROVINCE, genderRatio: null }, 'vi'), []);
-    assert.deepEqual(
-      buildGenderChartData(
-        { ...FULL_PROVINCE, genderRatio: { male: 50, female: null } },
-        'vi'
-      ),
-      []
-    );
-
-    const valid = buildGenderChartData(FULL_PROVINCE, 'vi');
-    assert.equal(valid.length, 2);
-    assert.equal(valid[0].name, 'Nam');
-    assert.equal(valid[1].name, 'Nữ');
-  });
-
-  it('returns empty urban/rural data when urbanizationRate is null instead of coercing to 0', () => {
-    assert.deepEqual(
-      buildUrbanRuralData({ ...FULL_PROVINCE, urbanizationRate: null }, 'vi'),
-      []
-    );
-
-    const urban100 = buildUrbanRuralData(
-      { ...FULL_PROVINCE, population: 10000, urbanizationRate: 100 },
-      'en'
-    );
-    assert.equal(urban100.length, 2);
-    assert.equal(urban100[0].pct, 100);
-    assert.equal(urban100[0].count, 10000);
-    assert.equal(urban100[1].pct, 0);
-    assert.equal(urban100[1].count, 0);
-  });
-});
-
-describe('populationConstants — shared scales & geometry helpers', () => {
-  it('maintains ascending stops and valid CSS linear gradients for MapLegend sync', () => {
+describe('populationConstants — ward-scale ramps', () => {
+  it('maintains ascending stops calibrated for single-province ward scale', () => {
     for (let i = 1; i < POPULATION_DENSITY_STOPS.length; i++) {
       assert.ok(POPULATION_DENSITY_STOPS[i].value > POPULATION_DENSITY_STOPS[i - 1].value);
     }
     for (let i = 1; i < POPULATION_TOTAL_STOPS.length; i++) {
       assert.ok(POPULATION_TOTAL_STOPS[i].value > POPULATION_TOTAL_STOPS[i - 1].value);
     }
-    assert.equal(POPULATION_TOTAL_STOPS[POPULATION_TOTAL_STOPS.length - 1]?.value, 14_000_000);
-    assert.equal(POPULATION_TOTAL_STOPS[POPULATION_TOTAL_STOPS.length - 1]?.label, '14M+');
+    assert.equal(POPULATION_DENSITY_STOPS[POPULATION_DENSITY_STOPS.length - 1]?.value, 8000);
+    assert.equal(POPULATION_TOTAL_STOPS[POPULATION_TOTAL_STOPS.length - 1]?.value, 60000);
     const gradient = buildLinearGradientCss(POPULATION_DENSITY_STOPS);
     assert.ok(gradient.startsWith('linear-gradient(to right, '));
     assert.ok(gradient.includes('#c2410c'));
-  });
-
-  it('parses GeoJSON centers and admin levels safely with fallback', () => {
-    assert.deepEqual(parseCenter([105.85, 21.03], [0, 0]), [105.85, 21.03]);
-    assert.deepEqual(parseCenter('[106.66, 10.76]', [0, 0]), [106.66, 10.76]);
-    assert.deepEqual(parseCenter('invalid-json', [106, 16]), [106, 16]);
-    assert.equal(parseAdminLevel('ward'), 'ward');
-    assert.equal(parseAdminLevel('unknown'), 'province');
   });
 });

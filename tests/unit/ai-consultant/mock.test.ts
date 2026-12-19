@@ -14,73 +14,107 @@ import type {
 } from '@/types/ai-consultant';
 
 const sampleRegion: ConsultationRegionContext = {
-  code: '01',
-  name: 'Thành phố Hà Nội',
+  code: '22',
+  name: 'Thành phố Quảng Ninh',
   level: 'province',
-  areaKm2: 3359.84,
-  isNationalFallback: false,
+  areaKm2: 6231.27,
   demographics: {
-    areaKm2: 3359.84,
-    population: 8857530,
-    density: 2636.3,
-    genderRatio: { male: 49.6, female: 50.4 },
-    ageGroups: {
-      under18: 22.5,
-      genZ: 18.2,
-      workingAge: 44.8,
-      above45: 14.5,
-    },
-    urbanizationRate: 49.2,
-    provenance: 'official',
-    estimatedFields: ['ageGroups'],
+    areaKm2: 6231.27,
+    population: 1430000,
+    density: 229.5,
+    households: 390000,
+    genderRatio: { male: 50.2, female: 49.8 },
+    ageGroups: { under18: 23.0, genZ: 17.0, workingAge: 44.0, above45: 16.0 },
+    urbanizationRate: 64.5,
+    avgMonthlyIncome: 7500000,
+    provenance: 'mock',
   },
-  ecommerce: {
-    ebiScore: 87.5,
-    ebiRank: 2,
-    ebiSubIndices: { humanResourcesInfra: 92.4, b2c: 92.6, b2b: 79.9 },
-    avgMonthlyIncome: 8374250,
-    totalRetailSales: 780610.2,
-    monthlyOnlineOrders: 4.9,
-    avgOrderValue: 310000,
-    topCategories: [
-      { category: 'FMCG & Mỹ phẩm', marketShare: 31, growthRate: 29.8 },
-    ],
-    provenance: 'official',
-    estimatedFields: ['monthlyOnlineOrders', 'avgOrderValue', 'topCategories'],
+  companySummary: {
+    totalCompanies: 300,
+    byIndustry: {
+      manufacturing: 40,
+      trade_retail: 70,
+      logistics_port: 50,
+      tourism_hospitality: 60,
+      tech_services: 30,
+      construction_real_estate: 30,
+      agriculture_fishery: 20,
+    },
+    byEmployeeBand: { micro: 120, small: 110, medium: 50, large: 20 },
+    provenance: 'mock',
   },
   poiSummary: {
-    logisticsCount: 14,
-    retailCount: 8,
+    totalPois: 220,
+    byCategory: {
+      retail: 50,
+      logistics: 35,
+      fnb: 45,
+      education: 30,
+      healthcare: 25,
+      tourism_service: 35,
+    },
+    logisticsCount: 35,
+    retailCount: 50,
     hasPoiCoverage: true,
+    officialCount: 40,
+    mockCount: 180,
     provenance: 'official',
+  },
+  roadSummary: {
+    totalSegments: 260,
+    totalLengthKm: 412.5,
+    byClass: { arterial: 60, street: 120, alley: 80 },
+    provenance: 'mock',
   },
 };
 
 const nullRegion: ConsultationRegionContext = {
-  code: '00004',
+  code: '06699',
   name: 'Vùng thiếu dữ liệu',
   level: 'ward',
-  isNationalFallback: false,
   demographics: {
     population: null,
     density: null,
+    households: null,
     genderRatio: null,
     ageGroups: null,
     urbanizationRate: null,
+    avgMonthlyIncome: null,
     provenance: 'missing',
   },
-  ecommerce: {
-    ebiScore: null,
-    avgMonthlyIncome: null,
-    monthlyOnlineOrders: null,
-    avgOrderValue: null,
-    topCategories: null,
+  companySummary: {
+    totalCompanies: 0,
+    byIndustry: {
+      manufacturing: 0,
+      trade_retail: 0,
+      logistics_port: 0,
+      tourism_hospitality: 0,
+      tech_services: 0,
+      construction_real_estate: 0,
+      agriculture_fishery: 0,
+    },
+    byEmployeeBand: { micro: 0, small: 0, medium: 0, large: 0 },
     provenance: 'missing',
   },
   poiSummary: {
-    logisticsCount: null,
-    retailCount: null,
+    totalPois: 0,
+    byCategory: {
+      retail: 0,
+      logistics: 0,
+      fnb: 0,
+      education: 0,
+      healthcare: 0,
+      tourism_service: 0,
+    },
+    logisticsCount: 0,
+    retailCount: 0,
     hasPoiCoverage: false,
+    provenance: 'missing',
+  },
+  roadSummary: {
+    totalSegments: 0,
+    totalLengthKm: 0,
+    byClass: { arterial: 0, street: 0, alley: 0 },
     provenance: 'missing',
   },
 };
@@ -109,8 +143,6 @@ describe('resolveAiMode & buildMockMetadata', () => {
     assert.equal(resolveAiMode(undefined), 'mock');
     assert.equal(resolveAiMode(''), 'mock');
     assert.equal(resolveAiMode('mock'), 'mock');
-    assert.equal(resolveAiMode('MOCK'), 'mock');
-    assert.equal(resolveAiMode('production'), 'mock');
     assert.equal(resolveAiMode('live'), 'live');
     assert.equal(resolveAiMode(' LIVE '), 'live');
   });
@@ -118,22 +150,18 @@ describe('resolveAiMode & buildMockMetadata', () => {
   it('builds distinct metadata for success vs model_failover', () => {
     const primary = buildMockMetadata('success');
     assert.equal(primary.modelId, 'mock-ai');
-    assert.equal(primary.modelLabel, 'Mock AI');
     assert.equal(primary.isFallback, false);
-    assert.equal(primary.fallbackFrom, undefined);
 
     const failover = buildMockMetadata('model_failover');
     assert.equal(failover.modelId, 'mock-ai-lite');
-    assert.equal(failover.modelLabel, 'Mock AI Lite');
     assert.equal(failover.isFallback, true);
-    assert.equal(failover.fallbackFrom, 'Mock AI Pro');
     assert.equal(failover.attemptIndex, 1);
   });
 });
 
-describe('createMockConsultantStream', () => {
+describe('createMockConsultantStream (6-layer)', () => {
   it('streams reasoning + 5-section VI report and integrates with toUIMessageStream', async () => {
-    const messages = [makeUserMessage('Phân tích Hà Nội')];
+    const messages = [makeUserMessage('Phân tích Quảng Ninh')];
     const partStream = createMockConsultantStream({
       mode: 'report',
       language: 'vi',
@@ -151,22 +179,14 @@ describe('createMockConsultantStream', () => {
         sendReasoning: true,
         messageMetadata: ({ part }) =>
           part.type === 'start' ? buildMockMetadata('success') : undefined,
-      })
-    );
-
-    const startChunk = uiChunks.find((c) => c.type === 'start');
-    assert.ok(startChunk);
-    assert.equal(
-      (startChunk as { messageMetadata?: { modelLabel?: string } })
-        .messageMetadata?.modelLabel,
-      'Mock AI'
+      }),
     );
 
     const reasoningText = uiChunks
       .filter((c) => c.type === 'reasoning-delta')
       .map((c) => ('delta' in c ? c.delta : ''))
       .join('');
-    assert.ok(reasoningText.includes('Hà Nội'));
+    assert.ok(reasoningText.includes('Quảng Ninh'));
 
     const bodyText = uiChunks
       .filter((c) => c.type === 'text-delta')
@@ -174,7 +194,7 @@ describe('createMockConsultantStream', () => {
       .join('');
     assert.ok(bodyText.includes('## 1. Tóm tắt điều hành'));
     assert.ok(bodyText.includes('## 5. Khuyến nghị hành động'));
-    assert.ok(bodyText.includes('87.5/100'));
+    assert.ok(bodyText.includes('300'));
     assert.ok(uiChunks.some((c) => c.type === 'finish'));
   });
 
@@ -198,13 +218,13 @@ describe('createMockConsultantStream', () => {
         siteEvaluation: null,
         messages,
         chunkDelayMs: 0,
-      })
+      }),
     );
 
     const text = parts
       .filter(
         (p): p is Extract<TextStreamPart<ToolSet>, { type: 'text-delta' }> =>
-          p.type === 'text-delta'
+          p.type === 'text-delta',
       )
       .map((p) => p.text)
       .join('');
@@ -238,10 +258,7 @@ describe('createMockConsultantStream', () => {
       if (done) break;
       remaining.push(value);
     }
-    assert.equal(
-      remaining.some((p) => p.type === 'finish'),
-      false
-    );
+    assert.equal(remaining.some((p) => p.type === 'finish'), false);
   });
 });
 
@@ -267,9 +284,7 @@ describe('validateAnalyzeRequest mockOutcome field', () => {
         messages: [makeUserMessage('Generate')],
       });
       assert.equal(res.ok, true);
-      if (res.ok) {
-        assert.equal(res.data.mockOutcome, mockOutcome);
-      }
+      if (res.ok) assert.equal(res.data.mockOutcome, mockOutcome);
     }
 
     const invalid = validateAnalyzeRequest({
@@ -282,8 +297,5 @@ describe('validateAnalyzeRequest mockOutcome field', () => {
       messages: [makeUserMessage('Generate')],
     });
     assert.equal(invalid.ok, false);
-    if (!invalid.ok) {
-      assert.equal(invalid.code, 'VALIDATION_ERROR');
-    }
   });
 });

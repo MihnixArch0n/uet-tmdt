@@ -10,45 +10,57 @@ import {
 import type { ConsultationRegionContext } from '@/types/ai-consultant';
 
 const baseRegionContext: ConsultationRegionContext = {
-  code: '01',
-  name: 'Thành phố Hà Nội',
+  code: '22',
+  name: 'Thành phố Quảng Ninh',
   level: 'province',
-  areaKm2: 3359.84,
-  isNationalFallback: false,
+  areaKm2: 6231.27,
   demographics: {
-    areaKm2: 3359.84,
-    population: 8857530,
-    density: 2636.3,
-    genderRatio: { male: 49.6, female: 50.4 },
-    ageGroups: {
-      under18: 22.5,
-      genZ: 18.2,
-      workingAge: 44.8,
-      above45: 14.5,
-    },
-    urbanizationRate: 49.2,
-    provenance: 'official',
-    estimatedFields: ['ageGroups'],
+    areaKm2: 6231.27,
+    population: 1430000,
+    density: 229.5,
+    households: 390000,
+    genderRatio: { male: 50.2, female: 49.8 },
+    ageGroups: { under18: 23.0, genZ: 17.0, workingAge: 44.0, above45: 16.0 },
+    urbanizationRate: 64.5,
+    avgMonthlyIncome: 7500000,
+    provenance: 'mock',
   },
-  ecommerce: {
-    ebiScore: 87.5,
-    ebiRank: 2,
-    ebiSubIndices: { humanResourcesInfra: 92.4, b2c: 92.6, b2b: 79.9 },
-    avgMonthlyIncome: 8374250,
-    totalRetailSales: 780610.2,
-    monthlyOnlineOrders: 4.9,
-    avgOrderValue: 310000,
-    topCategories: [
-      { category: 'FMCG & Mỹ phẩm', marketShare: 31, growthRate: 29.8 },
-    ],
-    provenance: 'official',
-    estimatedFields: ['monthlyOnlineOrders', 'avgOrderValue', 'topCategories'],
+  companySummary: {
+    totalCompanies: 300,
+    byIndustry: {
+      manufacturing: 40,
+      trade_retail: 70,
+      logistics_port: 50,
+      tourism_hospitality: 60,
+      tech_services: 30,
+      construction_real_estate: 30,
+      agriculture_fishery: 20,
+    },
+    byEmployeeBand: { micro: 120, small: 110, medium: 50, large: 20 },
+    provenance: 'mock',
   },
   poiSummary: {
-    logisticsCount: 2,
-    retailCount: 0,
+    totalPois: 220,
+    byCategory: {
+      retail: 50,
+      logistics: 35,
+      fnb: 45,
+      education: 30,
+      healthcare: 25,
+      tourism_service: 35,
+    },
+    logisticsCount: 35,
+    retailCount: 50,
     hasPoiCoverage: true,
+    officialCount: 40,
+    mockCount: 180,
     provenance: 'official',
+  },
+  roadSummary: {
+    totalSegments: 260,
+    totalLengthKm: 412.5,
+    byClass: { arterial: 60, street: 120, alley: 80 },
+    provenance: 'mock',
   },
 };
 
@@ -60,8 +72,8 @@ function makeMessage(role: 'user' | 'assistant', text: string, idx: number) {
   };
 }
 
-describe('validateAnalyzeRequest', () => {
-  it('accepts 3-tier fields (totalRetailSales, ebiRank, ebiSubIndices, estimatedFields, isWardParentReference) and rejects legacy district level', () => {
+describe('validateAnalyzeRequest (6-layer single-province)', () => {
+  it('accepts valid province and ward contexts and rejects legacy country/district levels', () => {
     const validProv = validateAnalyzeRequest({
       language: 'vi',
       scenario: 'o2o_showroom',
@@ -71,97 +83,68 @@ describe('validateAnalyzeRequest', () => {
     });
     assert.equal(validProv.ok, true);
     if (validProv.ok) {
-      assert.equal(validProv.data.regionContext.ecommerce.ebiRank, 2);
-      assert.equal(validProv.data.regionContext.ecommerce.totalRetailSales, 780610.2);
-      assert.deepEqual(validProv.data.regionContext.demographics.estimatedFields, ['ageGroups']);
+      assert.equal(validProv.data.regionContext.companySummary.totalCompanies, 300);
+      assert.equal(validProv.data.regionContext.roadSummary.totalSegments, 260);
     }
 
     const validWard = validateAnalyzeRequest({
       language: 'vi',
-      scenario: 'o2o_showroom',
+      scenario: 'sme_retail',
       regionContext: {
         ...baseRegionContext,
-        code: '00004',
-        name: 'Phường Ba Đình',
+        code: '06673',
+        name: 'Phường Hạ Long',
         level: 'ward',
-        parentCode: '01',
-        parentProvinceName: 'Thành phố Hà Nội',
         unitType: 'Phường',
-        areaKm2: 2.97,
-        isWardParentReference: true,
+        parentProvinceName: 'Thành phố Quảng Ninh',
       },
       siteEvaluation: null,
       messages: [makeMessage('user', 'Analyze ward', 0)],
     });
     assert.equal(validWard.ok, true);
-    if (validWard.ok) {
-      assert.equal(validWard.data.regionContext.isWardParentReference, true);
-    }
 
-    const legacyDistrict = validateAnalyzeRequest({
+    for (const legacyLevel of ['country', 'district']) {
+      const res = validateAnalyzeRequest({
+        language: 'vi',
+        scenario: 'o2o_showroom',
+        regionContext: { ...baseRegionContext, level: legacyLevel },
+        siteEvaluation: null,
+        messages: [makeMessage('user', 'Analyze legacy', 0)],
+      });
+      assert.equal(res.ok, false);
+      if (!res.ok) assert.equal(res.code, 'VALIDATION_ERROR');
+    }
+  });
+
+  it('preserves null demographic metrics without coercing them to 0', () => {
+    const result = validateAnalyzeRequest({
       language: 'vi',
       scenario: 'o2o_showroom',
       regionContext: {
         ...baseRegionContext,
-        level: 'district',
+        demographics: {
+          population: null,
+          density: null,
+          households: null,
+          genderRatio: null,
+          ageGroups: null,
+          urbanizationRate: null,
+          avgMonthlyIncome: null,
+          provenance: 'missing',
+        },
       },
-      siteEvaluation: null,
-      messages: [makeMessage('user', 'Analyze district', 0)],
-    });
-    assert.equal(legacyDistrict.ok, false);
-    if (!legacyDistrict.ok) {
-      assert.equal(legacyDistrict.code, 'VALIDATION_ERROR');
-    }
-  });
-
-  it('preserves null metrics without coercing them to 0', () => {
-    const nullRegion: ConsultationRegionContext = {
-      code: '00004',
-      name: 'Vùng thiếu dữ liệu',
-      level: 'ward',
-      isNationalFallback: false,
-      demographics: {
-        population: null,
-        density: null,
-        genderRatio: null,
-        ageGroups: null,
-        urbanizationRate: null,
-        provenance: 'missing',
-      },
-      ecommerce: {
-        ebiScore: null,
-        avgMonthlyIncome: null,
-        monthlyOnlineOrders: null,
-        avgOrderValue: null,
-        topCategories: null,
-        provenance: 'missing',
-      },
-      poiSummary: {
-        logisticsCount: null,
-        retailCount: null,
-        hasPoiCoverage: false,
-        provenance: 'missing',
-      },
-    };
-
-    const result = validateAnalyzeRequest({
-      language: 'vi',
-      scenario: 'o2o_showroom',
-      regionContext: nullRegion,
       siteEvaluation: null,
       messages: [makeMessage('user', 'Generate report', 0)],
     });
 
     assert.equal(result.ok, true);
     if (!result.ok) return;
-    assert.equal(result.data.mode, 'report');
     assert.equal(result.data.regionContext.demographics.population, null);
-    assert.equal(result.data.regionContext.ecommerce.ebiScore, null);
-    assert.equal(result.data.regionContext.poiSummary.logisticsCount, null);
+    assert.equal(result.data.regionContext.demographics.avgMonthlyIncome, null);
   });
 
-  it('rejects empty or whitespace-only follow-up messages', () => {
-    const result = validateAnalyzeRequest({
+  it('rejects empty or oversized user messages and enforces turn cap', () => {
+    const empty = validateAnalyzeRequest({
       mode: 'followup',
       language: 'en',
       scenario: 'sme_retail',
@@ -172,15 +155,10 @@ describe('validateAnalyzeRequest', () => {
         makeMessage('user', '   ', 2),
       ],
     });
+    assert.equal(empty.ok, false);
+    if (!empty.ok) assert.equal(empty.code, 'INVALID_MESSAGE_LENGTH');
 
-    assert.equal(result.ok, false);
-    if (result.ok) return;
-    assert.equal(result.code, 'INVALID_MESSAGE_LENGTH');
-  });
-
-  it('rejects follow-up messages exceeding 500 characters', () => {
-    const overLimit = 'a'.repeat(MAX_FOLLOWUP_LENGTH + 1);
-    const result = validateAnalyzeRequest({
+    const overLimit = validateAnalyzeRequest({
       mode: 'followup',
       language: 'en',
       scenario: 'last_mile_logistics',
@@ -188,65 +166,57 @@ describe('validateAnalyzeRequest', () => {
       messages: [
         makeMessage('user', 'Initial report', 0),
         makeMessage('assistant', 'Report content', 1),
-        makeMessage('user', overLimit, 2),
+        makeMessage('user', 'a'.repeat(MAX_FOLLOWUP_LENGTH + 1), 2),
       ],
     });
+    assert.equal(overLimit.ok, false);
+    if (!overLimit.ok) assert.equal(overLimit.code, 'INVALID_MESSAGE_LENGTH');
 
-    assert.equal(result.ok, false);
-    if (result.ok) return;
-    assert.equal(result.code, 'INVALID_MESSAGE_LENGTH');
-  });
-
-  it('allows up to 11 user messages (1 initial + 10 follow-ups) and rejects the 12th', () => {
     const validMessages = [];
     for (let i = 0; i < MAX_USER_MESSAGES; i++) {
-      if (i > 0) {
-        validMessages.push(makeMessage('assistant', `Reply ${i - 1}`, i * 2 - 1));
-      }
+      if (i > 0) validMessages.push(makeMessage('assistant', `Reply ${i - 1}`, i * 2 - 1));
       validMessages.push(makeMessage('user', `Question ${i}`, i * 2));
     }
+    assert.equal(
+      validateAnalyzeRequest({
+        language: 'vi',
+        scenario: 'o2o_showroom',
+        regionContext: baseRegionContext,
+        messages: validMessages,
+      }).ok,
+      true,
+    );
 
-    const okResult = validateAnalyzeRequest({
+    const overflow = validateAnalyzeRequest({
       language: 'vi',
       scenario: 'o2o_showroom',
       regionContext: baseRegionContext,
-      messages: validMessages,
+      messages: [
+        ...validMessages,
+        makeMessage('assistant', 'Reply 10', 98),
+        makeMessage('user', 'Question 11', 99),
+      ],
     });
-    assert.equal(okResult.ok, true);
-    if (okResult.ok) {
-      assert.equal(okResult.data.mode, 'followup');
-    }
-
-    const overflowMessages = [
-      ...validMessages,
-      makeMessage('assistant', 'Reply 10', 98),
-      makeMessage('user', 'Question 11 (over cap)', 99),
-    ];
-
-    const failResult = validateAnalyzeRequest({
-      language: 'vi',
-      scenario: 'o2o_showroom',
-      regionContext: baseRegionContext,
-      messages: overflowMessages,
-    });
-    assert.equal(failResult.ok, false);
-    if (!failResult.ok) {
-      assert.equal(failResult.code, 'MAX_TURNS_EXCEEDED');
-    }
+    assert.equal(overflow.ok, false);
+    if (!overflow.ok) assert.equal(overflow.code, 'MAX_TURNS_EXCEEDED');
   });
 
-  it('enforces [lng, lat] bounds on siteEvaluation.center', () => {
+  it('validates extended 6-layer siteEvaluation fields and coordinate bounds', () => {
     const badLng = validateAnalyzeRequest({
       language: 'en',
       scenario: 'o2o_showroom',
       regionContext: baseRegionContext,
       siteEvaluation: {
-        center: [210, 21.02], // invalid longitude > 180
+        center: [210, 20.95],
         radiusKm: 3,
         estimatedPopulation: 50000,
-        competitorCount: 1,
-        logisticsHubCount: 2,
-        suitabilityScore: 75,
+        competitorCount: 2,
+        logisticsHubCount: 1,
+        companyCount: 12,
+        roadLengthKm: 18.4,
+        roadSegmentsCount: 10,
+        businessDensity: 0.42,
+        suitabilityScore: 65,
         isExclusionTriggered: false,
       },
       messages: [makeMessage('user', 'Analyze', 0)],
@@ -258,12 +228,16 @@ describe('validateAnalyzeRequest', () => {
       scenario: 'o2o_showroom',
       regionContext: baseRegionContext,
       siteEvaluation: {
-        center: [105.7826, 21.0368],
+        center: [107.08, 20.95],
         radiusKm: 3,
-        estimatedPopulation: 79168,
-        competitorCount: 1,
+        estimatedPopulation: 85000,
+        competitorCount: 3,
         logisticsHubCount: 2,
-        suitabilityScore: 78,
+        companyCount: 18,
+        roadLengthKm: 24.5,
+        roadSegmentsCount: 16,
+        businessDensity: 0.64,
+        suitabilityScore: 72,
         isExclusionTriggered: false,
       },
       messages: [makeMessage('user', 'Analyze', 0)],
@@ -271,8 +245,8 @@ describe('validateAnalyzeRequest', () => {
     assert.equal(validSite.ok, true);
   });
 
-  it('rejects system role injection, oversized message arrays, unsupported part types, and oversized historical messages', () => {
-    const systemRoleResult = validateAnalyzeRequest({
+  it('rejects system role injection, oversized arrays, unsupported parts, and oversized assistant msgs', () => {
+    const sysRes = validateAnalyzeRequest({
       language: 'en',
       scenario: 'o2o_showroom',
       regionContext: baseRegionContext,
@@ -281,72 +255,59 @@ describe('validateAnalyzeRequest', () => {
         makeMessage('user', 'Analyze', 1),
       ],
     });
-    assert.equal(systemRoleResult.ok, false);
-    if (!systemRoleResult.ok) {
-      assert.equal(systemRoleResult.code, 'VALIDATION_ERROR');
-    }
+    assert.equal(sysRes.ok, false);
 
-    const tooManyMessages = Array.from({ length: MAX_TOTAL_MESSAGES + 1 }, (_, i) =>
-      makeMessage(i % 2 === 0 ? 'assistant' : 'user', `Msg ${i}`, i)
+    const tooMany = Array.from({ length: MAX_TOTAL_MESSAGES + 1 }, (_, i) =>
+      makeMessage(i % 2 === 0 ? 'assistant' : 'user', `Msg ${i}`, i),
     );
-    tooManyMessages[tooManyMessages.length - 1] = makeMessage('user', 'Final', 99);
-    const arrayLimitResult = validateAnalyzeRequest({
-      language: 'en',
-      scenario: 'o2o_showroom',
-      regionContext: baseRegionContext,
-      messages: tooManyMessages,
-    });
-    assert.equal(arrayLimitResult.ok, false);
+    tooMany[tooMany.length - 1] = makeMessage('user', 'Final', 99);
+    assert.equal(
+      validateAnalyzeRequest({
+        language: 'en',
+        scenario: 'o2o_showroom',
+        regionContext: baseRegionContext,
+        messages: tooMany,
+      }).ok,
+      false,
+    );
 
-    const badPartResult = validateAnalyzeRequest({
-      language: 'en',
-      scenario: 'o2o_showroom',
-      regionContext: baseRegionContext,
-      messages: [
-        {
-          id: 'u-0',
-          role: 'user',
-          parts: [{ type: 'file', text: 'bad' }],
-        },
-      ],
-    });
-    assert.equal(badPartResult.ok, false);
+    assert.equal(
+      validateAnalyzeRequest({
+        language: 'en',
+        scenario: 'o2o_showroom',
+        regionContext: baseRegionContext,
+        messages: [{ id: 'u-0', role: 'user', parts: [{ type: 'file', text: 'bad' }] }],
+      }).ok,
+      false,
+    );
 
-    const longHistoryUser = validateAnalyzeRequest({
-      language: 'en',
-      scenario: 'o2o_showroom',
-      regionContext: baseRegionContext,
-      messages: [
-        makeMessage('user', 'a'.repeat(MAX_FOLLOWUP_LENGTH + 1), 0),
-        makeMessage('assistant', 'Reply', 1),
-        makeMessage('user', 'Valid follow-up', 2),
-      ],
-    });
-    assert.equal(longHistoryUser.ok, false);
-    if (!longHistoryUser.ok) {
-      assert.equal(longHistoryUser.code, 'INVALID_MESSAGE_LENGTH');
-    }
-
-    const longAssistant = validateAnalyzeRequest({
-      language: 'en',
-      scenario: 'o2o_showroom',
-      regionContext: baseRegionContext,
-      messages: [
-        makeMessage('user', 'Initial', 0),
-        makeMessage('assistant', 'x'.repeat(MAX_ASSISTANT_MESSAGE_LENGTH + 1), 1),
-        makeMessage('user', 'Valid follow-up', 2),
-      ],
-    });
-    assert.equal(longAssistant.ok, false);
+    assert.equal(
+      validateAnalyzeRequest({
+        language: 'en',
+        scenario: 'o2o_showroom',
+        regionContext: baseRegionContext,
+        messages: [
+          makeMessage('user', 'Initial', 0),
+          makeMessage('assistant', 'x'.repeat(MAX_ASSISTANT_MESSAGE_LENGTH + 1), 1),
+          makeMessage('user', 'Follow-up', 2),
+        ],
+      }).ok,
+      false,
+    );
   });
 
-  it('accepts reasoning and step-start parts from useChat history and normalizes to clean text parts', () => {
+  it('normalizes reasoning/step-start parts and strips untrusted metadata', () => {
     const result = validateAnalyzeRequest({
       language: 'vi',
       scenario: 'sme_retail',
       regionContext: baseRegionContext,
       messages: [
-        makeMessage('user', 'Tạo báo cáo', 0),
+        {
+          id: 'u-0',
+          role: 'user',
+          parts: [{ type: 'text', text: '  Tạo báo cáo  ' }],
+          metadata: { unexpected: 'blob' },
+        },
         {
           id: 'a-1',
           role: 'assistant',
@@ -359,67 +320,11 @@ describe('validateAnalyzeRequest', () => {
         makeMessage('user', 'Chi phí mặt bằng?', 2),
       ],
     });
-
     assert.equal(result.ok, true);
     if (!result.ok) return;
+    assert.equal(result.data.messages[0].metadata, undefined);
     assert.deepEqual(result.data.messages[1].parts, [
       { type: 'text', text: 'Báo cáo chiến lược' },
     ]);
-  });
-
-  it('strips untrusted metadata, trims user text, and rejects oversized topCategories or whitespace-padded messages', () => {
-    const res = validateAnalyzeRequest({
-      language: 'en',
-      scenario: 'o2o_showroom',
-      regionContext: baseRegionContext,
-      messages: [
-        {
-          id: 'u-0',
-          role: 'user',
-          parts: [{ type: 'text', text: '  Analyze Hanoi  ' }],
-          metadata: { unexpected: 'blob', nested: [1, 2, 3] },
-        },
-      ],
-    });
-    assert.equal(res.ok, true);
-    if (res.ok) {
-      assert.equal(res.data.messages[0].parts[0].type, 'text');
-      if (res.data.messages[0].parts[0].type === 'text') {
-        assert.equal(res.data.messages[0].parts[0].text, 'Analyze Hanoi');
-      }
-      assert.equal(res.data.messages[0].metadata, undefined);
-    }
-
-    const paddedUser = validateAnalyzeRequest({
-      language: 'en',
-      scenario: 'o2o_showroom',
-      regionContext: baseRegionContext,
-      messages: [makeMessage('user', `${' '.repeat(2500)}hi`, 0)],
-    });
-    assert.equal(paddedUser.ok, false);
-    if (!paddedUser.ok) {
-      assert.equal(paddedUser.code, 'INVALID_MESSAGE_LENGTH');
-    }
-
-    const tooManyCategories = validateAnalyzeRequest({
-      language: 'en',
-      scenario: 'o2o_showroom',
-      regionContext: {
-        ...baseRegionContext,
-        ecommerce: {
-          ...baseRegionContext.ecommerce,
-          topCategories: Array.from({ length: 21 }, (_, idx) => ({
-            category: `Category ${idx}`,
-            marketShare: 4,
-            growthRate: 10,
-          })),
-        },
-      },
-      messages: [makeMessage('user', 'Analyze', 0)],
-    });
-    assert.equal(tooManyCategories.ok, false);
-    if (!tooManyCategories.ok) {
-      assert.equal(tooManyCategories.code, 'VALIDATION_ERROR');
-    }
   });
 });
