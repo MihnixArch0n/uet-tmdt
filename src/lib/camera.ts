@@ -96,7 +96,7 @@ export function flyToPoint(
     pitch: options?.pitch ?? map.getPitch(),
     bearing: options?.bearing ?? map.getBearing(),
     duration: options?.duration ?? 900,
-    padding: options?.padding,
+    ...(options?.padding ? { padding: options.padding } : {}),
     essential: true,
   });
 }
@@ -111,8 +111,8 @@ export function fitToBbox(
     padding: options?.padding ?? 48,
     maxZoom: options?.maxZoom ?? 15,
     duration: options?.duration ?? 900,
-    pitch: options?.pitch,
-    bearing: options?.bearing,
+    ...(options?.pitch !== undefined ? { pitch: options.pitch } : {}),
+    ...(options?.bearing !== undefined ? { bearing: options.bearing } : {}),
   });
 }
 

@@ -40,6 +40,7 @@ export default function BaseMap() {
   const isMountedRef = useRef(true);
   const clickSeqRef = useRef(0);
   const didMountThemeRef = useRef(false);
+  const lastThemeRef = useRef<string | null>(null);
   const prev3dActiveRef = useRef(false);
   const lastCameraCmdIdRef = useRef<number | null>(null);
 
@@ -120,7 +121,10 @@ export default function BaseMap() {
     styleSelector.on('select', (evt: unknown) => {
       const payload = evt as { styleId?: string; styleUrl?: string } | undefined;
       if (payload?.styleUrl && isMapAlive(map)) {
-        map.setStyle(payload.styleUrl);
+        map.setStyle(
+          payload.styleUrl,
+          { diff: false } as Parameters<wemapgl.Map['setStyle']>[1],
+        );
       }
     });
     map.addControl(styleSelector, 'bottom-right');
@@ -185,16 +189,22 @@ export default function BaseMap() {
     };
   }, []);
 
-  // Switch basemap style smoothly when app theme changes (skip initial mount)
+  // Switch basemap style smoothly when app theme actually changes (never on initial load)
   useEffect(() => {
     if (!didMountThemeRef.current) {
       didMountThemeRef.current = true;
+      lastThemeRef.current = theme;
       return;
     }
+    if (lastThemeRef.current === theme) return;
     const map = mapRef.current;
     if (!map || !isLoaded || !isMapAlive(map)) return;
+    lastThemeRef.current = theme;
     const nextStyle = resolveMapStyle(theme, hasWeMapToken());
-    map.setStyle(nextStyle.url);
+    map.setStyle(
+      nextStyle.url,
+      { diff: false } as Parameters<wemapgl.Map['setStyle']>[1],
+    );
   }, [theme, isLoaded]);
 
   // Execute camera commands from Zustand using drawer-aware padding

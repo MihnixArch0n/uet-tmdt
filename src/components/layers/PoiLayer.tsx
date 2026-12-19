@@ -153,10 +153,15 @@ export function PoiLayer() {
         paint: {
           'circle-color': POI_COLOR_MATCH_EXPR,
           'circle-radius': [
-            'case',
-            ['==', ['get', 'id'], selectedPoiId],
-            10,
-            ['interpolate', ['linear'], ['zoom'], 9, 5.5, 13, 7.5, 16, 9],
+            'interpolate',
+            ['linear'],
+            ['zoom'],
+            9,
+            ['case', ['==', ['get', 'id'], selectedPoiId], 10, 5.5],
+            13,
+            ['case', ['==', ['get', 'id'], selectedPoiId], 11, 7.5],
+            16,
+            ['case', ['==', ['get', 'id'], selectedPoiId], 12, 9],
           ],
           'circle-stroke-width': [
             'case',

@@ -166,6 +166,9 @@ export function useWeMapStyleEffect(
     let cleanup: void | (() => void);
     try {
       cleanup = setup(map);
+      if (typeof (map as { triggerRepaint?: () => void }).triggerRepaint === 'function') {
+        map.triggerRepaint();
+      }
     } catch {
       // Guard against style transition races
     }
