@@ -13,7 +13,7 @@
  *   3. roads.geojson            (260 mock LineString segments: arterial | street | alley)
  *   4. pois.geojson             (official OSM POIs + 180 mock POIs across 6 categories)
  *   5. ward_demographics.json   (1 province aggregate [official GSO 2025 when available] + 1:1 ward mock records)
- *   6. companies.geojson        (300 mock Point business records)
+ *   6. companies.geojson        (official real registry dataset if present under web/data/layer6, else 300 mock Point records)
  *   7. search_index.json        (local Fuse.js index across all 5 entity types)
  */
 
@@ -884,42 +884,83 @@ const poisGeoJson = {
   features: poiFeatures,
 };
 
-// 6. Generate companies.geojson (~300 Point features strictly inside ward polygons)
-const companyFeatures = [];
-const totalCompanies = 300;
-for (let i = 0; i < totalCompanies; i++) {
-  const wf = i < wardFeatures.length ? wardFeatures[i] : pickWeightedWard();
-  const coords = getSafePointInWard(wf);
-  const industry = pick(COMPANY_INDUSTRIES);
-  const bandRoll = rng();
-  const employeeBand =
-    bandRoll < 0.42 ? 'micro' : bandRoll < 0.76 ? 'small' : bandRoll < 0.93 ? 'medium' : 'large';
-  const prefix = pick(COMPANY_PREFIX_BY_INDUSTRY[industry]);
-  const core = pick(COMPANY_CORE_NAMES);
-  const taxNum = `${provinceCode}${String(10000000 + i * 7919).slice(0, 8)}`;
+// 6. Load official companies.geojson if present, otherwise generate ~300 mock Point features
+const wardByCode = new Map(wardFeatures.map((wf) => [wf.properties.code, wf]));
+const officialCompanyCandidates = [
+  `/home/hplab/nocow/proj_clones/web/data/layer6/companies_${provinceCode}_official.geojson`,
+  ...(provinceCode === '46'
+    ? ['/home/hplab/nocow/proj_clones/web/data/layer6/companies_hue_official.geojson']
+    : []),
+];
+const officialCompaniesPath = officialCompanyCandidates.find((p) => fs.existsSync(p));
 
-  companyFeatures.push({
-    type: 'Feature',
-    geometry: {
-      type: 'Point',
-      coordinates: coords,
-    },
-    properties: {
-      id: `comp-${provinceCode}-${String(i + 1).padStart(4, '0')}`,
-      name: `${prefix} ${core} ${randInt(1, 99)}`,
-      taxCode: taxNum,
-      industry,
-      employeeBand,
-      revenueBand: REVENUE_BANDS[employeeBand],
-      foundedYear: randInt(2002, 2025),
-      address: `Lô ${randInt(1, 68)}, ${wf.properties.name}, ${provinceName}`,
-      wardCode: wf.properties.code,
-      wardName: wf.properties.name,
-      provinceCode,
-      status: 'active',
-      dataSource: 'mock',
-    },
-  });
+let companyFeatures = [];
+let usedOfficialCompanies = false;
+if (officialCompaniesPath) {
+  const officialFc = JSON.parse(fs.readFileSync(officialCompaniesPath, 'utf8'));
+  if (officialFc?.type !== 'FeatureCollection' || !Array.isArray(officialFc.features)) {
+    throw new Error(`Invalid official companies GeoJSON at ${officialCompaniesPath}`);
+  }
+  for (const cf of officialFc.features) {
+    const p = cf?.properties || {};
+    const coords = cf?.geometry?.coordinates;
+    if (
+      cf?.geometry?.type !== 'Point' ||
+      !Array.isArray(coords) ||
+      coords.length < 2 ||
+      !Number.isFinite(coords[0]) ||
+      !Number.isFinite(coords[1])
+    ) {
+      throw new Error(`Invalid official company geometry for ${p.id ?? p.taxCode ?? 'unknown'}`);
+    }
+    const wf = wardByCode.get(String(p.wardCode ?? ''));
+    if (!wf || !turf.booleanPointInPolygon(turf.point([coords[0], coords[1]]), wf)) {
+      throw new Error(
+        `Official company ${p.id ?? p.taxCode ?? 'unknown'} outside assigned ward ${p.wardCode}`,
+      );
+    }
+    companyFeatures.push(cf);
+  }
+  usedOfficialCompanies = true;
+  console.log(
+    `  Loaded ${companyFeatures.length} official companies from ${officialCompaniesPath} (skipped mock generation)`,
+  );
+} else {
+  const totalCompanies = 300;
+  for (let i = 0; i < totalCompanies; i++) {
+    const wf = i < wardFeatures.length ? wardFeatures[i] : pickWeightedWard();
+    const coords = getSafePointInWard(wf);
+    const industry = pick(COMPANY_INDUSTRIES);
+    const bandRoll = rng();
+    const employeeBand =
+      bandRoll < 0.42 ? 'micro' : bandRoll < 0.76 ? 'small' : bandRoll < 0.93 ? 'medium' : 'large';
+    const prefix = pick(COMPANY_PREFIX_BY_INDUSTRY[industry]);
+    const core = pick(COMPANY_CORE_NAMES);
+    const taxNum = `${provinceCode}${String(10000000 + i * 7919).slice(0, 8)}`;
+
+    companyFeatures.push({
+      type: 'Feature',
+      geometry: {
+        type: 'Point',
+        coordinates: coords,
+      },
+      properties: {
+        id: `comp-${provinceCode}-${String(i + 1).padStart(4, '0')}`,
+        name: `${prefix} ${core} ${randInt(1, 99)}`,
+        taxCode: taxNum,
+        industry,
+        employeeBand,
+        revenueBand: REVENUE_BANDS[employeeBand],
+        foundedYear: randInt(2002, 2025),
+        address: `Lô ${randInt(1, 68)}, ${wf.properties.name}, ${provinceName}`,
+        wardCode: wf.properties.code,
+        wardName: wf.properties.name,
+        provinceCode,
+        status: 'active',
+        dataSource: 'mock',
+      },
+    });
+  }
 }
 
 const companiesGeoJson = {
@@ -1006,8 +1047,6 @@ for (const rf of roadFeatures) {
 }
 
 // ── Self-Validation ─────────────────────────────────────────────────────────
-const wardByCode = new Map(wardFeatures.map((wf) => [wf.properties.code, wf]));
-
 if (provinceGeoJson.features.length !== 1) {
   throw new Error('Validation failed: province.geojson must have exactly 1 feature');
 }
@@ -1094,7 +1133,7 @@ export const ACTIVE_PROVINCE: ProvinceConfig = {
 console.log(
   `\nValidation PASSED: ${wardFeatures.length}/${demoWards.length} wards | ` +
     `${poiContained}/${poiFeatures.length} POIs inside ward (${oldProvincePois.length} official OSM + ${mockPoiTarget} mock) | ` +
-    `${companyContained}/${companyFeatures.length} companies inside ward | ` +
+    `${companyContained}/${companyFeatures.length} companies inside ward (${usedOfficialCompanies ? 'official' : 'mock'}) | ` +
     `${roadFeatures.length} roads | ${searchIndex.length} search entries | ` +
     `Total pop: ${totalPopActual.toLocaleString('en-US')}`,
 );

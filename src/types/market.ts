@@ -199,20 +199,27 @@ export const ALL_EMPLOYEE_BANDS: readonly CompanyEmployeeBand[] = [
   'large',
 ] as const;
 
+export type GeocodePrecision = 'exact' | 'street' | 'industrial_zone' | 'ward';
+
 export interface CompanyProperties {
   id: string;
   name: string;
   taxCode: string;
   industry: CompanyIndustry;
-  employeeBand: CompanyEmployeeBand;
-  revenueBand: string;
-  foundedYear: number;
+  employeeBand?: CompanyEmployeeBand | null;
+  revenueBand?: string | null;
+  foundedYear?: number | null;
   address: string;
   wardCode: string;
   wardName: string;
   provinceCode: string;
   status: 'active';
   dataSource: DataSourceKind;
+  legalType?: string;
+  mainIndustryCode?: string;
+  mainIndustryName?: string;
+  geocodePrecision?: GeocodePrecision;
+  sourceUrl?: string;
 }
 
 export type CompanyFeature = GeoJsonFeature<GeoJsonPoint, CompanyProperties>;

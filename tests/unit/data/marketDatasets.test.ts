@@ -157,32 +157,42 @@ describe('public/data/ — 7 static 6-layer datasets', () => {
     assert.ok(seenSources.has('mock'), 'Expected mock supplemental POIs');
   });
 
-  it('companies.geojson covers all 7 industries, 4 employee bands, 100% inside ward polygons', () => {
+  it('companies.geojson contains official records with unique taxCode, all 7 industries, and 100% ward containment', () => {
     assert.equal(companies.type, 'FeatureCollection');
     assert.ok(companies.features.length > 0);
     const seenIndustries = new Set<string>();
-    const seenBands = new Set<string>();
+    const seenTaxCodes = new Set<string>();
 
     for (const cf of companies.features) {
       assert.equal(cf.geometry.type, 'Point');
       const [lng, lat] = cf.geometry.coordinates;
       assert.ok(Number.isFinite(lng) && Number.isFinite(lat));
+      assert.equal(
+        cf.properties.dataSource,
+        'official',
+        `Company ${cf.properties.id} must have dataSource === 'official'`,
+      );
+      const taxCode = (cf.properties.taxCode ?? '').trim();
+      assert.ok(taxCode.length > 0, `Company ${cf.properties.id} missing taxCode`);
+      assert.ok(!seenTaxCodes.has(taxCode), `Duplicate company taxCode ${taxCode}`);
+      seenTaxCodes.add(taxCode);
       assert.ok((ALL_COMPANY_INDUSTRIES as readonly string[]).includes(cf.properties.industry));
-      assert.ok((ALL_EMPLOYEE_BANDS as readonly string[]).includes(cf.properties.employeeBand));
+      if (cf.properties.employeeBand != null) {
+        assert.ok(
+          (ALL_EMPLOYEE_BANDS as readonly string[]).includes(cf.properties.employeeBand),
+          `Invalid employeeBand ${cf.properties.employeeBand} on ${cf.properties.id}`,
+        );
+      }
       assert.ok(wardByCode.has(cf.properties.wardCode));
       assert.ok(
         isInsideWard([lng, lat], cf.properties.wardCode),
         `Company ${cf.properties.id} outside ward ${cf.properties.wardCode}`,
       );
       seenIndustries.add(cf.properties.industry);
-      seenBands.add(cf.properties.employeeBand);
     }
 
     for (const ind of ALL_COMPANY_INDUSTRIES) {
       assert.ok(seenIndustries.has(ind), `Missing industry ${ind}`);
-    }
-    for (const band of ALL_EMPLOYEE_BANDS) {
-      assert.ok(seenBands.has(band), `Missing employee band ${band}`);
     }
   });
 

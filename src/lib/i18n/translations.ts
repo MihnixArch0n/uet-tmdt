@@ -2,6 +2,7 @@ import type {
   CompanyEmployeeBand,
   CompanyIndustry,
   DataSourceKind,
+  GeocodePrecision,
   LayerKey,
   PoiCategory,
   RoadClass,
@@ -108,9 +109,13 @@ export interface TranslationDictionary {
       companies: string;
       taxCode: string;
       industry: string;
+      legalType: string;
+      mainIndustry: string;
       employeeBand: string;
       revenueBand: string;
       foundedYear: string;
+      geocodePrecision: string;
+      sourceRef: string;
       status: string;
       active: string;
       category: string;
@@ -180,6 +185,7 @@ export interface TranslationDictionary {
   poiCategories: Record<PoiCategory, string>;
   companyIndustries: Record<CompanyIndustry, string>;
   employeeBands: Record<CompanyEmployeeBand, string>;
+  geocodePrecisions: Record<GeocodePrecision, string>;
   sourceBadges: Record<DataSourceKind, string>;
 }
 
@@ -231,7 +237,7 @@ export const translations: Record<Language, TranslationDictionary> = {
         },
         companies: {
           label: 'Hệ sinh thái doanh nghiệp',
-          description: '300 doanh nghiệp phân loại theo ngành nghề và quy mô nhân sự',
+          description: 'Doanh nghiệp chính thức phân loại theo ngành nghề & hồ sơ đăng ký',
         },
       },
       populationModeLabel: 'Hiển thị lớp dân số',
@@ -309,9 +315,13 @@ export const translations: Record<Language, TranslationDictionary> = {
         companies: 'Tổng doanh nghiệp',
         taxCode: 'Mã số thuế',
         industry: 'Ngành nghề',
+        legalType: 'Loại hình pháp lý',
+        mainIndustry: 'Ngành chính (VSIC)',
         employeeBand: 'Quy mô nhân sự',
         revenueBand: 'Nhóm doanh thu',
         foundedYear: 'Năm thành lập',
+        geocodePrecision: 'Độ chính xác tọa độ',
+        sourceRef: 'Nguồn đối chiếu',
         status: 'Trạng thái',
         active: 'Đang hoạt động',
         category: 'Nhóm chính',
@@ -405,6 +415,12 @@ export const translations: Record<Language, TranslationDictionary> = {
       medium: 'Vừa (50–249)',
       large: 'Lớn (250+)',
     },
+    geocodePrecisions: {
+      exact: 'Chính xác (số nhà)',
+      street: 'Cấp tuyến đường',
+      industrial_zone: 'Khu / Cụm công nghiệp',
+      ward: 'Tâm phường/xã',
+    },
     sourceBadges: {
       official: 'Chính thức',
       mock: 'Mẫu',
@@ -457,7 +473,7 @@ export const translations: Record<Language, TranslationDictionary> = {
         },
         companies: {
           label: 'Companies Ecosystem',
-          description: '300 active businesses by industry and employee band',
+          description: 'Official active businesses by industry & registry metadata',
         },
       },
       populationModeLabel: 'Population render mode',
@@ -535,9 +551,13 @@ export const translations: Record<Language, TranslationDictionary> = {
         companies: 'Total companies',
         taxCode: 'Tax code',
         industry: 'Industry',
+        legalType: 'Legal type',
+        mainIndustry: 'Main industry (VSIC)',
         employeeBand: 'Employee band',
         revenueBand: 'Revenue band',
         foundedYear: 'Founded',
+        geocodePrecision: 'Geocode precision',
+        sourceRef: 'Source reference',
         status: 'Status',
         active: 'Active',
         category: 'Category',
@@ -630,6 +650,12 @@ export const translations: Record<Language, TranslationDictionary> = {
       small: 'Small (10–49)',
       medium: 'Medium (50–249)',
       large: 'Large (250+)',
+    },
+    geocodePrecisions: {
+      exact: 'Exact (street address)',
+      street: 'Street level',
+      industrial_zone: 'Industrial zone',
+      ward: 'Ward centroid',
     },
     sourceBadges: {
       official: 'Official',

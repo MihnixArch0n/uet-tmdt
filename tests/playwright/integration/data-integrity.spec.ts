@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import * as turf from '@turf/turf';
 import { ACTIVE_PROVINCE } from '@/config/province';
 import type { MarketSearchEntry, SearchEntityType } from '@/types/boundaries';
 import {
@@ -81,15 +82,33 @@ test.describe('Static 6-layer data integrity (HTTP 200 & schema)', () => {
     expect(seenPoiSources.has('official')).toBe(true);
     expect(seenPoiSources.has('mock')).toBe(true);
 
-    // Layer 6: companies (7 industries, 4 bands)
+    // Layer 6: official companies (unique taxCode, 7 industries, valid optional employeeBand, 100% inside ward)
     expect(companies.features.length).toBeGreaterThan(0);
-    const seenIndustries = new Set(companies.features.map((c) => c.properties.industry));
-    const seenBands = new Set(companies.features.map((c) => c.properties.employeeBand));
+    const wardByCode = new Map(wards.features.map((w) => [w.properties.code, w]));
+    const seenIndustries = new Set<string>();
+    const seenTaxCodes = new Set<string>();
+    for (const cf of companies.features) {
+      expect(cf.properties.dataSource).toBe('official');
+      const taxCode = (cf.properties.taxCode ?? '').trim();
+      expect(taxCode.length).toBeGreaterThan(0);
+      expect(seenTaxCodes.has(taxCode), `Duplicate taxCode ${taxCode}`).toBe(false);
+      seenTaxCodes.add(taxCode);
+      seenIndustries.add(cf.properties.industry);
+      if (cf.properties.employeeBand != null) {
+        expect((ALL_EMPLOYEE_BANDS as readonly string[]).includes(cf.properties.employeeBand)).toBe(
+          true,
+        );
+      }
+      const ward = wardByCode.get(cf.properties.wardCode);
+      expect(ward, `Missing ward ${cf.properties.wardCode} for company ${cf.properties.id}`).toBeDefined();
+      const inside = turf.booleanPointInPolygon(
+        turf.point(cf.geometry.coordinates as [number, number]),
+        ward as unknown as Parameters<typeof turf.booleanPointInPolygon>[1],
+      );
+      expect(inside, `Company ${cf.properties.id} outside ward ${cf.properties.wardCode}`).toBe(true);
+    }
     for (const ind of ALL_COMPANY_INDUSTRIES) {
       expect(seenIndustries.has(ind)).toBe(true);
-    }
-    for (const band of ALL_EMPLOYEE_BANDS) {
-      expect(seenBands.has(band)).toBe(true);
     }
 
     // Search index (all 5 entity types)

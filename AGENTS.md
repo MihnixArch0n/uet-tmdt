@@ -43,7 +43,7 @@ All data structures conform to `src/types/market.ts` and `src/types/boundaries.t
 | `public/data/roads.geojson` | Layer 3: Road network (`arterial`, `street`, `alley`) | `mock` |
 | `public/data/pois.geojson` | Layer 4: 6 POI categories (`retail`, `logistics`, `fnb`, `education`, `healthcare`, `tourism_service`) | `official` (47 OSM) + `mock` (180) |
 | `public/data/ward_demographics.json` | Layer 5: 1 province aggregate (GSO 2025 `official`) + 40 ward records (`mock`) | `official` (province) + `mock` (wards) |
-| `public/data/companies.geojson` | Layer 6: Companies across 7 industries & 4 employee bands | `mock` |
+| `public/data/companies.geojson` | Layer 6: Official real Huế companies across 7 industries (unique `taxCode`, nullable `employeeBand`/`revenueBand`/`foundedYear`, enriched registry metadata) | `official` |
 | `public/data/search_index.json` | Local Fuse.js index covering `province`, `ward`, `company`, `poi`, `road` | Derived |
 
 ### Mock Data Generator & Real-Data Drop-In Workflow
@@ -56,6 +56,7 @@ All data structures conform to `src/types/market.ts` and `src/types/boundaries.t
   node scripts/generate-province-mock.mjs --province=<code> --write-config
   ```
 - **Real-data drop-in:** Replace any of the 7 files in `public/data/` with real data conforming to `src/types/market.ts` (preserving matching `code` / `wardCode` foreign keys) and mark records with `dataSource: "official"` — no code changes required.
+- **Official Layer 6 preservation:** When `/home/hplab/nocow/proj_clones/web/data/layer6/companies_<code>_official.geojson` (or `companies_hue_official.geojson` for `"46"`) exists, `scripts/generate-province-mock.mjs` loads and spatially verifies those official records instead of overwriting them with mock companies.
 
 ---
 

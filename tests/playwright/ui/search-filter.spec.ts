@@ -1,5 +1,13 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { expect, test } from '../fixtures/app.fixture';
 import { DashboardPage } from '../pages/DashboardPage';
+
+const companiesCount = String(
+  JSON.parse(
+    fs.readFileSync(path.join(process.cwd(), 'public', 'data', 'companies.geojson'), 'utf8'),
+  ).features.length,
+);
 
 test.describe('Local SearchBar & MarketResearchFilterPanel', () => {
   test('searches across ward/POI/company/road entries and updates DetailDrawer', async ({
@@ -26,7 +34,7 @@ test.describe('Local SearchBar & MarketResearchFilterPanel', () => {
     await gotoApp('/');
 
     // Wait for initial layer counts to populate
-    await expect(dashboard.layerControlPanel).toContainText('300', { timeout: 10_000 });
+    await expect(dashboard.layerControlPanel).toContainText(companiesCount, { timeout: 10_000 });
     await expect(dashboard.layerControlPanel).toContainText('227', { timeout: 10_000 });
 
     await dashboard.filterToggleButton.click();

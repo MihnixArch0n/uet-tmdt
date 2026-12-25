@@ -18,7 +18,7 @@ public/data/
 ├── roads.geojson             # Layer 3: LineString road segments (arterial | street | alley)
 ├── pois.geojson              # Layer 4: Point POIs (official OSM + mock across 6 categories)
 ├── ward_demographics.json    # Layer 5: Province aggregate + 1:1 ward demographic records
-├── companies.geojson         # Layer 6: Point business/company records (7 industries, 4 employee bands)
+├── companies.geojson         # Layer 6: Official real Point business/company records (7 industries, enriched registry metadata)
 └── search_index.json         # Local Fuse.js index across province, wards, roads, POIs, companies
 ```
 
@@ -99,8 +99,12 @@ export type CompanyIndustry =
   | 'agriculture_fishery';
 
 export type CompanyEmployeeBand = 'micro' | 'small' | 'medium' | 'large';
+export type GeocodePrecision = 'exact' | 'street' | 'industrial_zone' | 'ward';
 ```
-- Fields: `id`, `name`, `taxCode`, `industry`, `employeeBand`, `revenueBand`, `foundedYear`, `address`, `wardCode`, `wardName`, `provinceCode`, `status: 'active'`, `dataSource: DataSourceKind`.
+- Required fields: `id`, `name`, `taxCode`, `industry`, `address`, `wardCode`, `wardName`, `provinceCode`, `status: 'active'`, `dataSource: DataSourceKind`.
+- Optional / nullable fields: `employeeBand?: CompanyEmployeeBand | null`, `revenueBand?: string | null`, `foundedYear?: number | null` (must remain `null`/omitted when not publicly disclosed — never fabricated or estimated).
+- Optional official registry metadata: `legalType?: string`, `mainIndustryCode?: string`, `mainIndustryName?: string`, `geocodePrecision?: GeocodePrecision`, `sourceUrl?: string`.
+- Active Huế (`code: "46"`) dataset provenance: **`official`** (real registry records with unique `taxCode`, 100% Point-in-Polygon containment inside assigned ward, all 7 industries covered).
 
 ### Local Search Index (`search_index.json`)
 - Array of `MarketSearchEntry` objects covering `'province' | 'ward' | 'company' | 'poi' | 'road'`, with accented and `normalizedName` unaccented strings for fast client-side Fuse.js matching.

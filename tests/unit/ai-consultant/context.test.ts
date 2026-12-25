@@ -244,6 +244,45 @@ describe('buildConsultationRegionContext (6-layer single-province)', () => {
     assert.equal(companyCtx.level, 'ward');
     assert.equal(companyCtx.code, '06673');
     assert.equal(companyCtx.companySummary.totalCompanies, 1);
+    assert.equal(companyCtx.companySummary.provenance, 'mock');
+  });
+
+  it('sets companySummary.provenance to official when all companies are official', () => {
+    const officialDatasets = {
+      ...SAMPLE_DATASETS,
+      companies: {
+        type: 'FeatureCollection' as const,
+        features: SAMPLE_DATASETS.companies.features.map((f) => ({
+          ...f,
+          properties: {
+            ...f.properties,
+            employeeBand: null,
+            revenueBand: null,
+            dataSource: 'official' as const,
+          },
+        })),
+      },
+    };
+
+    const provCtx = buildConsultationRegionContext({
+      selectedEntity: null,
+      datasets: officialDatasets,
+      language: 'vi',
+    });
+    assert.equal(provCtx.companySummary.provenance, 'official');
+
+    const wardCtx = buildConsultationRegionContext({
+      selectedEntity: { type: 'ward', code: '06673', name: 'Phường Hạ Long' },
+      datasets: officialDatasets,
+      language: 'vi',
+    });
+    assert.equal(wardCtx.companySummary.provenance, 'official');
+    assert.deepEqual(wardCtx.companySummary.byEmployeeBand, {
+      micro: 0,
+      small: 0,
+      medium: 0,
+      large: 0,
+    });
   });
 
   it('builds deterministic session keys including attached site evaluation fingerprint', () => {

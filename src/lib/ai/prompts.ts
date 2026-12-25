@@ -54,9 +54,14 @@ function serializeContextBlock(
     (ind) => `${getCompanyIndustryLabel(ind, language)}: ${companies.byIndustry[ind] ?? 0}`,
   ).join(', ');
 
-  const companyBandBreakdown = ALL_EMPLOYEE_BANDS.map(
-    (band) => `${getEmployeeBandLabel(band, language)}: ${companies.byEmployeeBand[band] ?? 0}`,
-  ).join(', ');
+  const hasEmployeeBands = Object.values(companies.byEmployeeBand).some((n) => n > 0);
+  const companyBandLine = hasEmployeeBands
+    ? `- By Employee Band: ${ALL_EMPLOYEE_BANDS.filter((band) => (companies.byEmployeeBand[band] ?? 0) > 0)
+        .map((band) => `${getEmployeeBandLabel(band, language)}: ${companies.byEmployeeBand[band]}`)
+        .join(', ')}`
+    : language === 'vi'
+    ? `- Quy mô nhân sự: Chưa công bố công khai`
+    : `- Employee band: Not publicly disclosed`;
 
   const lines = [
     `[LAYER 1 & 2 — ADMINISTRATIVE SCOPE]`,
@@ -93,7 +98,7 @@ function serializeContextBlock(
     `[LAYER 6 — BUSINESS ECOSYSTEM / COMPANIES (${companies.provenance.toUpperCase()})]`,
     `- Total Active Companies: ${companies.totalCompanies}`,
     `- By Industry: ${companyIndustryBreakdown}`,
-    `- By Employee Band: ${companyBandBreakdown}`,
+    companyBandLine,
   ];
 
   if (siteEvaluation) {

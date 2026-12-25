@@ -19,6 +19,7 @@ import {
   ALL_ROAD_CLASSES,
   type CompanyEmployeeBand,
   type CompanyIndustry,
+  type DataSourceKind,
   type PoiCategory,
   type RoadClass,
   type SelectedEntity,
@@ -75,6 +76,13 @@ function normalizeDemographics(
     avgMonthlyIncome: raw.avgMonthlyIncome ?? null,
     provenance: raw.dataSource === 'official' ? 'official' : 'mock',
   };
+}
+
+function resolveCompanyProvenance(
+  features: ReadonlyArray<{ properties: { dataSource: DataSourceKind } }>,
+): 'official' | 'mock' | 'missing' {
+  if (features.length === 0) return 'missing';
+  return features.every((f) => f.properties.dataSource === 'official') ? 'official' : 'mock';
 }
 
 function resolveTargetWardCode(selectedEntity: SelectedEntity | null): string | null {
@@ -160,7 +168,9 @@ export function buildConsultationRegionContext(params: {
           totalCompanies: wardSummary.companyCount,
           byIndustry: wardSummary.companyCountsByIndustry,
           byEmployeeBand: wardSummary.companyCountsByBand,
-          provenance: wardSummary.companyCount > 0 ? 'mock' : 'missing',
+          provenance: resolveCompanyProvenance(
+            datasets.companies.features.filter((f) => f.properties.wardCode === wardCode),
+          ),
         },
         poiSummary: {
           totalPois: wardSummary.poiCount,
@@ -202,7 +212,7 @@ export function buildConsultationRegionContext(params: {
       totalCompanies: provSummary.totalCompanies,
       byIndustry: provSummary.companyCountsByIndustry,
       byEmployeeBand: provSummary.companyCountsByBand,
-      provenance: provSummary.totalCompanies > 0 ? 'mock' : 'missing',
+      provenance: resolveCompanyProvenance(datasets.companies.features),
     },
     poiSummary: {
       totalPois: provSummary.totalPois,

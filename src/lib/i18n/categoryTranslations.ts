@@ -1,6 +1,7 @@
 import type {
   CompanyEmployeeBand,
   CompanyIndustry,
+  GeocodePrecision,
   PoiCategory,
   RoadClass,
 } from '@/types/market';
@@ -14,8 +15,20 @@ export function getCompanyIndustryLabel(industry: CompanyIndustry, lang: Languag
   return translations[lang]?.companyIndustries[industry] ?? industry;
 }
 
-export function getEmployeeBandLabel(band: CompanyEmployeeBand, lang: Language): string {
+export function getEmployeeBandLabel(
+  band: CompanyEmployeeBand | null | undefined,
+  lang: Language,
+): string {
+  if (!band) return translations[lang]?.app.noData ?? '';
   return translations[lang]?.employeeBands[band] ?? band;
+}
+
+export function getGeocodePrecisionLabel(
+  precision: GeocodePrecision | null | undefined,
+  lang: Language,
+): string {
+  if (!precision) return translations[lang]?.app.noData ?? '';
+  return translations[lang]?.geocodePrecisions[precision] ?? precision;
 }
 
 export function getRoadClassLabel(roadClass: RoadClass, lang: Language): string {
