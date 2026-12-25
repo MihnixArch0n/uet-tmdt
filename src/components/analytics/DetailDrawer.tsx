@@ -1,394 +1,542 @@
 'use client';
 
+import React, { useEffect, useMemo, useState } from 'react';
 import {
-  Award,
   Building2,
-  ShoppingBag,
+  ChevronRight,
+  Compass,
+  Filter,
+  Home,
+  Landmark,
+  Loader2,
+  MapPin,
+  Route,
   Sparkles,
-  TrendingUp,
-  UserCheck,
   Users,
   Wallet,
   X,
 } from 'lucide-react';
+import {
+  ALL_ROAD_CLASSES,
+  type CompanyFeature,
+  type PoiFeature,
+  type ProvinceSummaryMetrics,
+  type WardSummaryMetrics,
+} from '@/types/market';
 import { useMapStore } from '@/store/useMapStore';
 import { useTranslation } from '@/lib/i18n/useTranslation';
-import { getLocalizedRegionName } from '@/lib/i18n/boundaryTranslations';
-import { translateCategoryName } from '@/lib/i18n/categoryTranslations';
-import { formatMetricValue } from '@/lib/ecommerceData';
-import { DemographicCharts } from './DemographicCharts';
-import { WardDetailView } from './WardDetailView';
 import {
-  asDemographicRecord,
-  computeCoreShoppers,
+  COMPANY_INDUSTRY_COLORS,
+  getCompanyIndustryLabel,
+  getPoiCategoryLabel,
+  getRoadClassLabel,
+  POI_CATEGORY_COLORS,
+  ROAD_CLASS_COLORS,
+} from '@/lib/i18n/categoryTranslations';
+import {
+  computeProvinceSummary,
+  computeWardSummary,
+  loadAllMarketDatasets,
+  type AllMarketDatasets,
+} from '@/lib/marketData';
+import {
+  AgeGenderCharts,
+  CompanyIndustryChart,
+  PoiCategoryChart,
+  TopWardsChart,
+} from './DemographicCharts';
+import {
+  CompanyDetailCard,
+  DataSourceBadge,
+  PoiDetailCard,
+  RoadDetailCard,
+} from './EntityDetailCards';
+import {
   formatAreaKm2,
   formatCount,
   formatCurrencyVnd,
+  formatDensity,
   formatPercent,
-  getMissingDataLabel,
-  isFiniteNumber,
+  formatRoadLengthKm,
 } from './demographicHelpers';
 
-/**
- * =============================================================================
- * SIDE DRAWER: Region Demographic & Market Inspector (Left Drawer)
- * Enforces 3-tier hierarchy (Country / Province / Ward) and the Strict
- * No-Fabrication Ward UI Policy (omits unavailable KPIs & Recharts at Ward tier).
- * =============================================================================
- */
+function KpiTile({
+  label,
+  value,
+  subValue,
+  icon,
+}: {
+  label: string;
+  value: string;
+  subValue?: string;
+  icon?: React.ReactNode;
+}) {
+  return (
+    <div className="rounded-xl border border-zinc-200/80 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-900/60 p-3 min-w-0">
+      <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400">
+        {icon}
+        <span className="truncate">{label}</span>
+      </div>
+      <div className="mt-1 text-base font-bold text-zinc-900 dark:text-zinc-100 tabular-nums truncate">
+        {value}
+      </div>
+      {subValue && (
+        <div className="text-[10px] text-zinc-500 dark:text-zinc-400 truncate mt-0.5">
+          {subValue}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function DetailDrawer() {
-  const selectedRegion = useMapStore((state) => state.selectedRegion);
-  const selectedDemographics = useMapStore((state) => state.selectedDemographics);
-  const selectedEcommerce = useMapStore((state) => state.selectedEcommerce);
-  const isCompareMode = useMapStore((state) => state.isCompareMode);
-  const setSelectedRegion = useMapStore((state) => state.setSelectedRegion);
-  const setAiModalOpen = useMapStore((state) => state.setAiModalOpen);
+  const selectedEntity = useMapStore((s) => s.selectedEntity);
+  const setSelectedEntity = useMapStore((s) => s.setSelectedEntity);
+  const clearSelectedEntity = useMapStore((s) => s.clearSelectedEntity);
+  const setFilters = useMapStore((s) => s.setFilters);
+  const flyTo = useMapStore((s) => s.flyTo);
+  const fitBounds = useMapStore((s) => s.fitBounds);
+  const setAiModalOpen = useMapStore((s) => s.setAiModalOpen);
 
   const { t, language } = useTranslation();
 
-  if (!selectedRegion || isCompareMode) return null;
+  const [datasets, setDatasets] = useState<AllMarketDatasets | null>(null);
+  const [loadFailed, setLoadFailed] = useState(false);
 
-  if (selectedRegion.level === 'ward') {
-    return <WardDetailView selectedRegion={selectedRegion} />;
-  }
+  const needsDatasets =
+    selectedEntity?.type === 'province' || selectedEntity?.type === 'ward';
+  const isLoading = needsDatasets && !datasets && !loadFailed;
 
-  const missingLabel = getMissingDataLabel(language);
-  const regionDisplayName = getLocalizedRegionName(selectedRegion, language);
+  useEffect(() => {
+    if (!selectedEntity || datasets) return;
+    let mounted = true;
+    loadAllMarketDatasets()
+      .then((data) => {
+        if (mounted) {
+          setDatasets(data);
+          setLoadFailed(false);
+        }
+      })
+      .catch((err) => {
+        console.error('Failed to load market datasets for drawer:', err);
+        if (mounted) setLoadFailed(true);
+      });
+    return () => {
+      mounted = false;
+    };
+  }, [selectedEntity, datasets]);
 
-  // ===========================================================================
-  // PROVINCE / COUNTRY VIEW (Official GSO 2025 + VECOM EBI 2026)
-  // ===========================================================================
-  const demoRecord = asDemographicRecord(selectedDemographics);
+  const provinceSummary: ProvinceSummaryMetrics | null = useMemo(() => {
+    if (selectedEntity?.type !== 'province' || !datasets) return null;
+    return computeProvinceSummary(datasets);
+  }, [selectedEntity, datasets]);
 
-  const displayLevel =
-    selectedRegion.level === 'country' ? t.drawer.levelCountry : t.drawer.levelProvince;
+  const wardSummary: WardSummaryMetrics | null = useMemo(() => {
+    if (selectedEntity?.type !== 'ward' || !datasets) return null;
+    return computeWardSummary(selectedEntity.code, datasets);
+  }, [selectedEntity, datasets]);
 
-  const { pct: coreShoppersPct, count: coreShoppersCount } = computeCoreShoppers(demoRecord);
+  const wardCompanies: CompanyFeature[] = useMemo(() => {
+    if (selectedEntity?.type !== 'ward' || !datasets) return [];
+    return datasets.companies.features.filter(
+      (c) => c.properties.wardCode === selectedEntity.code
+    );
+  }, [selectedEntity, datasets]);
 
-  const areaKm2Value = demoRecord?.areaKm2 ?? selectedRegion.areaKm2;
-  const hasArea = isFiniteNumber(areaKm2Value);
-  const hasPopulation = isFiniteNumber(demoRecord?.population);
-  const hasDensity = isFiniteNumber(demoRecord?.density);
-  const hasUrbanization = isFiniteNumber(demoRecord?.urbanizationRate);
-  const hasEbi = isFiniteNumber(selectedEcommerce?.ebiScore);
-  const hasEbiRank = isFiniteNumber(selectedEcommerce?.ebiRank);
-  const hasOrders = isFiniteNumber(selectedEcommerce?.monthlyOnlineOrders);
-  const hasAov = isFiniteNumber(selectedEcommerce?.avgOrderValue);
-  const hasAvgIncome = isFiniteNumber(selectedEcommerce?.avgMonthlyIncome);
-  const hasTotalRetailSales = isFiniteNumber(selectedEcommerce?.totalRetailSales);
+  const wardPois: PoiFeature[] = useMemo(() => {
+    if (selectedEntity?.type !== 'ward' || !datasets) return [];
+    return datasets.pois.features.filter(
+      (p) => p.properties.wardCode === selectedEntity.code
+    );
+  }, [selectedEntity, datasets]);
 
-  const subIndices = selectedEcommerce?.ebiSubIndices;
-  const hasSubIndices = Boolean(
-    subIndices &&
-      (isFiniteNumber(subIndices.humanResourcesInfra) ||
-        isFiniteNumber(subIndices.b2c) ||
-        isFiniteNumber(subIndices.b2b))
-  );
+  if (!selectedEntity) return null;
+
+  const handleJumpToWard = async (wardCode: string) => {
+    const loaded = datasets ?? (await loadAllMarketDatasets());
+    if (!datasets) setDatasets(loaded);
+    const wf = loaded.wards.features.find((w) => w.properties.code === wardCode);
+    if (!wf) return;
+    setSelectedEntity({
+      type: 'ward',
+      code: wf.properties.code,
+      name: wf.properties.name,
+      unitType: wf.properties.unitType,
+      areaKm2: wf.properties.areaKm2,
+    });
+    if (wf.properties.bbox) fitBounds(wf.properties.bbox, { duration: 850 });
+    else if (wf.properties.center) flyTo(wf.properties.center, 12.6);
+  };
+
+  const handleSelectCompany = (cf: CompanyFeature) => {
+    const coords: [number, number] = [cf.geometry.coordinates[0], cf.geometry.coordinates[1]];
+    setSelectedEntity({
+      type: 'company',
+      id: cf.properties.id,
+      name: cf.properties.name,
+      properties: cf.properties,
+      coordinates: coords,
+    });
+    flyTo(coords, 15.2);
+  };
+
+  const handleSelectPoi = (pf: PoiFeature) => {
+    const coords: [number, number] = [pf.geometry.coordinates[0], pf.geometry.coordinates[1]];
+    setSelectedEntity({
+      type: 'poi',
+      id: pf.properties.id,
+      name: pf.properties.name,
+      properties: pf.properties,
+      coordinates: coords,
+    });
+    flyTo(coords, 15.2);
+  };
+
+  const badgeIcon = (() => {
+    switch (selectedEntity.type) {
+      case 'province':
+        return <Compass className="w-3 h-3 text-indigo-500" />;
+      case 'ward':
+        return <Landmark className="w-3 h-3 text-emerald-500" />;
+      case 'company':
+        return <Building2 className="w-3 h-3 text-violet-500" />;
+      case 'poi':
+        return <MapPin className="w-3 h-3 text-amber-500" />;
+      case 'road':
+        return <Route className="w-3 h-3 text-rose-500" />;
+    }
+  })();
+
+  const sourceKind =
+    selectedEntity.type === 'company' ||
+    selectedEntity.type === 'poi' ||
+    selectedEntity.type === 'road'
+      ? selectedEntity.properties.dataSource
+      : selectedEntity.type === 'province'
+        ? provinceSummary?.demographics?.dataSource
+        : wardSummary?.demographics?.dataSource;
 
   return (
     <aside
-      aria-label={regionDisplayName}
-      className="absolute top-4 bottom-4 left-4 w-[400px] max-w-[calc(100vw-2rem)] bg-white/95 dark:bg-zinc-900/95 backdrop-blur-md rounded-2xl shadow-2xl border border-zinc-200 dark:border-zinc-800 p-5 z-20 flex flex-col overflow-hidden transition-colors"
+      data-testid="detail-drawer"
+      aria-label={selectedEntity.name}
+      className="fixed sm:absolute top-[4.5rem] sm:top-4 bottom-3 sm:bottom-4 right-3 sm:right-4 w-[calc(100vw-1.5rem)] sm:w-[400px] lg:w-[420px] bg-white/95 dark:bg-zinc-900/95 backdrop-blur-md rounded-2xl shadow-2xl border border-zinc-200 dark:border-zinc-800 z-20 flex flex-col overflow-hidden transition-colors"
     >
       {/* Header */}
-      <div className="flex items-start justify-between gap-3 pb-3 border-b border-zinc-200 dark:border-zinc-800">
+      <div className="flex items-start justify-between gap-3 px-4 pt-4 pb-3 border-b border-zinc-200 dark:border-zinc-800 shrink-0">
         <div className="min-w-0">
-          <div className="flex items-center gap-2 flex-wrap">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-950/60 px-2 py-0.5 rounded border border-indigo-100 dark:border-indigo-900/50">
-              {displayLevel}
+          <div className="flex items-center gap-1.5 flex-wrap">
+            <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-950/60 px-2 py-0.5 rounded border border-indigo-100 dark:border-indigo-900/50">
+              {badgeIcon}
+              <span>{t.drawer.entityLabels[selectedEntity.type]}</span>
             </span>
-            <span className="text-[10px] font-mono text-zinc-500 dark:text-zinc-400 bg-zinc-100 dark:bg-zinc-800 px-1.5 py-0.5 rounded">
-              {selectedRegion.code}
-            </span>
-            {hasEbiRank && (
-              <span
-                title={t.drawer.ebiRank}
-                className="inline-flex items-center gap-1 text-[10px] font-bold text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/60 px-1.5 py-0.5 rounded border border-amber-200/80 dark:border-amber-800/60"
-              >
-                <Award className="w-3 h-3 shrink-0" />
-                <span>#{selectedEcommerce!.ebiRank}/34</span>
+            {(selectedEntity.type === 'province' || selectedEntity.type === 'ward') && (
+              <span className="text-[10px] font-mono text-zinc-500 dark:text-zinc-400 bg-zinc-100 dark:bg-zinc-800 px-1.5 py-0.5 rounded">
+                {selectedEntity.code}
               </span>
             )}
+            {sourceKind && <DataSourceBadge source={sourceKind} />}
           </div>
-          <h2 className="text-lg font-bold text-zinc-900 dark:text-zinc-100 mt-1.5 truncate">
-            {regionDisplayName}
+          <h2 className="text-base font-bold text-zinc-900 dark:text-zinc-100 mt-1.5 leading-snug break-words">
+            {selectedEntity.name}
           </h2>
-          {hasArea && (
+          {selectedEntity.type === 'ward' && selectedEntity.unitType && (
             <p className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-0.5">
-              {t.drawer.areaKm2}:{' '}
-              <span className="font-medium text-zinc-700 dark:text-zinc-300 tabular-nums">
-                {formatAreaKm2(areaKm2Value, language)}
-              </span>
+              {selectedEntity.unitType}
+              {wardSummary ? ` · ${formatAreaKm2(wardSummary.areaKm2, language)}` : ''}
             </p>
           )}
         </div>
         <button
           type="button"
-          onClick={() => setSelectedRegion(null)}
-          title={t.drawer.close}
+          data-testid="detail-drawer-close"
+          onClick={clearSelectedEntity}
           aria-label={t.drawer.close}
-          className="p-1.5 rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 cursor-pointer shrink-0"
+          className="p-1.5 rounded-xl text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 shrink-0 cursor-pointer"
         >
-          <X className="w-5 h-5" />
+          <X className="w-4 h-4" />
         </button>
       </div>
 
-      {/* Scrollable Metrics & Recharts Content */}
-      <div className="flex-1 overflow-y-auto pr-1 mt-3 space-y-4">
-        {/* Primary KPI Grid (Layer 2 + Layer 3 KPIs) */}
-        <div className="grid grid-cols-2 gap-2.5">
-          {/* Population & Density */}
-          <div className="bg-zinc-50 dark:bg-zinc-800/60 p-3 rounded-xl border border-zinc-100 dark:border-zinc-800">
-            <div className="flex items-center gap-1.5 text-zinc-500 dark:text-zinc-400 text-xs mb-1">
-              <Users className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
-              <span className="truncate">{t.drawer.population}</span>
-            </div>
-            <div
-              className={`font-bold ${
-                hasPopulation
-                  ? 'text-base text-zinc-900 dark:text-zinc-100'
-                  : 'text-xs text-zinc-400 italic'
-              }`}
-            >
-              {formatCount(demoRecord?.population, language)}
-            </div>
-            <div className="text-[10px] text-zinc-500 dark:text-zinc-400 mt-0.5">
-              {t.drawer.density}:{' '}
-              {hasDensity
-                ? `${formatCount(demoRecord?.density, language)} ${t.drawer.densityUnit}`
-                : missingLabel}
-            </div>
+      {/* Scrollable Body */}
+      <div className="flex-1 overflow-y-auto px-4 py-4 space-y-4">
+        {needsDatasets && isLoading && !datasets ? (
+          <div className="py-12 flex flex-col items-center justify-center gap-2 text-xs text-zinc-500 dark:text-zinc-400">
+            <Loader2 className="w-6 h-6 animate-spin text-indigo-500" />
+            <span>{t.app.loadingData}</span>
           </div>
+        ) : null}
 
-          {/* EBI Score & Orders */}
-          <div className="bg-zinc-50 dark:bg-zinc-800/60 p-3 rounded-xl border border-zinc-100 dark:border-zinc-800">
-            <div className="flex items-center justify-between gap-1 text-zinc-500 dark:text-zinc-400 text-xs mb-1">
-              <span className="flex items-center gap-1.5 min-w-0">
-                <TrendingUp className="w-3.5 h-3.5 text-amber-500 shrink-0" />
-                <span className="truncate">{t.drawer.ebiScore}</span>
-              </span>
-              {hasEbiRank && (
-                <span className="text-[10px] font-bold text-amber-600 dark:text-amber-400 shrink-0">
-                  #{selectedEcommerce!.ebiRank}/34
+        {/* ── PROVINCE VIEW ───────────────────────────────────────────── */}
+        {selectedEntity.type === 'province' && provinceSummary && (
+          <>
+            <div className="grid grid-cols-2 gap-2.5">
+              <KpiTile
+                icon={<Users className="w-3 h-3 text-indigo-500" />}
+                label={t.drawer.metrics.population}
+                value={formatCount(provinceSummary.demographics?.population, language)}
+                subValue={formatDensity(provinceSummary.demographics?.density, language)}
+              />
+              <KpiTile
+                icon={<Landmark className="w-3 h-3 text-emerald-500" />}
+                label={t.drawer.metrics.wards}
+                value={formatCount(provinceSummary.wardCount, language)}
+                subValue={formatAreaKm2(provinceSummary.areaKm2, language)}
+              />
+              <KpiTile
+                icon={<Building2 className="w-3 h-3 text-violet-500" />}
+                label={t.drawer.metrics.companies}
+                value={formatCount(provinceSummary.totalCompanies, language)}
+                subValue={`${formatCount(provinceSummary.demographics?.households, language)} ${
+                  language === 'vi' ? 'hộ' : 'hh'
+                }`}
+              />
+              <KpiTile
+                icon={<MapPin className="w-3 h-3 text-amber-500" />}
+                label={t.drawer.metrics.pois}
+                value={formatCount(provinceSummary.totalPois, language)}
+                subValue={`${provinceSummary.officialPoiCount} OSM · ${provinceSummary.mockPoiCount} ${t.sourceBadges.mock}`}
+              />
+              <KpiTile
+                icon={<Route className="w-3 h-3 text-rose-500" />}
+                label={t.drawer.metrics.roadLength}
+                value={formatRoadLengthKm(provinceSummary.totalRoadLengthKm, language)}
+                subValue={`${provinceSummary.totalRoads} ${t.layers.units.segments}`}
+              />
+              <KpiTile
+                icon={<Wallet className="w-3 h-3 text-teal-500" />}
+                label={t.drawer.metrics.avgIncome}
+                value={formatCurrencyVnd(provinceSummary.demographics?.avgMonthlyIncome, language)}
+                subValue={`${t.drawer.metrics.urbanization}: ${formatPercent(
+                  provinceSummary.demographics?.urbanizationRate,
+                  language
+                )}`}
+              />
+            </div>
+
+            <TopWardsChart
+              topWards={provinceSummary.topWardsByPopulation}
+              onSelectWard={(code) => void handleJumpToWard(code)}
+            />
+
+            <CompanyIndustryChart counts={provinceSummary.companyCountsByIndustry} />
+
+            <PoiCategoryChart counts={provinceSummary.poiCountsByCategory} />
+
+            <AgeGenderCharts demographics={provinceSummary.demographics} />
+          </>
+        )}
+
+        {/* ── WARD VIEW ───────────────────────────────────────────────── */}
+        {selectedEntity.type === 'ward' && wardSummary && (
+          <>
+            <div className="grid grid-cols-2 gap-2.5">
+              <KpiTile
+                icon={<Users className="w-3 h-3 text-indigo-500" />}
+                label={t.drawer.metrics.population}
+                value={formatCount(wardSummary.demographics?.population, language)}
+                subValue={formatDensity(wardSummary.demographics?.density, language)}
+              />
+              <KpiTile
+                icon={<Home className="w-3 h-3 text-sky-500" />}
+                label={t.drawer.metrics.households}
+                value={formatCount(wardSummary.demographics?.households, language)}
+                subValue={formatAreaKm2(wardSummary.areaKm2, language)}
+              />
+              <KpiTile
+                label={t.drawer.metrics.urbanization}
+                value={formatPercent(wardSummary.demographics?.urbanizationRate, language)}
+              />
+              <KpiTile
+                icon={<Wallet className="w-3 h-3 text-teal-500" />}
+                label={t.drawer.metrics.avgIncome}
+                value={formatCurrencyVnd(wardSummary.demographics?.avgMonthlyIncome, language)}
+              />
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setFilters({ wardCode: wardSummary.code })}
+              className="w-full h-9 px-3 rounded-xl border border-indigo-200 dark:border-indigo-800/80 bg-indigo-50/70 dark:bg-indigo-950/40 hover:bg-indigo-100/80 dark:hover:bg-indigo-950/70 text-indigo-700 dark:text-indigo-300 text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+            >
+              <Filter className="w-3.5 h-3.5" />
+              <span>{t.drawer.actions.filterByWard}</span>
+            </button>
+
+            {/* Local Road Network Summary */}
+            <div className="rounded-xl border border-zinc-200/80 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-900/60 p-3 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-[11px] font-bold uppercase tracking-wider text-zinc-600 dark:text-zinc-300 flex items-center gap-1.5">
+                  <Route className="w-3.5 h-3.5 text-rose-500" />
+                  <span>{language === 'vi' ? 'Mạng lưới đường nội bộ' : 'Local Road Network'}</span>
+                </h3>
+                <span className="text-xs font-mono font-bold text-zinc-900 dark:text-zinc-100 tabular-nums">
+                  {formatRoadLengthKm(wardSummary.roadLengthKm, language)}
                 </span>
-              )}
-            </div>
-            <div
-              className={`font-bold ${
-                hasEbi
-                  ? 'text-base text-zinc-900 dark:text-zinc-100'
-                  : 'text-xs text-zinc-400 italic'
-              }`}
-            >
-              {formatMetricValue(selectedEcommerce?.ebiScore, 'ebiScore', language)}
-            </div>
-            <div className="text-[10px] text-zinc-500 dark:text-zinc-400 mt-0.5">
-              {hasOrders
-                ? `${selectedEcommerce!.monthlyOnlineOrders} ${
-                    language === 'vi' ? 'đơn/người/tháng' : 'orders/user/mo'
-                  }`
-                : missingLabel}
-            </div>
-          </div>
-
-          {/* Core E-Commerce Shoppers (18-45: Gen Z + Working Age) */}
-          <div className="bg-zinc-50 dark:bg-zinc-800/60 p-3 rounded-xl border border-zinc-100 dark:border-zinc-800">
-            <div className="flex items-center justify-between gap-1 text-zinc-500 dark:text-zinc-400 text-xs mb-1">
-              <span className="flex items-center gap-1.5 min-w-0">
-                <UserCheck className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
-                <span className="truncate">
-                  {language === 'vi' ? 'Nhóm 18–45 tuổi' : 'Core Age 18–45'}
-                </span>
-              </span>
-            </div>
-            <div
-              className={`font-bold ${
-                coreShoppersPct !== null
-                  ? 'text-base text-indigo-600 dark:text-indigo-400'
-                  : 'text-xs text-zinc-400 italic'
-              }`}
-            >
-              {formatPercent(coreShoppersPct, language)}
-            </div>
-            <div className="text-[10px] text-zinc-500 dark:text-zinc-400 mt-0.5">
-              {coreShoppersCount !== null
-                ? `~${formatCount(coreShoppersCount, language)} ${
-                    language === 'vi' ? 'người' : 'ppl'
-                  }`
-                : missingLabel}
-            </div>
-          </div>
-
-          {/* Urbanization Rate */}
-          <div className="bg-zinc-50 dark:bg-zinc-800/60 p-3 rounded-xl border border-zinc-100 dark:border-zinc-800">
-            <div className="flex items-center gap-1.5 text-zinc-500 dark:text-zinc-400 text-xs mb-1">
-              <Building2 className="w-3.5 h-3.5 text-sky-500 shrink-0" />
-              <span className="truncate">
-                {language === 'vi' ? 'Tỷ lệ đô thị hóa' : 'Urbanization'}
-              </span>
-            </div>
-            <div
-              className={`font-bold ${
-                hasUrbanization
-                  ? 'text-base text-zinc-900 dark:text-zinc-100'
-                  : 'text-xs text-zinc-400 italic'
-              }`}
-            >
-              {formatPercent(demoRecord?.urbanizationRate, language)}
-            </div>
-            {hasUrbanization ? (
-              <div className="w-full h-1.5 bg-zinc-200 dark:bg-zinc-700 rounded-full overflow-hidden mt-1.5">
-                <div
-                  className="h-full bg-sky-500 rounded-full transition-all"
-                  style={{ width: `${Math.max(0, Math.min(demoRecord!.urbanizationRate!, 100))}%` }}
-                />
               </div>
-            ) : (
-              <div className="text-[10px] text-zinc-400 mt-0.5">{missingLabel}</div>
-            )}
-          </div>
-
-          {/* Average Monthly Income & AOV */}
-          <div className="bg-zinc-50 dark:bg-zinc-800/60 p-3 rounded-xl border border-zinc-100 dark:border-zinc-800">
-            <div className="flex items-center gap-1.5 text-zinc-500 dark:text-zinc-400 text-xs mb-1">
-              <Wallet className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
-              <span className="truncate">{t.drawer.avgIncome}</span>
-            </div>
-            <div
-              className={`font-bold ${
-                hasAvgIncome
-                  ? 'text-sm text-zinc-900 dark:text-zinc-100'
-                  : 'text-xs text-zinc-400 italic'
-              }`}
-            >
-              {formatMetricValue(selectedEcommerce?.avgMonthlyIncome, 'avgMonthlyIncome', language)}
-            </div>
-            <div className="text-[10px] text-zinc-500 dark:text-zinc-400 mt-0.5">
-              AOV:{' '}
-              {hasAov
-                ? formatCurrencyVnd(selectedEcommerce!.avgOrderValue, language)
-                : missingLabel}
-            </div>
-          </div>
-
-          {/* Total Retail Sales */}
-          <div className="bg-zinc-50 dark:bg-zinc-800/60 p-3 rounded-xl border border-zinc-100 dark:border-zinc-800">
-            <div className="flex items-center gap-1.5 text-zinc-500 dark:text-zinc-400 text-xs mb-1">
-              <ShoppingBag className="w-3.5 h-3.5 text-rose-500 shrink-0" />
-              <span className="truncate">{t.ecommerceMetrics.totalRetailSales}</span>
-            </div>
-            <div
-              className={`font-bold ${
-                hasTotalRetailSales
-                  ? 'text-sm text-zinc-900 dark:text-zinc-100'
-                  : 'text-xs text-zinc-400 italic'
-              }`}
-            >
-              {formatMetricValue(
-                selectedEcommerce?.totalRetailSales,
-                'totalRetailSales',
-                language
-              )}
-            </div>
-          </div>
-        </div>
-
-        {/* EBI 2026 Sub-Indices Breakdown Card */}
-        {hasSubIndices && subIndices && (
-          <div className="bg-zinc-50 dark:bg-zinc-800/40 p-3 rounded-xl border border-zinc-100 dark:border-zinc-800 space-y-2.5">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-semibold text-zinc-700 dark:text-zinc-300">
-                {t.drawer.ebiSubIndicesTitle}
-              </span>
-              {hasEbiRank && (
-                <span className="text-[10px] font-semibold text-amber-600 dark:text-amber-400">
-                  {t.drawer.ebiRank}: #{selectedEcommerce!.ebiRank}/34
-                </span>
-              )}
-            </div>
-            <div className="space-y-2">
-              {(
-                [
-                  {
-                    key: 'humanResourcesInfra',
-                    label: t.drawer.ebiSubHumanResourcesInfra,
-                    value: subIndices.humanResourcesInfra,
-                    barClass: 'bg-indigo-500',
-                  },
-                  {
-                    key: 'b2c',
-                    label: t.drawer.ebiSubB2c,
-                    value: subIndices.b2c,
-                    barClass: 'bg-amber-500',
-                  },
-                  {
-                    key: 'b2b',
-                    label: t.drawer.ebiSubB2b,
-                    value: subIndices.b2b,
-                    barClass: 'bg-emerald-500',
-                  },
-                ] as const
-              ).map((item) => {
-                const valid = isFiniteNumber(item.value);
-                const pct = valid ? Math.max(0, Math.min(100, item.value!)) : 0;
-                return (
-                  <div key={item.key} className="space-y-1">
-                    <div className="flex items-center justify-between text-[11px]">
-                      <span className="text-zinc-600 dark:text-zinc-400">{item.label}</span>
-                      <span className="font-bold text-zinc-900 dark:text-zinc-100 tabular-nums">
-                        {valid ? `${item.value!.toFixed(1)} / 100` : missingLabel}
-                      </span>
-                    </div>
-                    <div className="h-1.5 w-full rounded-full bg-zinc-200 dark:bg-zinc-700 overflow-hidden">
-                      <div
-                        className={`h-full rounded-full transition-all ${item.barClass}`}
-                        style={{ width: `${pct}%` }}
+              <div className="grid grid-cols-3 gap-1.5 text-center">
+                {ALL_ROAD_CLASSES.map((rc) => (
+                  <div
+                    key={rc}
+                    className="rounded-lg bg-white dark:bg-zinc-800/80 border border-zinc-200/70 dark:border-zinc-700/70 py-1.5 px-1"
+                  >
+                    <div className="flex items-center justify-center gap-1 text-[10px] text-zinc-500 dark:text-zinc-400">
+                      <span
+                        className="w-2.5 h-0.5 rounded-full"
+                        style={{ backgroundColor: ROAD_CLASS_COLORS[rc] }}
                       />
+                      <span className="truncate">{getRoadClassLabel(rc, language)}</span>
+                    </div>
+                    <div className="text-xs font-bold font-mono text-zinc-900 dark:text-zinc-100 tabular-nums mt-0.5">
+                      {wardSummary.roadCountsByClass[rc] ?? 0}
                     </div>
                   </div>
-                );
-              })}
+                ))}
+              </div>
             </div>
-          </div>
-        )}
 
-        {/* Top Online Categories Quick Tags */}
-        {selectedEcommerce?.topCategories && selectedEcommerce.topCategories.length > 0 && (
-          <div className="bg-zinc-50 dark:bg-zinc-800/40 p-3 rounded-xl border border-zinc-100 dark:border-zinc-800 space-y-2">
-            <div className="text-xs font-semibold text-zinc-700 dark:text-zinc-300">
-              {t.compare.topCategories}
-            </div>
-            <div className="flex flex-wrap gap-1.5">
-              {selectedEcommerce.topCategories.map((cat, idx) => (
-                <span
-                  key={`${cat.category}-${idx}`}
-                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-medium bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 text-zinc-700 dark:text-zinc-200"
-                >
-                  <span>{translateCategoryName(cat.category, language)}</span>
-                  <span className="text-indigo-600 dark:text-indigo-400 font-semibold">
-                    {isFiniteNumber(cat.marketShare) ? `${cat.marketShare}%` : missingLabel}
-                  </span>
+            <AgeGenderCharts demographics={wardSummary.demographics} />
+
+            {/* Companies in Ward */}
+            <div className="rounded-xl border border-zinc-200/80 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-900/60 overflow-hidden">
+              <div className="px-3 py-2.5 border-b border-zinc-200/70 dark:border-zinc-800 flex items-center justify-between">
+                <h3 className="text-[11px] font-bold uppercase tracking-wider text-zinc-600 dark:text-zinc-300 flex items-center gap-1.5">
+                  <Building2 className="w-3.5 h-3.5 text-violet-500" />
+                  <span>{t.drawer.metrics.companies}</span>
+                </h3>
+                <span className="text-[11px] font-mono font-bold text-violet-600 dark:text-violet-400">
+                  {wardCompanies.length}
                 </span>
-              ))}
+              </div>
+              {wardCompanies.length === 0 ? (
+                <div className="px-3 py-4 text-xs text-zinc-400 text-center">
+                  {t.app.noData}
+                </div>
+              ) : (
+                <div className="max-h-48 overflow-y-auto divide-y divide-zinc-100 dark:divide-zinc-800/80">
+                  {wardCompanies.map((cf) => (
+                    <button
+                      key={cf.properties.id}
+                      type="button"
+                      onClick={() => handleSelectCompany(cf)}
+                      className="w-full px-3 py-2 text-left hover:bg-white dark:hover:bg-zinc-800/70 flex items-center justify-between gap-2 transition-colors cursor-pointer"
+                    >
+                      <div className="min-w-0">
+                        <div className="text-xs font-medium text-zinc-900 dark:text-zinc-100 truncate">
+                          {cf.properties.name}
+                        </div>
+                        <div className="flex items-center gap-1.5 text-[10px] text-zinc-500 dark:text-zinc-400 truncate mt-0.5">
+                          <span
+                            className="w-2 h-2 rounded-full shrink-0"
+                            style={{
+                              backgroundColor: COMPANY_INDUSTRY_COLORS[cf.properties.industry],
+                            }}
+                          />
+                          <span className="truncate">
+                            {getCompanyIndustryLabel(cf.properties.industry, language)}
+                          </span>
+                        </div>
+                      </div>
+                      <ChevronRight className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
-          </div>
+
+            {/* POIs in Ward */}
+            <div className="rounded-xl border border-zinc-200/80 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-900/60 overflow-hidden">
+              <div className="px-3 py-2.5 border-b border-zinc-200/70 dark:border-zinc-800 flex items-center justify-between">
+                <h3 className="text-[11px] font-bold uppercase tracking-wider text-zinc-600 dark:text-zinc-300 flex items-center gap-1.5">
+                  <MapPin className="w-3.5 h-3.5 text-amber-500" />
+                  <span>{t.drawer.metrics.pois}</span>
+                </h3>
+                <span className="text-[11px] font-mono font-bold text-amber-600 dark:text-amber-400">
+                  {wardPois.length}
+                </span>
+              </div>
+              {wardPois.length === 0 ? (
+                <div className="px-3 py-4 text-xs text-zinc-400 text-center">
+                  {t.app.noData}
+                </div>
+              ) : (
+                <div className="max-h-48 overflow-y-auto divide-y divide-zinc-100 dark:divide-zinc-800/80">
+                  {wardPois.map((pf) => (
+                    <button
+                      key={pf.properties.id}
+                      type="button"
+                      onClick={() => handleSelectPoi(pf)}
+                      className="w-full px-3 py-2 text-left hover:bg-white dark:hover:bg-zinc-800/70 flex items-center justify-between gap-2 transition-colors cursor-pointer"
+                    >
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-xs font-medium text-zinc-900 dark:text-zinc-100 truncate">
+                            {pf.properties.name}
+                          </span>
+                          {pf.properties.dataSource === 'official' && (
+                            <span className="text-[9px] font-semibold px-1 py-0 rounded bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 shrink-0">
+                              OSM
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-1.5 text-[10px] text-zinc-500 dark:text-zinc-400 truncate mt-0.5">
+                          <span
+                            className="w-2 h-2 rounded-full shrink-0"
+                            style={{
+                              backgroundColor: POI_CATEGORY_COLORS[pf.properties.category],
+                            }}
+                          />
+                          <span className="truncate">
+                            {getPoiCategoryLabel(pf.properties.category, language)}
+                          </span>
+                        </div>
+                      </div>
+                      <ChevronRight className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          </>
         )}
 
-        {/* AI Strategic Consultation trigger button */}
+        {/* ── COMPANY / POI / ROAD VIEWS ──────────────────────────────── */}
+        {selectedEntity.type === 'company' && (
+          <CompanyDetailCard
+            properties={selectedEntity.properties}
+            coordinates={selectedEntity.coordinates}
+            onJumpToWard={(code) => void handleJumpToWard(code)}
+          />
+        )}
+
+        {selectedEntity.type === 'poi' && (
+          <PoiDetailCard
+            properties={selectedEntity.properties}
+            coordinates={selectedEntity.coordinates}
+            onJumpToWard={(code) => void handleJumpToWard(code)}
+          />
+        )}
+
+        {selectedEntity.type === 'road' && (
+          <RoadDetailCard
+            properties={selectedEntity.properties}
+            center={selectedEntity.center}
+            onJumpToWard={(code) => void handleJumpToWard(code)}
+          />
+        )}
+      </div>
+
+      {/* Footer CTA: Ask AI Consultant */}
+      <div className="px-4 py-3 border-t border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-900/80 shrink-0">
         <button
           type="button"
+          data-testid="drawer-ask-ai-btn"
           onClick={() => setAiModalOpen(true)}
-          className="w-full py-2.5 px-4 bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 text-white rounded-xl font-medium text-xs flex items-center justify-center gap-2 shadow-md shadow-indigo-500/20 transition-all cursor-pointer"
+          className="w-full h-10 px-4 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 text-white text-xs font-semibold shadow-sm flex items-center justify-center gap-2 transition-all cursor-pointer"
         >
           <Sparkles className="w-4 h-4 text-amber-300" />
-          <span>{t.drawer.askAi}</span>
+          <span>{t.drawer.actions.askAi}</span>
         </button>
-
-        {/* Recharts Demographic & Market Visualizations */}
-        <DemographicCharts
-          demographics={selectedDemographics}
-          ecommerce={selectedEcommerce}
-        />
       </div>
     </aside>
   );

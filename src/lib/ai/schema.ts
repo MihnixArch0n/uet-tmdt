@@ -11,8 +11,8 @@ import type {
 import type { Language } from '@/lib/i18n/translations';
 
 export const MAX_FOLLOWUP_TURNS = 10;
-export const MAX_USER_MESSAGES = MAX_FOLLOWUP_TURNS + 1; // index 0 initial report trigger + max 10 follow-up turns
-export const MAX_TOTAL_MESSAGES = MAX_USER_MESSAGES * 2 + 2; // allows 12th user turn (23 msgs) to surface MAX_TURNS_EXCEEDED while bounding total payload
+export const MAX_USER_MESSAGES = MAX_FOLLOWUP_TURNS + 1;
+export const MAX_TOTAL_MESSAGES = MAX_USER_MESSAGES * 2 + 2;
 export const MAX_FOLLOWUP_LENGTH = 500;
 export const MAX_ASSISTANT_MESSAGE_LENGTH = 16_000;
 export const MAX_ANALYZE_BODY_BYTES = 512 * 1024;
@@ -23,16 +23,19 @@ export const businessScenarioSchema = z.enum([
   'last_mile_logistics',
 ]);
 
-export const dataProvenanceSchema = z.enum(['official', 'estimated', 'missing']);
+export const dataProvenanceSchema = z.enum(['official', 'mock', 'missing']);
 
-export const adminLevelSchema = z.enum(['country', 'province', 'ward']);
+export const adminScopeLevelSchema = z.enum(['province', 'ward']);
 
 export const wardUnitTypeSchema = z.enum(['Phường', 'Xã', 'Đặc khu']);
+
+const nonNegativeInt = z.number().finite().int().nonnegative();
 
 export const consultationDemographicsSchema = z.object({
   areaKm2: z.number().finite().nonnegative().nullable().optional(),
   population: z.number().finite().nonnegative().nullable(),
   density: z.number().finite().nonnegative().nullable(),
+  households: z.number().finite().nonnegative().nullable(),
   genderRatio: z
     .object({
       male: z.number().finite().min(0).max(100).nullable(),
@@ -48,55 +51,70 @@ export const consultationDemographicsSchema = z.object({
     })
     .nullable(),
   urbanizationRate: z.number().finite().min(0).max(100).nullable(),
-  provenance: dataProvenanceSchema,
-  estimatedFields: z.array(z.string().trim().min(1).max(64)).max(20).optional(),
-});
-
-export const hotCategorySchema = z.object({
-  category: z.string().trim().min(1).max(120),
-  marketShare: z.number().finite().min(0).max(100),
-  growthRate: z.number().finite(),
-});
-
-export const ebiSubIndicesSchema = z.object({
-  humanResourcesInfra: z.number().finite().min(0).max(100).nullable(),
-  b2c: z.number().finite().min(0).max(100).nullable(),
-  b2b: z.number().finite().min(0).max(100).nullable(),
-});
-
-export const consultationEcommerceSchema = z.object({
-  ebiScore: z.number().finite().min(0).max(100).nullable(),
-  ebiRank: z.number().finite().int().min(1).max(34).nullable().optional(),
-  ebiSubIndices: ebiSubIndicesSchema.nullable().optional(),
   avgMonthlyIncome: z.number().finite().nonnegative().nullable(),
-  totalRetailSales: z.number().finite().nonnegative().nullable().optional(),
-  monthlyOnlineOrders: z.number().finite().nonnegative().nullable(),
-  avgOrderValue: z.number().finite().nonnegative().nullable(),
-  topCategories: z.array(hotCategorySchema).max(20).nullable(),
   provenance: dataProvenanceSchema,
-  estimatedFields: z.array(z.string().trim().min(1).max(64)).max(20).optional(),
+});
+
+export const consultationCompanySummarySchema = z.object({
+  totalCompanies: nonNegativeInt,
+  byIndustry: z.object({
+    manufacturing: nonNegativeInt,
+    trade_retail: nonNegativeInt,
+    logistics_port: nonNegativeInt,
+    tourism_hospitality: nonNegativeInt,
+    tech_services: nonNegativeInt,
+    construction_real_estate: nonNegativeInt,
+    agriculture_fishery: nonNegativeInt,
+  }),
+  byEmployeeBand: z.object({
+    micro: nonNegativeInt,
+    small: nonNegativeInt,
+    medium: nonNegativeInt,
+    large: nonNegativeInt,
+  }),
+  provenance: dataProvenanceSchema,
 });
 
 export const consultationPoiSummarySchema = z.object({
-  logisticsCount: z.number().finite().int().nonnegative().nullable(),
-  retailCount: z.number().finite().int().nonnegative().nullable(),
+  totalPois: nonNegativeInt,
+  byCategory: z.object({
+    retail: nonNegativeInt,
+    logistics: nonNegativeInt,
+    fnb: nonNegativeInt,
+    education: nonNegativeInt,
+    healthcare: nonNegativeInt,
+    tourism_service: nonNegativeInt,
+  }),
+  logisticsCount: nonNegativeInt,
+  retailCount: nonNegativeInt,
   hasPoiCoverage: z.boolean(),
+  officialCount: nonNegativeInt.optional(),
+  mockCount: nonNegativeInt.optional(),
+  provenance: dataProvenanceSchema,
+});
+
+export const consultationRoadSummarySchema = z.object({
+  totalSegments: nonNegativeInt,
+  totalLengthKm: z.number().finite().nonnegative(),
+  byClass: z.object({
+    arterial: nonNegativeInt,
+    street: nonNegativeInt,
+    alley: nonNegativeInt,
+  }),
   provenance: dataProvenanceSchema,
 });
 
 export const regionContextSchema = z.object({
   code: z.string().trim().min(1).max(64),
   name: z.string().trim().min(1).max(160),
-  level: adminLevelSchema,
-  parentCode: z.string().trim().min(1).max(64).optional(),
-  parentProvinceName: z.string().trim().min(1).max(160).optional(),
+  level: adminScopeLevelSchema,
   areaKm2: z.number().finite().nonnegative().nullable().optional(),
   unitType: wardUnitTypeSchema.optional(),
-  isWardParentReference: z.boolean().optional(),
-  isNationalFallback: z.boolean(),
+  parentProvinceName: z.string().trim().min(1).max(160).optional(),
   demographics: consultationDemographicsSchema,
-  ecommerce: consultationEcommerceSchema,
+  companySummary: consultationCompanySummarySchema,
   poiSummary: consultationPoiSummarySchema,
+  roadSummary: consultationRoadSummarySchema,
 });
 
 export const siteEvaluationSchema = z.object({
@@ -106,8 +124,12 @@ export const siteEvaluationSchema = z.object({
   ]),
   radiusKm: z.number().finite().positive().max(100),
   estimatedPopulation: z.number().finite().nonnegative(),
-  competitorCount: z.number().finite().int().nonnegative(),
-  logisticsHubCount: z.number().finite().int().nonnegative(),
+  competitorCount: nonNegativeInt,
+  logisticsHubCount: nonNegativeInt,
+  companyCount: nonNegativeInt,
+  roadLengthKm: z.number().finite().nonnegative(),
+  roadSegmentsCount: nonNegativeInt,
+  businessDensity: z.number().finite().nonnegative(),
   suitabilityScore: z.number().finite().min(0).max(100),
   isExclusionTriggered: z.boolean(),
 });
@@ -188,14 +210,14 @@ const consultantMetadataSchema = z.object({
 });
 
 function sanitizeMessageMetadata(
-  raw: unknown
+  raw: unknown,
 ): ConsultantMessageMetadata | undefined {
   const parsed = consultantMetadataSchema.safeParse(raw);
   return parsed.success ? parsed.data : undefined;
 }
 
 /**
- * Validates and normalizes POST /api/analyze request payloads per contracts/analyze-api.md.
+ * Validates and normalizes POST /api/analyze request payloads.
  */
 export function validateAnalyzeRequest(raw: unknown): AnalyzeValidationResult {
   const parsed = analyzeRequestSchema.safeParse(raw);

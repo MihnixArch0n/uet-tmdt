@@ -1,761 +1,639 @@
+import type {
+  CompanyEmployeeBand,
+  CompanyIndustry,
+  DataSourceKind,
+  LayerKey,
+  PoiCategory,
+  RoadClass,
+} from '@/types/market';
+
 export type Language = 'vi' | 'en';
 
 export interface TranslationDictionary {
-  nav: {
-    title: string;
-    badge: string;
+  app: {
+    name: string;
     subtitle: string;
-    aiConsultant: string;
-    langSwitch: string;
-    themeSwitch: string;
-    toggleTheme: string;
+    provinceLabel: string;
+    resetView: string;
+    lightMode: string;
+    darkMode: string;
+    loadingMap: string;
+    loadingData: string;
+    noData: string;
+  };
+  wemap: {
+    fallbackBadge: string;
+    fallbackNotice: string;
+    liveBadge: string;
+    dismiss: string;
+  };
+  layers: {
+    title: string;
+    subtitle: string;
+    showAll: string;
+    hideAll: string;
+    items: Record<LayerKey, { label: string; description: string }>;
+    populationModeLabel: string;
+    mode2d: string;
+    mode3d: string;
+    metricLabel: string;
+    metricDensity: string;
+    metricPopulation: string;
+    legendTitle: string;
+    legendLow: string;
+    legendHigh: string;
+    units: {
+      features: string;
+      wards: string;
+      segments: string;
+      points: string;
+      companies: string;
+    };
+  };
+  dataSource: {
+    label: string;
+    all: string;
+    official: string;
+    mock: string;
+    officialHint: string;
+    mockHint: string;
   };
   search: {
     placeholder: string;
     noResults: string;
-    quickAccess: string;
-  };
-  layers: {
-    panelTitle: string;
-    baseLayersGroup: string;
-    overlayLayersGroup: string;
-    boundary: string;
-    demographics: string;
-    ecommerce: string;
-    pois: string;
-    memberPrefix: string;
+    clear: string;
+    entityTypes: {
+      province: string;
+      ward: string;
+      company: string;
+      poi: string;
+      road: string;
+    };
   };
   filters: {
-    buttonLabel: string;
     title: string;
+    activeCount: string;
     reset: string;
-    minEbi: string;
-    maxEbi: string;
+    searchInput: string;
+    wardLabel: string;
+    allWards: string;
+    poiCategories: string;
+    companyIndustries: string;
+    employeeBands: string;
+    roadClasses: string;
     minPopulation: string;
-    minIncome: string;
-    maxIncome: string;
-    categories: string;
-    categoryLabels: Record<'F&B' | 'Fashion' | 'Tech' | 'FMCG', string>;
-    activeNotice: string;
-    matchCount: string;
-    emptyTitle: string;
-    emptyHint: string;
-    matchedRegions: string;
-  };
-  compare: {
-    buttonLabel: string;
-    title: string;
-    slotA: string;
-    slotB: string;
-    selectPlaceholder: string;
-    clickMapHint: string;
-    swap: string;
-    clear: string;
-    exit: string;
-    duplicateWarning: string;
-    levelMismatchWarning: string;
-    leaderBadge: string;
-    tieLabel: string;
-    topCategories: string;
-  };
-  ecommerceMetrics: {
-    label: string;
-    ebiScore: string;
-    avgMonthlyIncome: string;
-    totalRetailSales: string;
-    noData: string;
-  };
-  siteSelection: {
-    buttonLabel: string;
-    title: string;
-    evaluationTitle: string;
-    radiusLabel: string;
-    suitabilityScore: string;
-    estPopulation: string;
-    competitorPois: string;
-    demographicFit: string;
-    ebiFit: string;
-    logisticsFit: string;
-    clickPrompt: string;
-    analyzeWithAi: string;
-    close: string;
+    minDensity: string;
+    dataSource: string;
   };
   drawer: {
-    population: string;
-    density: string;
-    densityUnit: string;
-    ebiScore: string;
-    ebiRank: string;
-    ebiSubIndicesTitle: string;
-    ebiSubHumanResourcesInfra: string;
-    ebiSubB2c: string;
-    ebiSubB2b: string;
-    onlineGrowth: string;
-    avgIncome: string;
-    orderVolume: string;
-    areaKm2: string;
-    inspectParentProvince: string;
-    localPoisTitle: string;
-    zeroLocalPois: string;
-    parentProvinceLabel: string;
-    askAi: string;
-    chartsTitle: string;
-    channelsTitle: string;
     close: string;
-    levelCountry: string;
-    levelProvince: string;
-    levelWard: string;
-  };
-  charts: {
-    ageGroups: {
+    entityLabels: {
+      province: string;
+      ward: string;
+      company: string;
+      poi: string;
+      road: string;
+    };
+    metrics: {
+      area: string;
+      wards: string;
+      population: string;
+      density: string;
+      households: string;
+      urbanization: string;
+      avgIncome: string;
+      roads: string;
+      roadLength: string;
+      pois: string;
+      companies: string;
+      taxCode: string;
+      industry: string;
+      employeeBand: string;
+      revenueBand: string;
+      foundedYear: string;
+      status: string;
+      active: string;
+      category: string;
+      subCategory: string;
+      brand: string;
+      address: string;
+      ward: string;
+      roadClass: string;
+      lanes: string;
+      surface: string;
+    };
+    charts: {
+      ageDistribution: string;
+      genderRatio: string;
+      poiBreakdown: string;
+      companyIndustries: string;
+      companyBands: string;
+      topWards: string;
+      male: string;
+      female: string;
       under18: string;
-      age18_24: string;
-      age25_34: string;
-      age35_50: string;
-      above50: string;
+      genZ: string;
+      workingAge: string;
+      above45: string;
     };
-    channels: {
-      shopee: string;
-      tiktok: string;
-      lazada: string;
-      others: string;
+    actions: {
+      filterByWard: string;
+      zoomToEntity: string;
+      askAi: string;
     };
-    ageTitle: string;
-    channelTitle: string;
-    populationShare: string;
   };
-  legend: {
-    titleEbi: string;
-    titleDemographics: string;
-    low: string;
-    medium: string;
-    high: string;
-    warehouse: string;
-    mall: string;
+  site: {
+    toggle: string;
+    activeHint: string;
+    title: string;
+    scoreLabel: string;
+    population3km: string;
+    businessDensity: string;
+    roadLength: string;
+    pois: string;
+    companies: string;
+    competition: string;
+    excludedTitle: string;
+    excludedDesc: string;
+    clear: string;
+    ringLabels: {
+      ring1: string;
+      ring2: string;
+      ring3: string;
+    };
   };
-  aiDialog: {
+  ai: {
+    buttonLabel: string;
     title: string;
     subtitle: string;
-    currentRegion: string;
-    nationalName: string;
-    noRegionSelected: string;
-    selectPrompt: string;
-    systemContextTitle: string;
-    population: string;
-    density: string;
-    ebiScore: string;
-    avgIncome: string;
-    avgOrderValue: string;
-    logisticsPois: string;
-    retailPois: string;
-    noData: string;
-    tierCountry: string;
-    tierProvince: string;
-    tierWard: string;
-    ebiRank: string;
-    ebiSubHumanResourcesInfra: string;
-    ebiSubB2c: string;
-    ebiSubB2b: string;
-    scenarioSectionTitle: string;
-    scenarios: {
-      o2o_showroom: {
-        title: string;
-        description: string;
-        badge: string;
-      };
-      sme_retail: {
-        title: string;
-        description: string;
-        badge: string;
-      };
-      last_mile_logistics: {
-        title: string;
-        description: string;
-        badge: string;
-      };
-    };
-    siteSectionTitle: string;
-    siteAttachToggle: string;
-    siteDetachToggle: string;
-    siteOutOfRegionNote: string;
-    siteExclusionBadge: string;
-    siteScoreLabel: string;
-    sitePopulationLabel: string;
-    siteLogisticsLabel: string;
-    siteCompetitorsLabel: string;
-    requestAnalysis: string;
-    regenerateAnalysis: string;
+    promptPlaceholder: string;
+    analyze: string;
     analyzing: string;
-    reasoningStatus: string;
-    stopGeneration: string;
-    stoppedNotice: string;
-    copyReport: string;
-    copiedReport: string;
-    strategicReport: string;
-    readyPrompt: string;
-    fallbackModelTag: string;
-    fallbackModelTooltip: string;
-    fallbackBanners: {
-      offline: string;
-      unconfigured: string;
-      timeout: string;
-      rate_limited: string;
-      service_error: string;
-    };
-    retryLiveAi: string;
-    fallbackFollowUpDisabled: string;
-    followUpTitle: string;
-    suggestedQuestionsTitle: string;
-    suggestedQuestions: {
-      o2o_showroom: string[];
-      sme_retail: string[];
-      last_mile_logistics: string[];
-    };
-    followUpPlaceholder: string;
-    followUpSend: string;
-    followUpRemaining: string;
-    followUpLimitReached: string;
-    followUpTooLong: string;
-    followUpRetry: string;
-    errorTitle: string;
-    errorMessage: string;
     close: string;
-    mockControls: {
-      badge: string;
-      title: string;
-      hide: string;
-      shortcutHint: string;
-      appliesToBothHint: string;
-      outcomes: {
-        success: string;
-        model_failover: string;
-        service_error: string;
-        rate_limited: string;
-        unconfigured: string;
-        timeout: string;
-      };
-    };
+    fallbackBadge: string;
+    liveBadge: string;
+    contextSummary: string;
+    emptyState: string;
+    error: string;
   };
-  map: {
-    loading: string;
-  };
+  roadClasses: Record<RoadClass, string>;
+  poiCategories: Record<PoiCategory, string>;
+  companyIndustries: Record<CompanyIndustry, string>;
+  employeeBands: Record<CompanyEmployeeBand, string>;
+  sourceBadges: Record<DataSourceKind, string>;
 }
 
 export const translations: Record<Language, TranslationDictionary> = {
   vi: {
-    nav: {
-      title: 'Bản Đồ Số TMĐT',
-      badge: 'Bản Đồ Số GIS',
-      subtitle: 'Phân tích thị trường thương mại điện tử & hành vi khách hàng trên nền bản đồ số',
-      aiConsultant: 'Cố vấn AI',
-      langSwitch: 'Chuyển đổi ngôn ngữ',
-      themeSwitch: 'Giao diện Sáng / Tối',
-      toggleTheme: 'Chuyển chế độ giao diện',
+    app: {
+      name: 'AtlasIQ Market Research',
+      subtitle: 'GIS 6 lớp trên nền WeMap GL JS',
+      provinceLabel: 'Tỉnh/TP đang phân tích',
+      resetView: 'Về toàn tỉnh',
+      lightMode: 'Chế độ sáng',
+      darkMode: 'Chế độ tối',
+      loadingMap: 'Đang khởi tạo bản đồ WeMap...',
+      loadingData: 'Đang tải dữ liệu 6 lớp...',
+      noData: 'Chưa có dữ liệu',
     },
-    search: {
-      placeholder: 'Tìm kiếm 34 tỉnh thành, 3.321 phường xã...',
-      noResults: 'Không tìm thấy địa điểm phù hợp',
-      quickAccess: 'Địa điểm truy cập nhanh',
+    wemap: {
+      fallbackBadge: 'CartoDB Fallback',
+      fallbackNotice:
+        'Chưa cấu hình NEXT_PUBLIC_WEMAP_ACCESS_TOKEN. Bản đồ đang dùng nền CartoDB dự phòng và tìm kiếm cục bộ (0 lỗi 401).',
+      liveBadge: 'WeMap Live',
+      dismiss: 'Ẩn thông báo',
     },
     layers: {
-      panelTitle: 'Lớp Dữ Liệu Bản Đồ',
-      baseLayersGroup: 'Lớp bản đồ (chọn 1)',
-      overlayLayersGroup: 'Lớp phủ điểm',
-      boundary: 'Ranh giới hành chính',
-      demographics: 'Dân số & Nhân khẩu học',
-      ecommerce: 'Sức mua & Chỉ số EBI',
-      pois: 'Kho bãi & Điểm bán lẻ',
-      memberPrefix: 'TV',
+      title: 'Lớp dữ liệu (6 lớp)',
+      subtitle: 'Bật/tắt độc lập và đồng bộ theo style bản đồ',
+      showAll: 'Hiện tất cả',
+      hideAll: 'Ẩn tất cả',
+      items: {
+        provinceBoundary: {
+          label: 'Ranh giới tỉnh/TP',
+          description: 'Đường bao hành chính chính thức của khu vực nghiên cứu',
+        },
+        wardBoundaries: {
+          label: 'Ranh giới phường/xã',
+          description: '54 đơn vị hành chính cấp xã (Phường, Xã, Đặc khu)',
+        },
+        roads: {
+          label: 'Mạng lưới giao thông',
+          description: 'Tuyến trục chính, đường phố và ngõ nhánh (dữ liệu mẫu)',
+        },
+        pois: {
+          label: 'Điểm tiện ích & Logistics (POI)',
+          description: '40 điểm OSM chính thức + 180 điểm mẫu theo 6 nhóm ngành',
+        },
+        wardPopulation: {
+          label: 'Mật độ & dân số phường/xã',
+          description: 'Bản đồ nền 2D Choropleth hoặc cột nổi 3D theo dân số/mật độ',
+        },
+        companies: {
+          label: 'Hệ sinh thái doanh nghiệp',
+          description: '300 doanh nghiệp phân loại theo ngành nghề và quy mô nhân sự',
+        },
+      },
+      populationModeLabel: 'Hiển thị lớp dân số',
+      mode2d: '2D Choropleth',
+      mode3d: '3D Extrusion',
+      metricLabel: 'Chỉ tiêu',
+      metricDensity: 'Mật độ (người/km²)',
+      metricPopulation: 'Tổng dân số',
+      legendTitle: 'Chú giải bản đồ',
+      legendLow: 'Thấp',
+      legendHigh: 'Cao',
+      units: {
+        features: 'đối tượng',
+        wards: 'phường/xã',
+        segments: 'đoạn đường',
+        points: 'điểm',
+        companies: 'DN',
+      },
+    },
+    dataSource: {
+      label: 'Nguồn dữ liệu',
+      all: 'Tất cả nguồn',
+      official: 'Chính thức',
+      mock: 'Dữ liệu mẫu',
+      officialHint: 'Ranh giới hành chính & POI OSM chính thức',
+      mockHint: 'Dữ liệu mô phỏng đúng schema, sẵn sàng thay 1:1',
+    },
+    search: {
+      placeholder: 'Tìm phường/xã, đường, POI, doanh nghiệp...',
+      noResults: 'Không tìm thấy kết quả phù hợp',
+      clear: 'Xóa tìm kiếm',
+      entityTypes: {
+        province: 'Tỉnh/TP',
+        ward: 'Phường/Xã',
+        company: 'Doanh nghiệp',
+        poi: 'POI',
+        road: 'Tuyến đường',
+      },
     },
     filters: {
-      buttonLabel: 'Bộ lọc',
-      title: 'Tiêu Chí Lọc Thị Trường',
-      reset: 'Đặt lại bộ lọc',
-      minEbi: 'EBI tối thiểu',
-      maxEbi: 'EBI tối đa',
+      title: 'Bộ lọc đa tiêu chí',
+      activeCount: 'tiêu chí đang bật',
+      reset: 'Đặt lại',
+      searchInput: 'Từ khóa lọc nhanh',
+      wardLabel: 'Lọc theo phường/xã',
+      allWards: 'Toàn bộ phường/xã',
+      poiCategories: 'Nhóm POI',
+      companyIndustries: 'Ngành nghề doanh nghiệp',
+      employeeBands: 'Quy mô nhân sự',
+      roadClasses: 'Cấp đường giao thông',
       minPopulation: 'Dân số tối thiểu',
-      minIncome: 'Thu nhập tối thiểu (triệu/tháng)',
-      maxIncome: 'Thu nhập tối đa (triệu/tháng)',
-      categories: 'Ngành hàng tiềm năng',
-      categoryLabels: {
-        'F&B': 'Ẩm thực & F&B',
-        Fashion: 'Thời trang',
-        Tech: 'Công nghệ',
-        FMCG: 'Hàng tiêu dùng (FMCG)',
-      },
-      activeNotice: 'Đang áp dụng bộ lọc',
-      matchCount: '{matched} / {total} khu vực phù hợp',
-      emptyTitle: 'Không có khu vực nào phù hợp',
-      emptyHint: 'Hãy nới lỏng ngưỡng EBI, thu nhập hoặc chọn thêm ngành hàng.',
-      matchedRegions: 'Khu vực phù hợp',
-    },
-    compare: {
-      buttonLabel: 'So sánh',
-      title: 'So Sánh Hai Khu Vực',
-      slotA: 'Khu vực A',
-      slotB: 'Khu vực B',
-      selectPlaceholder: 'Chọn khu vực...',
-      clickMapHint: 'Nhấp trực tiếp trên bản đồ hoặc chọn từ danh sách',
-      swap: 'Đổi A ↔ B',
-      clear: 'Xóa',
-      exit: 'Thoát so sánh',
-      duplicateWarning: 'Vui lòng chọn hai khu vực khác nhau để so sánh.',
-      levelMismatchWarning: 'Lưu ý: Hai khu vực khác cấp hành chính — số liệu có thể chênh lệch theo quy mô.',
-      leaderBadge: 'Dẫn đầu',
-      tieLabel: 'Ngang bằng',
-      topCategories: 'Ngành hàng tiềm năng',
-    },
-    ecommerceMetrics: {
-      label: 'Chỉ số hiển thị',
-      ebiScore: 'Chỉ số TMĐT (EBI)',
-      avgMonthlyIncome: 'Thu nhập TB/người/tháng',
-      totalRetailSales: 'Tổng mức bán lẻ HH & DV',
-      noData: 'Chưa có dữ liệu',
-    },
-    siteSelection: {
-      buttonLabel: 'Chọn vị trí',
-      title: 'Công Cụ Đánh Giá Vị Trí',
-      evaluationTitle: 'Đánh giá vị trí (Bán kính {radius}km)',
-      radiusLabel: 'Bán kính phân tích vùng đệm',
-      suitabilityScore: 'Điểm số phù hợp:',
-      estPopulation: 'Dân số ước tính:',
-      competitorPois: 'Điểm kho/cửa hàng:',
-      demographicFit: 'Độ phù hợp nhân khẩu:',
-      ebiFit: 'Sức mua thị trường (EBI):',
-      logisticsFit: 'Thuận lợi giao vận:',
-      clickPrompt: 'Nhấp chuột vào một vị trí trên bản đồ để đánh giá điểm đặt mới.',
-      analyzeWithAi: 'Phân tích với Cố Vấn AI',
-      close: 'Đóng',
+      minDensity: 'Mật độ tối thiểu (người/km²)',
+      dataSource: 'Nguồn dữ liệu',
     },
     drawer: {
-      population: 'Dân số',
-      density: 'Mật độ',
-      densityUnit: 'người/km²',
-      ebiScore: 'Điểm số EBI',
-      ebiRank: 'Xếp hạng EBI 2026',
-      ebiSubIndicesTitle: 'Chỉ số thành phần EBI 2026',
-      ebiSubHumanResourcesInfra: 'Hạ tầng & Nhân lực',
-      ebiSubB2c: 'B2C',
-      ebiSubB2b: 'B2B',
-      onlineGrowth: 'Tăng trưởng online',
-      avgIncome: 'Thu nhập bình quân',
-      orderVolume: 'Sản lượng đơn hàng',
-      areaKm2: 'Diện tích',
-      inspectParentProvince: 'Xem thống kê cấp Tỉnh/Thành chủ quản',
-      localPoisTitle: 'Hạ tầng Logistics & Bán lẻ thực tế tại địa bàn',
-      zeroLocalPois: '0 điểm POI được ghi nhận trên OSM trong ranh giới phường/xã này',
-      parentProvinceLabel: 'Trực thuộc',
-      askAi: 'Hỏi AI Cố Vấn về khu vực này',
-      chartsTitle: 'Cơ cấu Độ tuổi & Nhân khẩu',
-      channelsTitle: 'Tỷ trọng Kênh mua sắm trực tuyến',
-      close: 'Đóng chi tiết',
-      levelCountry: 'Toàn quốc',
-      levelProvince: 'Tỉnh / Thành phố',
-      levelWard: 'Phường / Xã / Đặc khu',
-    },
-    charts: {
-      ageGroups: {
+      close: 'Đóng bảng chi tiết',
+      entityLabels: {
+        province: 'Tổng quan tỉnh/TP',
+        ward: 'Phường / Xã / Đặc khu',
+        company: 'Hồ sơ doanh nghiệp',
+        poi: 'Điểm POI / Tiện ích',
+        road: 'Đoạn tuyến giao thông',
+      },
+      metrics: {
+        area: 'Diện tích',
+        wards: 'Số phường/xã',
+        population: 'Dân số',
+        density: 'Mật độ dân số',
+        households: 'Số hộ gia đình',
+        urbanization: 'Tỷ lệ đô thị hóa',
+        avgIncome: 'Thu nhập TB/tháng',
+        roads: 'Số đoạn đường',
+        roadLength: 'Tổng chiều dài đường',
+        pois: 'Tổng số POI',
+        companies: 'Tổng doanh nghiệp',
+        taxCode: 'Mã số thuế',
+        industry: 'Ngành nghề',
+        employeeBand: 'Quy mô nhân sự',
+        revenueBand: 'Nhóm doanh thu',
+        foundedYear: 'Năm thành lập',
+        status: 'Trạng thái',
+        active: 'Đang hoạt động',
+        category: 'Nhóm chính',
+        subCategory: 'Phân loại phụ',
+        brand: 'Thương hiệu',
+        address: 'Địa chỉ',
+        ward: 'Đơn vị hành chính',
+        roadClass: 'Cấp đường',
+        lanes: 'Số làn xe',
+        surface: 'Mặt đường',
+      },
+      charts: {
+        ageDistribution: 'Cơ cấu nhóm tuổi',
+        genderRatio: 'Tỷ lệ giới tính',
+        poiBreakdown: 'Phân bố POI theo nhóm',
+        companyIndustries: 'Doanh nghiệp theo ngành',
+        companyBands: 'Doanh nghiệp theo quy mô',
+        topWards: 'Phường/xã đông dân nhất',
+        male: 'Nam',
+        female: 'Nữ',
         under18: 'Dưới 18',
-        age18_24: '18 - 24',
-        age25_34: '25 - 34',
-        age35_50: '35 - 50',
-        above50: 'Trên 50',
+        genZ: '18–25 (Gen Z)',
+        workingAge: '26–45',
+        above45: 'Trên 45',
       },
-      channels: {
-        shopee: 'Shopee',
-        tiktok: 'TikTok Shop',
-        lazada: 'Lazada',
-        others: 'Kênh khác',
+      actions: {
+        filterByWard: 'Lọc dữ liệu trong phường/xã này',
+        zoomToEntity: 'Phóng tới vị trí',
+        askAi: 'Phân tích bằng AI',
       },
-      ageTitle: 'Phân bổ độ tuổi khách hàng',
-      channelTitle: 'Thị phần sàn TMĐT',
-      populationShare: 'Tỷ lệ (%)',
     },
-    legend: {
-      titleEbi: 'Chỉ số Sức Mua & EBI',
-      titleDemographics: 'Mật độ Dân cư (người/km²)',
-      low: 'Thấp',
-      medium: 'Trung bình',
-      high: 'Cao / Rất cao',
-      warehouse: 'Kho / Bưu cục',
-      mall: 'TTTM / Siêu thị',
+    site: {
+      toggle: 'Đánh giá vị trí',
+      activeHint: 'Nhấp lên bản đồ để thả ghim phân tích 3 vòng đồng tâm (0–3 km)',
+      title: 'Phân tích 3 vòng đồng tâm (0–3 km)',
+      scoreLabel: 'Điểm tiềm năng',
+      population3km: 'Dân số tiếp cận (3 km)',
+      businessDensity: 'Mật độ doanh nghiệp',
+      roadLength: 'Chiều dài đường tiếp cận',
+      pois: 'Điểm POI hỗ trợ',
+      companies: 'Doanh nghiệp trong vùng',
+      competition: 'Cạnh tranh trực tiếp',
+      excludedTitle: 'Khu vực bị loại trừ',
+      excludedDesc: 'Dân số tiếp cận trong bán kính 3 km nhỏ hơn 5.000 người nên Điểm = 0.',
+      clear: 'Xóa ghim',
+      ringLabels: {
+        ring1: 'Vòng 1 (0–1 km)',
+        ring2: 'Vòng 2 (1–2 km)',
+        ring3: 'Vòng 3 (2–3 km)',
+      },
     },
-    aiDialog: {
-      title: 'Cố Vấn Chiến Lược AI TMĐT',
-      subtitle: 'Gemini 4 Hydrogen & Dự phòng • Khung Nhu cầu – Mong muốn – Sức cầu – Hành vi',
-      currentRegion: 'Khu vực mục tiêu',
-      nationalName: 'Việt Nam (Toàn quốc)',
-      noRegionSelected: 'Chưa chọn khu vực cụ thể trên bản đồ (đang dùng tổng quan toàn quốc)',
-      selectPrompt: 'Mẹo: Chọn một Tỉnh/Thành hoặc Phường/Xã trên bản đồ để nhận phân tích địa phương chi tiết hơn.',
-      systemContextTitle: 'Ngữ cảnh dữ liệu 4 lớp',
-      population: 'Dân số',
-      density: 'Mật độ',
-      ebiScore: 'Chỉ số EBI',
-      avgIncome: 'Thu nhập TB/tháng',
-      avgOrderValue: 'Giá trị đơn TB (AOV)',
-      logisticsPois: 'Hạ tầng Logistics',
-      retailPois: 'Điểm bán lẻ cạnh tranh',
-      noData: 'Chưa có dữ liệu',
-      tierCountry: 'Cấp Quốc gia',
-      tierProvince: 'Tỉnh / Thành phố',
-      tierWard: 'Phường / Xã / Đặc khu',
-      ebiRank: 'Xếp hạng EBI 2026',
-      ebiSubHumanResourcesInfra: 'Hạ tầng & Nhân lực',
-      ebiSubB2c: 'B2C',
-      ebiSubB2b: 'B2B',
-      scenarioSectionTitle: 'Chọn kịch bản kinh doanh mục tiêu',
-      scenarios: {
-        o2o_showroom: {
-          title: 'Showroom O2O / Trạm giao nhanh',
-          description: 'Tập trung chỉ số EBI, AOV, đơn hàng online & trải nghiệm đa kênh.',
-          badge: 'Mặc định',
-        },
-        sme_retail: {
-          title: 'Chuỗi bán lẻ SME (Mỹ phẩm, Thời trang, FMCG)',
-          description: 'Ưu tiên nhân khẩu trẻ (Gen Z), thu nhập & mật độ cạnh tranh.',
-          badge: 'Bán lẻ',
-        },
-        last_mile_logistics: {
-          title: 'Vận hành Logistics chặng cuối / Bưu cục',
-          description: 'Đối chiếu mật độ đơn hàng với vùng trũng bưu cục & kho trung chuyển.',
-          badge: 'Logistics',
-        },
-      },
-      siteSectionTitle: 'Điểm Đánh Giá Vị Trí Vòng Đồng Tâm (0–3km)',
-      siteAttachToggle: 'Đang đính kèm vào báo cáo AI',
-      siteDetachToggle: 'Đính kèm đánh giá vị trí',
-      siteOutOfRegionNote: 'Điểm đánh giá nằm ngoài khu vực đang chọn nên mặc định tách rời. Bạn có thể bật lại nếu muốn tham chiếu.',
-      siteExclusionBadge: 'Ngưỡng loại trừ (< 5.000 dân / Điểm = 0)',
-      siteScoreLabel: 'Điểm phù hợp',
-      sitePopulationLabel: 'Dân số 3km',
-      siteLogisticsLabel: 'Kho/Bưu cục 3km',
-      siteCompetitorsLabel: 'Đối thủ bán lẻ 3km',
-      requestAnalysis: 'Tạo Báo Cáo Chiến Lược',
-      regenerateAnalysis: 'Tạo lại báo cáo',
-      analyzing: 'Đang tổng hợp dữ liệu 4 lớp...',
-      reasoningStatus: 'Đang suy luận chiến lược...',
-      stopGeneration: 'Dừng tạo',
-      stoppedNotice: 'Đã dừng tạo báo cáo. Nội dung hiện tại được giữ nguyên.',
-      copyReport: 'Sao chép báo cáo',
-      copiedReport: 'Đã sao chép',
-      strategicReport: 'Báo Cáo Khuyến Nghị Chiến Lược',
-      readyPrompt: 'Kiểm tra ngữ cảnh dữ liệu bên trên và nhấn "Tạo Báo Cáo Chiến Lược" để AI phân tích.',
-      fallbackModelTag: 'Dự phòng',
-      fallbackModelTooltip: 'Tự động chuyển dự phòng từ {primary} để đảm bảo phản hồi liên tục',
-      fallbackBanners: {
-        offline: 'Trình duyệt đang ngoại tuyến — đang hiển thị báo cáo dự phòng từ dữ liệu thực tế.',
-        unconfigured: 'Chưa cấu hình khóa AI trực tuyến — đang hiển thị báo cáo dự phòng từ dữ liệu thực tế.',
-        timeout: 'Quá thời gian phản hồi AI — đã chuyển sang báo cáo dự phòng để không gián đoạn quyết định.',
-        rate_limited: 'Đã đạt giới hạn 5 yêu cầu/phút. Vui lòng thử lại sau {seconds}s. Đang hiển thị báo cáo dự phòng.',
-        service_error: 'Dịch vụ AI tạm thời gián đoạn — đang hiển thị báo cáo dự phòng tính toán từ dữ liệu khu vực.',
-      },
-      retryLiveAi: 'Thử lại AI trực tiếp',
-      fallbackFollowUpDisabled: 'Hỏi đáp nối tiếp tạm khóa ở chế độ dự phòng. Nhấn "Thử lại AI trực tiếp" để kích hoạt lại.',
-      followUpTitle: 'Hỏi đáp nối tiếp theo ngữ cảnh',
-      suggestedQuestionsTitle: 'Câu hỏi gợi ý cho kịch bản này',
-      suggestedQuestions: {
-        o2o_showroom: [
-          'Phân khúc giá và ngành hàng nào phù hợp nhất để trưng bày tại showroom O2O khu vực này?',
-          'Cần tối ưu bán kính giao nhanh 2 giờ và điểm nhận hàng như thế nào với hạ tầng hiện tại?',
-          'Những rủi ro lớn nhất cần kiểm chứng khi khảo sát thực địa cho mô hình O2O ở đây là gì?',
-        ],
-        sme_retail: [
-          'Mức giá bán lẻ nào phù hợp với nhóm khách hàng Gen Z và độ tuổi lao động tại khu vực này?',
-          'Rủi ro cạnh tranh lớn nhất khi mở cửa hàng bán lẻ SME ở đây là gì?',
-          'Nên định vị danh mục Mỹ phẩm, Thời trang hay FMCG để tối ưu biên lợi nhuận tại địa bàn này?',
-        ],
-        last_mile_logistics: [
-          'Khu vực này đang thừa hay thiếu điểm bưu cục/kho trung chuyển so với nhu cầu đơn hàng?',
-          'Quy mô điểm gửi hàng/trạm trung chuyển đề xuất và bán kính phục vụ tối ưu là bao nhiêu km?',
-          'Cần khảo sát thực địa những yếu tố giao thông, giờ cấm tải và mặt bằng nào trước khi thuê kho?',
-        ],
-      },
-      followUpPlaceholder: 'Đặt câu hỏi tiếp theo về khu vực này (tối đa 500 ký tự)...',
-      followUpSend: 'Gửi câu hỏi',
-      followUpRemaining: 'Còn {count}/10 lượt hỏi đáp',
-      followUpLimitReached: 'Đã đạt giới hạn tối đa 10 lượt hỏi đáp cho phiên tư vấn này.',
-      followUpTooLong: 'Câu hỏi vượt quá giới hạn 500 ký tự ({length}/500). Vui lòng rút gọn.',
-      followUpRetry: 'Thử gửi lại',
-      errorTitle: 'Thông báo kết nối',
-      errorMessage: 'Không thể hoàn tất yêu cầu AI. Dữ liệu trước đó vẫn được giữ nguyên.',
+    ai: {
+      buttonLabel: 'Tư vấn AI',
+      title: 'Chuyên gia Tư vấn Thị trường AI',
+      subtitle: 'Phân tích tổng hợp từ cả 6 lớp dữ liệu & điểm vị trí 3 vòng',
+      promptPlaceholder: 'VD: Đánh giá tiềm năng mở cửa hàng tiện lợi tại khu vực này...',
+      analyze: 'Phân tích ngay',
+      analyzing: 'Đang tổng hợp dữ liệu 6 lớp...',
       close: 'Đóng',
-      mockControls: {
-        badge: 'MOCK AI · AI_MODE=mock',
-        title: 'Kiểm thử kết quả & Fallback AI',
-        hide: 'Ẩn',
-        shortcutHint: 'Ctrl+Shift+M / ?aiDebug=1',
-        appliesToBothHint:
-          'Áp dụng cho cả báo cáo chính và câu hỏi nối tiếp (bỏ qua giới hạn 5 req/phút).',
-        outcomes: {
-          success: 'Thành công (Mock AI)',
-          model_failover: 'Model Failover (Dự phòng)',
-          service_error: 'Lỗi 503 (Service Error)',
-          rate_limited: 'Quá tải 429 (Rate Limit)',
-          unconfigured: 'Thiếu Key (Unconfigured)',
-          timeout: 'Timeout (~2.5s)',
-        },
-      },
+      fallbackBadge: 'Chế độ mô phỏng',
+      liveBadge: 'Gemini Live',
+      contextSummary: 'Ngữ cảnh dữ liệu gửi đi',
+      emptyState: 'Nhập câu hỏi hoặc nhấn "Phân tích ngay" để nhận khuyến nghị chiến lược.',
+      error: 'Không thể kết nối dịch vụ AI. Vui lòng thử lại.',
     },
-    map: {
-      loading: 'Đang khởi tạo bản đồ số MapLibre GL...',
+    roadClasses: {
+      arterial: 'Đường trục chính',
+      street: 'Đường phố',
+      alley: 'Ngõ / Hẻm',
+    },
+    poiCategories: {
+      retail: 'Bán lẻ & Siêu thị',
+      logistics: 'Kho vận & Bưu cục',
+      fnb: 'Ẩm thực & Cà phê',
+      education: 'Giáo dục',
+      healthcare: 'Y tế & Nhà thuốc',
+      tourism_service: 'Du lịch & Lưu trú',
+    },
+    companyIndustries: {
+      manufacturing: 'Sản xuất & Công nghiệp',
+      trade_retail: 'Thương mại & Bán lẻ',
+      logistics_port: 'Logistics & Cảng biển',
+      tourism_hospitality: 'Du lịch & Khách sạn',
+      tech_services: 'Công nghệ & Dịch vụ số',
+      construction_real_estate: 'Xây dựng & BĐS',
+      agriculture_fishery: 'Nông nghiệp & Thủy sản',
+    },
+    employeeBands: {
+      micro: 'Siêu nhỏ (< 10)',
+      small: 'Nhỏ (10–49)',
+      medium: 'Vừa (50–249)',
+      large: 'Lớn (250+)',
+    },
+    sourceBadges: {
+      official: 'Chính thức',
+      mock: 'Mẫu',
     },
   },
   en: {
-    nav: {
-      title: 'VN E-Commerce GIS',
-      badge: 'Digital Maps GIS',
-      subtitle: 'Spatial e-commerce market & consumer analytics powered by digital maps',
-      aiConsultant: 'AI Consultant',
-      langSwitch: 'Switch language',
-      themeSwitch: 'Light / Dark mode',
-      toggleTheme: 'Toggle theme mode',
+    app: {
+      name: 'AtlasIQ Market Research',
+      subtitle: '6-layer GIS powered by WeMap GL JS',
+      provinceLabel: 'Active province',
+      resetView: 'Reset province',
+      lightMode: 'Light mode',
+      darkMode: 'Dark mode',
+      loadingMap: 'Initializing WeMap canvas...',
+      loadingData: 'Loading 6 market layers...',
+      noData: 'No data',
     },
-    search: {
-      placeholder: 'Search 34 provinces, 3,321 wards...',
-      noResults: 'No matching location found',
-      quickAccess: 'Quick Access Locations',
+    wemap: {
+      fallbackBadge: 'CartoDB Fallback',
+      fallbackNotice:
+        'NEXT_PUBLIC_WEMAP_ACCESS_TOKEN is not set. Using CartoDB fallback basemap and local Fuse.js search (zero HTTP 401 errors).',
+      liveBadge: 'WeMap Live',
+      dismiss: 'Dismiss',
     },
     layers: {
-      panelTitle: 'Map Data Layers',
-      baseLayersGroup: 'Map Layer (single)',
-      overlayLayersGroup: 'Point Overlay',
-      boundary: 'Administrative Boundaries',
-      demographics: 'Demographics & Population',
-      ecommerce: 'Purchasing Power & EBI Score',
-      pois: 'Warehouses & Retail POIs',
-      memberPrefix: 'M',
+      title: 'Data Layers (6)',
+      subtitle: 'Toggle independently with automatic style.load re-hydration',
+      showAll: 'Show all',
+      hideAll: 'Hide all',
+      items: {
+        provinceBoundary: {
+          label: 'Province Boundary',
+          description: 'Official outer boundary of the active province',
+        },
+        wardBoundaries: {
+          label: 'Ward Boundaries',
+          description: '54 official wards, communes, and special zones',
+        },
+        roads: {
+          label: 'Road Network',
+          description: 'Arterial, street, and alley segments (mock dataset)',
+        },
+        pois: {
+          label: 'POIs & Logistics',
+          description: '40 official OSM POIs + 180 mock POIs across 6 categories',
+        },
+        wardPopulation: {
+          label: 'Ward Population',
+          description: '2D Choropleth or 3D extrusion by density/population',
+        },
+        companies: {
+          label: 'Companies Ecosystem',
+          description: '300 active businesses by industry and employee band',
+        },
+      },
+      populationModeLabel: 'Population render mode',
+      mode2d: '2D Choropleth',
+      mode3d: '3D Extrusion',
+      metricLabel: 'Metric',
+      metricDensity: 'Density (ppl/km²)',
+      metricPopulation: 'Population',
+      legendTitle: 'Map Legend',
+      legendLow: 'Low',
+      legendHigh: 'High',
+      units: {
+        features: 'features',
+        wards: 'wards',
+        segments: 'segments',
+        points: 'points',
+        companies: 'firms',
+      },
+    },
+    dataSource: {
+      label: 'Data source',
+      all: 'All sources',
+      official: 'Official',
+      mock: 'Mock',
+      officialHint: 'Official administrative boundaries & OSM POIs',
+      mockHint: 'Schema-matched mock records ready for 1:1 swap',
+    },
+    search: {
+      placeholder: 'Search wards, roads, POIs, companies...',
+      noResults: 'No matching entities found',
+      clear: 'Clear search',
+      entityTypes: {
+        province: 'Province',
+        ward: 'Ward',
+        company: 'Company',
+        poi: 'POI',
+        road: 'Road',
+      },
     },
     filters: {
-      buttonLabel: 'Filters',
-      title: 'Market Filter Criteria',
-      reset: 'Reset Filters',
-      minEbi: 'Min EBI Score',
-      maxEbi: 'Max EBI Score',
-      minPopulation: 'Minimum Population',
-      minIncome: 'Min Monthly Income (M VND)',
-      maxIncome: 'Max Monthly Income (M VND)',
-      categories: 'Potential Product Categories',
-      categoryLabels: {
-        'F&B': 'F&B',
-        Fashion: 'Fashion',
-        Tech: 'Tech',
-        FMCG: 'FMCG',
-      },
-      activeNotice: 'Filters are active',
-      matchCount: '{matched} / {total} regions match',
-      emptyTitle: 'No matching regions found',
-      emptyHint: 'Try relaxing your EBI, income, or category filter criteria.',
-      matchedRegions: 'Matched Regions',
-    },
-    compare: {
-      buttonLabel: 'Compare',
-      title: 'Two-Region Comparison',
-      slotA: 'Region A',
-      slotB: 'Region B',
-      selectPlaceholder: 'Select a region...',
-      clickMapHint: 'Click a region on the map or pick from the selector',
-      swap: 'Swap A ↔ B',
-      clear: 'Clear',
-      exit: 'Exit Compare',
-      duplicateWarning: 'Please select two distinct regions to compare.',
-      levelMismatchWarning: 'Note: Selected regions are at different administrative levels — scale may differ.',
-      leaderBadge: 'Leads',
-      tieLabel: 'Tie',
-      topCategories: 'Top Online Categories',
-    },
-    ecommerceMetrics: {
-      label: 'Active Metric',
-      ebiScore: 'E-Commerce Index (EBI)',
-      avgMonthlyIncome: 'Avg. Monthly Income',
-      totalRetailSales: 'Total Retail Sales',
-      noData: 'No data',
-    },
-    siteSelection: {
-      buttonLabel: 'Site Select',
-      title: 'Site Selection & Buffer Tool',
-      evaluationTitle: 'Site Evaluation (Radius = {radius}km)',
-      radiusLabel: 'Analysis Buffer Radius',
-      suitabilityScore: 'Suitability Score:',
-      estPopulation: 'Est. Population:',
-      competitorPois: 'Nearby Warehouses/Hubs:',
-      demographicFit: 'Demographic Fit:',
-      ebiFit: 'Purchasing Power (EBI):',
-      logisticsFit: 'Logistics Access:',
-      clickPrompt: 'Click anywhere on the map to evaluate another site location.',
-      analyzeWithAi: 'Analyze with AI Consultant',
-      close: 'Close',
+      title: 'Multi-Criteria Filters',
+      activeCount: 'active filters',
+      reset: 'Reset',
+      searchInput: 'Quick keyword filter',
+      wardLabel: 'Filter by ward',
+      allWards: 'All wards',
+      poiCategories: 'POI categories',
+      companyIndustries: 'Company industries',
+      employeeBands: 'Employee bands',
+      roadClasses: 'Road classes',
+      minPopulation: 'Min population',
+      minDensity: 'Min density (ppl/km²)',
+      dataSource: 'Data source',
     },
     drawer: {
-      population: 'Population',
-      density: 'Density',
-      densityUnit: 'people/km²',
-      ebiScore: 'EBI Score',
-      ebiRank: 'EBI 2026 Rank',
-      ebiSubIndicesTitle: 'EBI 2026 Sub-Indices',
-      ebiSubHumanResourcesInfra: 'Infra & Human Resources',
-      ebiSubB2c: 'B2C',
-      ebiSubB2b: 'B2B',
-      onlineGrowth: 'Online Growth',
-      avgIncome: 'Avg. Income',
-      orderVolume: 'Order Volume',
-      areaKm2: 'Area',
-      inspectParentProvince: 'Inspect Parent Province',
-      localPoisTitle: 'Local Logistics & Retail POIs',
-      zeroLocalPois: '0 POIs mapped in OSM within this ward',
-      parentProvinceLabel: 'Parent Province',
-      askAi: 'Ask AI Consultant about this region',
-      chartsTitle: 'Demographics & Age Distribution',
-      channelsTitle: 'E-Commerce Platform Breakdown',
-      close: 'Close details',
-      levelCountry: 'Country',
-      levelProvince: 'Province / City',
-      levelWard: 'Ward / Commune / Special Zone',
-    },
-    charts: {
-      ageGroups: {
+      close: 'Close detail drawer',
+      entityLabels: {
+        province: 'Province Overview',
+        ward: 'Ward / Commune / Special Zone',
+        company: 'Company Profile',
+        poi: 'Point of Interest',
+        road: 'Road Segment',
+      },
+      metrics: {
+        area: 'Area',
+        wards: 'Ward count',
+        population: 'Population',
+        density: 'Density',
+        households: 'Households',
+        urbanization: 'Urbanization',
+        avgIncome: 'Avg monthly income',
+        roads: 'Road segments',
+        roadLength: 'Total road length',
+        pois: 'Total POIs',
+        companies: 'Total companies',
+        taxCode: 'Tax code',
+        industry: 'Industry',
+        employeeBand: 'Employee band',
+        revenueBand: 'Revenue band',
+        foundedYear: 'Founded',
+        status: 'Status',
+        active: 'Active',
+        category: 'Category',
+        subCategory: 'Sub-category',
+        brand: 'Brand',
+        address: 'Address',
+        ward: 'Ward',
+        roadClass: 'Road class',
+        lanes: 'Lanes',
+        surface: 'Surface',
+      },
+      charts: {
+        ageDistribution: 'Age distribution',
+        genderRatio: 'Gender ratio',
+        poiBreakdown: 'POIs by category',
+        companyIndustries: 'Companies by industry',
+        companyBands: 'Companies by size',
+        topWards: 'Top wards by population',
+        male: 'Male',
+        female: 'Female',
         under18: 'Under 18',
-        age18_24: '18 - 24',
-        age25_34: '25 - 34',
-        age35_50: '35 - 50',
-        above50: 'Over 50',
+        genZ: '18–25 (Gen Z)',
+        workingAge: '26–45',
+        above45: 'Above 45',
       },
-      channels: {
-        shopee: 'Shopee',
-        tiktok: 'TikTok Shop',
-        lazada: 'Lazada',
-        others: 'Others',
+      actions: {
+        filterByWard: 'Filter by this ward',
+        zoomToEntity: 'Zoom to location',
+        askAi: 'Ask AI Consultant',
       },
-      ageTitle: 'Customer Age Distribution',
-      channelTitle: 'E-Commerce Channel Share',
-      populationShare: 'Share (%)',
     },
-    legend: {
-      titleEbi: 'Purchasing Power & EBI Index',
-      titleDemographics: 'Population Density (people/km²)',
-      low: 'Low',
-      medium: 'Medium',
-      high: 'High / Very High',
-      warehouse: 'Hub / Post Office',
-      mall: 'Mall / Supermarket',
+    site: {
+      toggle: 'Site Scoring',
+      activeHint: 'Click on the map to drop a 3-concentric-ring pin (0–3 km)',
+      title: '3-Concentric-Ring Analysis (0–3 km)',
+      scoreLabel: 'Composite Score',
+      population3km: 'Reachable population (3 km)',
+      businessDensity: 'Business density',
+      roadLength: 'Road accessibility',
+      pois: 'Supportive POIs',
+      companies: 'Companies in zone',
+      competition: 'Direct competition',
+      excludedTitle: 'Excluded area',
+      excludedDesc: 'Reachable population within 3 km is below 5,000, so Score = 0.',
+      clear: 'Clear pin',
+      ringLabels: {
+        ring1: 'Ring 1 (0–1 km)',
+        ring2: 'Ring 2 (1–2 km)',
+        ring3: 'Ring 3 (2–3 km)',
+      },
     },
-    aiDialog: {
-      title: 'AI Strategic E-Commerce Consultant',
-      subtitle: 'Gemini 4 Hydrogen & Auto-Fallback • Needs – Wants – Demand – Behavior Framework',
-      currentRegion: 'Target Region',
-      nationalName: 'Vietnam (National)',
-      noRegionSelected: 'No specific region selected (using national overview)',
-      selectPrompt: 'Tip: Select a Province/City or Ward/Commune on the map for localized strategic depth.',
-      systemContextTitle: '4-Layer Spatial Data Context',
-      population: 'Population',
-      density: 'Density',
-      ebiScore: 'EBI Score',
-      avgIncome: 'Avg. Monthly Income',
-      avgOrderValue: 'Avg. Order Value (AOV)',
-      logisticsPois: 'Logistics Hubs',
-      retailPois: 'Retail Competitors',
-      noData: 'No data',
-      tierCountry: 'Country Tier',
-      tierProvince: 'Province / City',
-      tierWard: 'Ward / Commune / Special Zone',
-      ebiRank: 'EBI 2026 Rank',
-      ebiSubHumanResourcesInfra: 'Infra & Human Resources',
-      ebiSubB2c: 'B2C',
-      ebiSubB2b: 'B2B',
-      scenarioSectionTitle: 'Select Target Business Scenario',
-      scenarios: {
-        o2o_showroom: {
-          title: 'O2O Showroom / Satellite Hub',
-          description: 'Focuses on EBI readiness, AOV, online orders & express fulfillment.',
-          badge: 'Default',
-        },
-        sme_retail: {
-          title: 'SME Retail Chain (Cosmetics, Fashion, FMCG)',
-          description: 'Focuses on Gen Z / working-age share, income & retail competition.',
-          badge: 'Retail',
-        },
-        last_mile_logistics: {
-          title: 'Last-Mile Logistics / Transfer Hub',
-          description: 'Contrasts order demand density against existing post-office coverage.',
-          badge: 'Logistics',
-        },
-      },
-      siteSectionTitle: '3-Concentric-Ring Site Evaluation (0–3km)',
-      siteAttachToggle: 'Attached to AI analysis',
-      siteDetachToggle: 'Attach site evaluation',
-      siteOutOfRegionNote: 'This evaluated point lies outside the currently selected region and defaults to detached. You can toggle it on manually for reference.',
-      siteExclusionBadge: 'Exclusion Threshold (< 5,000 pop / Score = 0)',
-      siteScoreLabel: 'Suitability Score',
-      sitePopulationLabel: '3km Population',
-      siteLogisticsLabel: '3km Logistics',
-      siteCompetitorsLabel: '3km Competitors',
-      requestAnalysis: 'Generate Strategic Report',
-      regenerateAnalysis: 'Regenerate Report',
-      analyzing: 'Synthesizing 4-layer market data...',
-      reasoningStatus: 'Reasoning through market signals...',
-      stopGeneration: 'Stop',
-      stoppedNotice: 'Generation stopped. Partial report content has been preserved.',
-      copyReport: 'Copy Report',
-      copiedReport: 'Copied',
-      strategicReport: 'Strategic Advisory Report',
-      readyPrompt: 'Review the 4-layer data summary above and click "Generate Strategic Report" to begin.',
-      fallbackModelTag: 'Fallback',
-      fallbackModelTooltip: 'Automatically switched from {primary} for uninterrupted advisory',
-      fallbackBanners: {
-        offline: 'Browser is offline — displaying deterministic fallback report from regional data.',
-        unconfigured: 'Live AI key is not configured — displaying deterministic fallback report from regional data.',
-        timeout: 'AI response timed out — switched to deterministic fallback report for uninterrupted planning.',
-        rate_limited: 'Rate limit of 5 requests/minute reached. Retry live AI in {seconds}s. Showing fallback report.',
-        service_error: 'AI service temporarily unavailable — displaying deterministic fallback report computed from regional metrics.',
-      },
-      retryLiveAi: 'Retry live AI',
-      fallbackFollowUpDisabled: 'Follow-up Q&A is disabled in fallback mode. Click "Retry live AI" to regenerate with live AI.',
-      followUpTitle: 'Contextual Follow-Up Q&A',
-      suggestedQuestionsTitle: 'Suggested Questions for This Scenario',
-      suggestedQuestions: {
-        o2o_showroom: [
-          'Which price tier and product categories best fit an O2O showroom here?',
-          'How should we structure 2-hour express fulfillment and pickup points given current logistics?',
-          'What are the top field-survey checks before signing an O2O showroom lease here?',
-        ],
-        sme_retail: [
-          'What price positioning fits Gen Z and working-age shoppers in this region?',
-          'What is the biggest competitive risk of opening an SME retail store here?',
-          'Should we prioritize Cosmetics, Fashion, or FMCG for healthier unit economics here?',
-        ],
-        last_mile_logistics: [
-          'Is this area underserved or saturated in post offices and transfer hubs relative to order demand?',
-          'What hub capacity and optimal service radius (km) would you recommend here?',
-          'Which traffic access, truck restriction, and zoning checks are essential on-site?',
-        ],
-      },
-      followUpPlaceholder: 'Ask a follow-up question about this region (max 500 chars)...',
-      followUpSend: 'Send',
-      followUpRemaining: '{count}/10 follow-up turns left',
-      followUpLimitReached: 'Maximum of 10 follow-up turns reached for this session.',
-      followUpTooLong: 'Question exceeds 500 characters ({length}/500). Please shorten it.',
-      followUpRetry: 'Retry question',
-      errorTitle: 'Connection Notice',
-      errorMessage: 'Unable to complete the AI request. Prior conversation turns remain preserved.',
+    ai: {
+      buttonLabel: 'AI Consultant',
+      title: 'AI Market Research Consultant',
+      subtitle: 'Grounded in all 6 active layers & 3-ring site scoring',
+      promptPlaceholder: 'e.g., Evaluate convenience store potential at this location...',
+      analyze: 'Analyze now',
+      analyzing: 'Synthesizing 6-layer evidence...',
       close: 'Close',
-      mockControls: {
-        badge: 'MOCK AI · AI_MODE=mock',
-        title: 'Mock Outcome & Fallback Tester',
-        hide: 'Hide',
-        shortcutHint: 'Ctrl+Shift+M / ?aiDebug=1',
-        appliesToBothHint:
-          'Applies to both initial reports and follow-up Q&A (bypasses 5 req/min IP limit).',
-        outcomes: {
-          success: 'Success (Mock AI)',
-          model_failover: 'Model Failover',
-          service_error: '503 Service Error',
-          rate_limited: '429 Rate Limit',
-          unconfigured: 'Unconfigured Key',
-          timeout: 'Timeout (~2.5s)',
-        },
-      },
+      fallbackBadge: 'Mock Mode',
+      liveBadge: 'Gemini Live',
+      contextSummary: 'Grounded context payload',
+      emptyState: 'Enter a question or click "Analyze now" for grounded recommendations.',
+      error: 'Unable to reach AI service. Please try again.',
     },
-    map: {
-      loading: 'Initializing MapLibre GL Digital Map...',
+    roadClasses: {
+      arterial: 'Arterial',
+      street: 'Street',
+      alley: 'Alley',
+    },
+    poiCategories: {
+      retail: 'Retail & Supermarkets',
+      logistics: 'Logistics & Post',
+      fnb: 'F&B & Coffee',
+      education: 'Education',
+      healthcare: 'Healthcare & Pharmacy',
+      tourism_service: 'Tourism & Hospitality',
+    },
+    companyIndustries: {
+      manufacturing: 'Manufacturing',
+      trade_retail: 'Trade & Retail',
+      logistics_port: 'Logistics & Port',
+      tourism_hospitality: 'Tourism & Hospitality',
+      tech_services: 'Tech & Digital Services',
+      construction_real_estate: 'Construction & Real Estate',
+      agriculture_fishery: 'Agriculture & Fishery',
+    },
+    employeeBands: {
+      micro: 'Micro (< 10)',
+      small: 'Small (10–49)',
+      medium: 'Medium (50–249)',
+      large: 'Large (250+)',
+    },
+    sourceBadges: {
+      official: 'Official',
+      mock: 'Mock',
     },
   },
 };

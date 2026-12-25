@@ -1,6 +1,6 @@
 # Zustand State Management Guidelines
 
-This rulebook defines state architecture, store subscriptions, and synchronization conventions across the application.
+This rulebook defines state architecture, store subscriptions, and synchronization conventions across the 6-layer Market Research platform (Constitution v3.0.0).
 
 ## Central Store Location
 - **Primary Store:** `src/store/useMapStore.ts`
@@ -10,59 +10,68 @@ This rulebook defines state architecture, store subscriptions, and synchronizati
 
 ## 1. Store Architecture & Domains
 
-The store handles 7 interconnected functional domains:
+The store handles 8 lightweight functional domains (zero EBI / Compare / Country drill-down state):
 
 1. **Theme & Localization:**
    - `theme` (`'light' | 'dark'`), `setTheme`, `toggleTheme` (persisted in `localStorage['app_theme']`).
    - `language` (`'vi' | 'en'`), `setLanguage` (persisted in `localStorage['app_lang']`).
-2. **Camera & Viewport:**
-   - `viewState`: `{ longitude, latitude, zoom, pitch, bearing }`.
-   - `flyToRegion(center, zoom?)`: Smoothly moves the map camera to the target coordinates.
-3. **Layer Visibility:**
-   - `layers`: Flags for `boundary`, `demographics`, `ecommerce`, `pois`.
-   - `toggleLayer(layerKey)` / `setLayer(layerKey, visible)`.
-4. **Active Region Inspection:**
-   - `selectedRegion`: Currently selected region metadata (`RegionProperties`).
-   - `selectedDemographics`: Accompanying demographic data (`DemographicMetric`).
-   - `selectedEcommerce`: Accompanying e-commerce metrics (`EcommerceMetric`).
-   - `setSelectedRegion(region, demo?, ecom?)`: Synchronizes the right-side `DetailDrawer`.
-5. **Comparison Mode:**
-   - `isCompareMode`, `compareRegion`, `setCompareRegion`: Compares two regions side-by-side.
-6. **Multi-criteria Market Filters:**
-   - `filters`: `{ minPopulation, minIncome, minEbi, selectedCategory }`.
+   - `hydratePreferences()`: reads `localStorage` safely on client mount to avoid SSR hydration mismatches.
+2. **Camera Commands:**
+   - `cameraCommand`: `{ id, type: 'flyTo' | 'fitBounds' | 'resetProvince', center?, zoom?, bbox?, pitch?, bearing? } | null`.
+   - Actions: `flyTo(center, zoom?, pitch?)`, `fitBounds(bbox)`, `resetProvinceView()`, `clearCameraCommand()`.
+3. **6-Layer Visibility & Render Modes:**
+   - `layers`: `LayerVisibilityState` with defaults:
+     ```ts
+     {
+       provinceBoundary: true,
+       wardBoundaries: true,
+       roads: true,
+       pois: true,
+       wardPopulation: false,
+       companies: true,
+     }
+     ```
+   - `toggleLayer(key: LayerKey)`, `setLayer(key: LayerKey, visible: boolean)`.
+   - `populationRenderMode`: `'2d' | '3d'`, `setPopulationRenderMode`.
+   - `populationMetricMode`: `'density' | 'population'`, `setPopulationMetricMode`.
+4. **Selected Entity Inspection (`DetailDrawer`):**
+   - `selectedEntity: SelectedEntity | null` (discriminated union for `'province' | 'ward' | 'company' | 'poi' | 'road'`).
+   - `setSelectedEntity(entity)`, `clearSelectedEntity()`.
+5. **Multi-Criteria Market Research Filters:**
+   - `filters: MarketResearchFilters` (`searchQuery`, `wardCode`, `poiCategories`, `companyIndustries`, `employeeBands`, `roadClasses`, `minPopulation`, `minDensity`, `dataSourceFilter`).
    - `setFilters(partial)`, `resetFilters()`.
+6. **Lightweight Layer Counts (badges in UI):**
+   - `layerCounts: Partial<LayerCounts>`, `setLayerCount(key, count)`.
 7. **Spatial Decision & Site Selection:**
-   - `isSiteSelectionActive`, `siteRadiusKm`, `lastSiteAnalysis`.
-   - `setLastSiteAnalysis(result: SiteAnalysisResult | null)`.
+   - `isSiteSelectionActive`, `setSiteSelectionActive`.
+   - `siteRadiusKm`, `setSiteRadiusKm`.
+   - `siteAnalysisResult` (lightweight summary metrics only, no full GeoJSON arrays), `setSiteAnalysisResult`.
 8. **AI Strategic Consultant:**
-   - `isAiModalOpen`, `setAiModalOpen(boolean)`.
+   - `isAiModalOpen`, `setAiModalOpen`.
 
 ---
 
 ## 2. Component Subscription Rules (Performance Critical)
 
 ### Atomic Selectors
-Always subscribe using atomic selector functions. **Never** destructure the entire store object at component level, as this causes the entire UI to re-render on any map movement.
+Always subscribe using atomic selector functions. **Never** destructure the entire store object at component level.
 
 ```tsx
-// ✅ CORRECT: Re-renders ONLY when `selectedRegion` changes
-const selectedRegion = useMapStore((state) => state.selectedRegion);
-const setSelectedRegion = useMapStore((state) => state.setSelectedRegion);
+// ✅ CORRECT: Re-renders ONLY when `selectedEntity` changes
+const selectedEntity = useMapStore((state) => state.selectedEntity);
+const setSelectedEntity = useMapStore((state) => state.setSelectedEntity);
 
-// ❌ WRONG: Re-renders on EVERY viewport change, layer toggle, or filter update
-const { selectedRegion, viewState, layers } = useMapStore();
+// ❌ WRONG: Re-renders on every filter, layer, or camera change
+const { selectedEntity, layers, filters } = useMapStore();
 ```
 
 ---
 
 ## 3. State Invariants & Safety Protocols
 1. **No Heavy Geometries in State:**
-   - Do NOT store large GeoJSON feature collections or polygon coordinates in Zustand.
-   - Store only lightweight IDs, codes, bounding boxes, or statistical metric objects.
-   - Large geometries belong in static files or WebGL source caches.
+   - Do NOT store GeoJSON `FeatureCollection` objects or polygon/line arrays in Zustand.
+   - Store only lightweight IDs, codes, bounding boxes, counts, and selected entity payloads.
 2. **SSR Guard on Initial State:**
-   - When reading `window` or `localStorage` during store initialization, always guard with `typeof window !== 'undefined'` fallback to prevent Next.js hydration mismatches.
-3. **Layer Interlocking:**
-   - When switching visual modes (e.g. toggling between Population Choropleth and Ecommerce EBI Heatmap), maintain consistent base boundaries so the user does not experience map flash.
-4. **Camera Synchronization:**
-   - Use `onMove={(evt) => setViewState(evt.viewState)}` in `<Map>` to keep Zustand's `viewState` synced with user pan/zoom gestures.
+   - Initialize `theme` and `language` deterministically on SSR; invoke `hydratePreferences()` inside `useEffect` on mount.
+3. **Zero Legacy National State:**
+   - Do NOT reintroduce `ebiScore`, `compareRegion`, `adminLevel: 'country'`, or `selectedRegion` national drill-down state into the store.

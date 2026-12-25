@@ -1,5 +1,9 @@
 import type { Language } from '@/lib/i18n/translations';
-import { translateCategoryName } from '@/lib/i18n/categoryTranslations';
+import {
+  getCompanyIndustryLabel,
+  getPoiCategoryLabel,
+  getRoadClassLabel,
+} from '@/lib/i18n/categoryTranslations';
 import {
   formatMetricOrMissing,
   getScenarioLabel,
@@ -10,42 +14,18 @@ import type {
   ConsultationRegionContext,
   SiteEvaluationPayload,
 } from '@/types/ai-consultant';
+import {
+  ALL_COMPANY_INDUSTRIES,
+  ALL_POI_CATEGORIES,
+  ALL_ROAD_CLASSES,
+} from '@/types/market';
 
-const noData = noDataLabel;
 const fmt = formatMetricOrMissing;
-const scenarioTitle = (scenario: BusinessScenario, language: Language) =>
-  getScenarioLabel(scenario, language, 'full');
-
-function contextNote(region: ConsultationRegionContext, language: Language): string | null {
-  const flags = [
-    region.demographics.provenance,
-    region.ecommerce.provenance,
-    region.poiSummary.provenance,
-  ];
-  const hasMissing = flags.includes('missing');
-
-  if (language === 'vi') {
-    if (region.isWardParentReference) {
-      return `Lưu ý cấp Phường/Xã: Các chỉ số dân số, EBI và thu nhập bên dưới tham chiếu từ Tỉnh/Thành chủ quản (${region.parentProvinceName ?? region.parentCode ?? ''}); diện tích và POI phản ánh trực tiếp địa bàn.`;
-    }
-    if (hasMissing) {
-      return 'Lưu ý dữ liệu: Một số lớp dữ liệu hiện ở trạng thái Chưa có dữ liệu — không suy diễn thành 0.';
-    }
-    return null;
-  }
-
-  if (region.isWardParentReference) {
-    return `Ward-level note: Demographic, EBI, and income metrics below reference the parent province (${region.parentProvinceName ?? region.parentCode ?? ''}), while area and POIs reflect this ward directly.`;
-  }
-  if (hasMissing) {
-    return 'Data note: Some data layers report No data — do not treat missing figures as 0.';
-  }
-  return null;
-}
+const noData = noDataLabel;
 
 /**
- * Deterministic structured Markdown strategic report shared by server (429/503) and client (offline/timeout).
- * Enforces strict null-safety ("Chưa có dữ liệu" / "No data") and scenario-specific recommendations.
+ * Deterministic structured Markdown strategic report grounded in all 6 active GIS layers.
+ * Used by server (429/503) and client (offline/timeout) fallback paths.
  */
 export function buildFallbackReport(params: {
   language: Language;
@@ -55,149 +35,139 @@ export function buildFallbackReport(params: {
 }): string {
   const { language, scenario, regionContext, siteEvaluation } = params;
   const demo = regionContext.demographics;
-  const ecom = regionContext.ecommerce;
-  const poi = regionContext.poiSummary;
-  const label = scenarioTitle(scenario, language);
-  const note = contextNote(regionContext, language);
+  const companies = regionContext.companySummary;
+  const pois = regionContext.poiSummary;
+  const roads = regionContext.roadSummary;
+  const label = getScenarioLabel(scenario, language, 'full');
 
+  const areaText = fmt(regionContext.areaKm2 ?? demo.areaKm2 ?? null, language, ' km²');
   const popText = fmt(demo.population, language);
-  const densityText = fmt(demo.density, language, language === 'vi' ? ' người/km²' : ' people/km²');
+  const densityText = fmt(demo.density, language, language === 'vi' ? ' người/km²' : ' ppl/km²');
+  const householdsText = fmt(demo.households, language);
   const genZText = fmt(demo.ageGroups?.genZ ?? null, language, '%');
   const workingText = fmt(demo.ageGroups?.workingAge ?? null, language, '%');
   const urbanText = fmt(demo.urbanizationRate, language, '%');
-  const ebiText =
-    ecom.ebiScore !== null
-      ? `${ecom.ebiScore}/100${typeof ecom.ebiRank === 'number' ? ` (#${ecom.ebiRank}/34)` : ''}`
+  const incomeText = fmt(demo.avgMonthlyIncome, language, ' VND');
+
+  const topIndustries = [...ALL_COMPANY_INDUSTRIES]
+    .map((ind) => ({ ind, count: companies.byIndustry[ind] ?? 0 }))
+    .filter((item) => item.count > 0)
+    .sort((a, b) => b.count - a.count)
+    .slice(0, 3);
+
+  const topIndustryText =
+    topIndustries.length > 0
+      ? topIndustries
+          .map((item) => `${getCompanyIndustryLabel(item.ind, language)} (${item.count})`)
+          .join(', ')
       : noData(language);
-  const incomeText = fmt(ecom.avgMonthlyIncome, language, ' VND');
-  const retailSalesText = fmt(
-    ecom.totalRetailSales ?? null,
-    language,
-    language === 'vi' ? ' tỷ VND' : ' B VND'
-  );
-  const ordersText = fmt(ecom.monthlyOnlineOrders, language, language === 'vi' ? ' đơn/tháng' : ' orders/mo');
-  const aovText = fmt(ecom.avgOrderValue, language, ' VND');
-  const logisticsText = fmt(poi.logisticsCount, language);
-  const retailText = fmt(poi.retailCount, language);
-  const areaText = fmt(
-    regionContext.areaKm2 ?? demo.areaKm2 ?? null,
-    language,
-    ' km²'
-  );
 
-  const topCategoriesBullets =
-    ecom.topCategories && ecom.topCategories.length > 0
-      ? ecom.topCategories
-          .map((cat) => {
-            const catName = translateCategoryName(cat.category, language);
-            return language === 'vi'
-              ? `- **${catName}**: Thị phần ${cat.marketShare}%, tốc độ tăng trưởng +${cat.growthRate}%.`
-              : `- **${catName}**: ${cat.marketShare}% market share, +${cat.growthRate}% growth rate.`;
-          })
-          .join('\n')
-      : language === 'vi'
-      ? `- Ngành hàng nổi bật: ${noData(language)} (cần đối chiếu khảo sát bán lẻ địa phương).`
-      : `- Top categories: ${noData(language)} (requires local retail category audit).`;
+  const poiBullets = ALL_POI_CATEGORIES.map((cat) => {
+    const count = pois.byCategory[cat] ?? 0;
+    return `- **${getPoiCategoryLabel(cat, language)}**: **${count}**`;
+  }).join('\n');
 
-  const siteSection = siteEvaluation
+  const roadSummaryLine = ALL_ROAD_CLASSES.map(
+    (cls) => `${getRoadClassLabel(cls, language)}: **${roads.byClass[cls] ?? 0}**`,
+  ).join(' · ');
+
+  const siteLine = siteEvaluation
     ? language === 'vi'
       ? siteEvaluation.isExclusionTriggered
-        ? `- **Đánh giá vị trí vòng đồng tâm (${siteEvaluation.radiusKm}km)**: Điểm phù hợp **${siteEvaluation.suitabilityScore}/100** (**Ngưỡng loại trừ đã kích hoạt**). Dân số tiếp cận ước tính là **${siteEvaluation.estimatedPopulation.toLocaleString('en-US')}** (< 5.000 người), kèm ${siteEvaluation.logisticsHubCount} điểm logistics và ${siteEvaluation.competitorCount} đối thủ bán lẻ. Không khuyến nghị mở điểm trực tiếp tại tọa độ này; cần khảo sát vị trí thay thế hoặc mở rộng vùng phục vụ.`
-        : `- **Đánh giá vị trí vòng đồng tâm (${siteEvaluation.radiusKm}km)**: Điểm phù hợp **${siteEvaluation.suitabilityScore}/100**, dân số tiếp cận **~${siteEvaluation.estimatedPopulation.toLocaleString('en-US')}**, hạ tầng logistics lân cận **${siteEvaluation.logisticsHubCount}** và đối thủ bán lẻ **${siteEvaluation.competitorCount}**.`
+        ? `- **Điểm vị trí 3 vòng (${siteEvaluation.radiusKm}km)**: **0/100** (**Kích hoạt ngưỡng loại trừ**). Dân số tiếp cận **${siteEvaluation.estimatedPopulation.toLocaleString('en-US')}** (< 5.000 người), **${siteEvaluation.companyCount}** doanh nghiệp, **${siteEvaluation.roadLengthKm.toFixed(2)} km** đường (${siteEvaluation.roadSegmentsCount} đoạn), **${siteEvaluation.logisticsHubCount}** logistics, **${siteEvaluation.competitorCount}** bán lẻ. Khuyến nghị dời ghim sang khu vực đông dân hơn.`
+        : `- **Điểm vị trí 3 vòng (${siteEvaluation.radiusKm}km)**: **${siteEvaluation.suitabilityScore}/100**, dân số tiếp cận **~${siteEvaluation.estimatedPopulation.toLocaleString('en-US')}**, **${siteEvaluation.companyCount}** doanh nghiệp (${siteEvaluation.businessDensity.toFixed(2)} DN/km²), **${siteEvaluation.roadLengthKm.toFixed(2)} km** đường (${siteEvaluation.roadSegmentsCount} đoạn), **${siteEvaluation.logisticsHubCount}** logistics, **${siteEvaluation.competitorCount}** bán lẻ.`
       : siteEvaluation.isExclusionTriggered
-      ? `- **3-Concentric-Ring Site Evaluation (${siteEvaluation.radiusKm}km)**: Suitability score **${siteEvaluation.suitabilityScore}/100** (**Exclusion Threshold Triggered**). Reachable population is **${siteEvaluation.estimatedPopulation.toLocaleString('en-US')}** (< 5,000 minimum threshold), with ${siteEvaluation.logisticsHubCount} logistics hubs and ${siteEvaluation.competitorCount} retail competitors. Do NOT open on-site; survey an alternative location or broader catchment.`
-      : `- **3-Concentric-Ring Site Evaluation (${siteEvaluation.radiusKm}km)**: Suitability score **${siteEvaluation.suitabilityScore}/100**, reachable population **~${siteEvaluation.estimatedPopulation.toLocaleString('en-US')}**, nearby logistics hubs **${siteEvaluation.logisticsHubCount}**, retail competitors **${siteEvaluation.competitorCount}**.`
+      ? `- **3-Ring Site Evaluation (${siteEvaluation.radiusKm}km)**: **0/100** (**Exclusion Threshold Triggered**). Reachable population is **${siteEvaluation.estimatedPopulation.toLocaleString('en-US')}** (< 5,000), with **${siteEvaluation.companyCount}** companies, **${siteEvaluation.roadLengthKm.toFixed(2)} km** roads (${siteEvaluation.roadSegmentsCount} segments), **${siteEvaluation.logisticsHubCount}** logistics, and **${siteEvaluation.competitorCount}** retail competitors. Shift candidate pin toward denser urban wards.`
+      : `- **3-Ring Site Evaluation (${siteEvaluation.radiusKm}km)**: **${siteEvaluation.suitabilityScore}/100**, reachable population **~${siteEvaluation.estimatedPopulation.toLocaleString('en-US')}**, **${siteEvaluation.companyCount}** companies (${siteEvaluation.businessDensity.toFixed(2)}/km²), **${siteEvaluation.roadLengthKm.toFixed(2)} km** roads (${siteEvaluation.roadSegmentsCount} segments), **${siteEvaluation.logisticsHubCount}** logistics, **${siteEvaluation.competitorCount}** retail.`
     : language === 'vi'
-    ? `- Đánh giá vị trí vòng đồng tâm: ${noData(language)} (chưa đính kèm điểm đánh giá vị trí).`
-    : `- 3-Concentric-Ring Site Evaluation: ${noData(language)} (no site evaluation attached).`;
+    ? `- Điểm vị trí 3 vòng đồng tâm: ${noData(language)} (chưa đính kèm ghim đánh giá).`
+    : `- 3-Ring Site Evaluation: ${noData(language)} (no candidate pin attached).`;
 
-  const scenarioActionLines = (() => {
+  const actionLines = (() => {
     if (scenario === 'o2o_showroom') {
       return language === 'vi'
         ? [
-            `- Ưu tiên mô hình showroom trải nghiệm gọn kết hợp kho vệ tinh để tận dụng chỉ số EBI (${ebiText}) và AOV (${aovText}).`,
-            `- Thiết lập kịch bản giao nhanh nội vùng / nhận hàng tại điểm (BOPIS) cho nhóm ngành hàng quay vòng nhanh.`,
-            `- Kiểm chứng thực địa: chi phí thuê mặt bằng tầng trệt, luồng đỗ xe giao nhận 2 bánh và SLA đơn vị vận chuyển chặng cuối.`,
+            `- Định vị showroom O2O gắn với cụm doanh nghiệp hàng đầu (${topIndustryText}) và tệp thu nhập bình quân **${incomeText}**.`,
+            `- Kiểm tra khả năng giao nhanh 2h dọc các tuyến đường trục chính (${roads.byClass.arterial ?? 0} đoạn) và ${pois.logisticsCount} điểm logistics hiện hữu.`,
+            `- Khảo sát thực địa: chi phí thuê tầng trệt, chỗ đỗ xe máy giao nhận, giờ cấm tải và hiệu quả hiển thị mặt tiền.`,
           ]
         : [
-            `- Prioritize a compact O2O experience showroom paired with micro-fulfillment stock aligned to EBI (${ebiText}) and AOV (${aovText}).`,
-            `- Deploy 2-hour express local delivery and Buy-Online-Pick-Up-In-Store (BOPIS) workflows for high-velocity SKUs.`,
-            `- Field verification: street-level rent economics, two-wheeler courier staging space, and carrier cutoff SLAs.`,
+            `- Position the O2O showroom near dominant company clusters (${topIndustryText}) and **${incomeText}** average monthly income.`,
+            `- Validate 2-hour express fulfillment along arterial corridors (${roads.byClass.arterial ?? 0} segments) and ${pois.logisticsCount} logistics POIs.`,
+            `- Field checks: street-level lease rate, courier staging space, truck curfew hours, and frontage visibility.`,
           ];
     }
     if (scenario === 'sme_retail') {
       return language === 'vi'
         ? [
-            `- Định vị mức giá và danh mục theo tỷ trọng Gen Z (${genZText}), nhóm lao động (${workingText}) và thu nhập bình quân (${incomeText}).`,
-            `- Cân đối mật độ TTTM/siêu thị (${retailText}) để tránh mở cửa hàng trùng tệp ngay sát điểm bão hòa.`,
-            `- Kiểm chứng thực địa: lưu lượng khách bộ hành giờ cao điểm, mức giá đối thủ trực tiếp và khả năng gửi/nhận hàng hoàn qua bưu cục gần nhất.`,
+            `- Tối ưu danh mục sản phẩm theo tỷ trọng Gen Z (**${genZText}**), lao động (**${workingText}**) và quy mô hộ gia đình (**${householdsText}**).`,
+            `- Tận dụng lưu lượng tự nhiên từ F&B (**${pois.byCategory.fnb ?? 0}**), giáo dục (**${pois.byCategory.education ?? 0}**), du lịch (**${pois.byCategory.tourism_service ?? 0}**) trong khi tránh trùng trực tiếp với **${pois.retailCount}** điểm bán lẻ hiện hữu.`,
+            `- Khảo sát thực địa: lưu lượng bộ hành giờ cao điểm, mức giá đối thủ lân cận và tiện ích gửi/nhận hàng.`,
           ]
         : [
-            `- Calibrate pricing tiers and merchandising to Gen Z (${genZText}), working-age (${workingText}), and average income (${incomeText}) signals.`,
-            `- Benchmark mall/supermarket density (${retailText}) to avoid direct overlap in saturated commercial corridors.`,
-            `- Field verification: peak-hour footfall counts, adjacent competitor price ladders, and nearby parcel drop-off convenience.`,
+            `- Tailor merchandising to Gen Z (**${genZText}**), working-age (**${workingText}**), and household base (**${householdsText}**).`,
+            `- Capture footfall from F&B (**${pois.byCategory.fnb ?? 0}**), education (**${pois.byCategory.education ?? 0}**), and tourism (**${pois.byCategory.tourism_service ?? 0}**) while avoiding direct saturation against **${pois.retailCount}** retail POIs.`,
+            `- Field checks: peak-hour footfall counts, neighbor price ladders, and parcel drop-off convenience.`,
           ];
     }
     return language === 'vi'
       ? [
-          `- Đối chiếu mật độ dân cư (${densityText}) và tần suất đặt hàng (${ordersText}) với số lượng kho/bưu cục hiện hữu (${logisticsText}) để chọn cụm thiếu điểm phục vụ.`,
-          `- Thiết kế trạm trung chuyển quy mô linh hoạt theo lưu lượng đơn thực tế và bán kính thu gom 2–3km.`,
-          `- Kiểm chứng thực địa: giờ cấm tải xe van/tải nhẹ, bán kính quay đầu xe và chi phí mặt bằng kho trung chuyển.`,
+          `- Đối chiếu mật độ doanh nghiệp (**${companies.totalCompanies}** DN) với **${pois.logisticsCount}** điểm logistics hiện hữu để chọn cụm thiếu hạ tầng giao nhận.`,
+          `- Thiết kế đội xe phù hợp với cấu trúc mạng lưới đường **${roads.totalLengthKm.toFixed(1)} km** (${roadSummaryLine}).`,
+          `- Khảo sát thực địa: bán kính quay đầu xe van/tải nhẹ, giờ cấm tải và chi phí mặt bằng kho trung chuyển.`,
         ]
       : [
-          `- Contrast population density (${densityText}) and order frequency (${ordersText}) against existing logistics hubs (${logisticsText}) to target underserved clusters.`,
-          `- Right-size parcel sorting/transfer capacity around a 2–3km pickup and last-mile dispatch catchment.`,
-          `- Field verification: commercial truck restriction hours, loading bay access, and warehouse lease terms.`,
+          `- Contrast active business base (**${companies.totalCompanies}** firms) against **${pois.logisticsCount}** existing logistics POIs to pinpoint underserved zones.`,
+          `- Right-size fleet mix to the **${roads.totalLengthKm.toFixed(1)} km** road network (${roadSummaryLine}).`,
+          `- Field checks: van/truck turning radius, restriction hours, and transfer hub lease economics.`,
         ];
   })();
 
   if (language === 'vi') {
     return [
       `## 1. Tóm tắt điều hành`,
-      `- **Khu vực**: ${regionContext.name} (${regionContext.code}, cấp \`${regionContext.level}\`, diện tích **${areaText}**) — **Kịch bản**: ${label}.`,
-      `- **Quy mô & Sức cầu đại diện**: Dân số **${popText}**, mật độ **${densityText}**, chỉ số EBI **${ebiText}**, tổng mức bán lẻ **${retailSalesText}**, AOV **${aovText}**.`,
-      ...(note ? [`- ${note}`] : []),
+      `- **Phạm vi**: ${regionContext.name} (\`${regionContext.code}\`, cấp \`${regionContext.level}\`, diện tích **${areaText}**) — **Kịch bản**: ${label}.`,
+      `- **Tổng quan 6 lớp**: Dân số **${popText}** | Đường **${roads.totalLengthKm.toFixed(1)} km** (${roads.totalSegments} đoạn) | POI **${pois.totalPois}** | Doanh nghiệp **${companies.totalCompanies}**.`,
+      `- *Lưu ý nguồn dữ liệu*: Ranh giới hành chính & POI OSM là dữ liệu chính thức; đường giao thông, nhân khẩu phường, doanh nghiệp và POI bổ sung là dữ liệu mẫu đúng schema.`,
       ``,
-      `## 2. Đánh giá thị trường (Nhu cầu – Mong muốn – Sức cầu – Hành vi)`,
-      `- **Nhu cầu (Needs)**: Quy mô dân số **${popText}** và tỷ lệ đô thị hóa **${urbanText}** phản ánh nền tảng nhu cầu tiêu dùng địa bàn (chỉ báo quy mô, không đồng nhất hoàn toàn với sức mua trực tuyến).`,
-      `- **Mong muốn (Wants)**: Nhóm Gen Z (18–25) chiếm **${genZText}**, độ tuổi lao động (26–45) chiếm **${workingText}** cho thấy mức độ tiếp nhận xu hướng mua sắm số và sản phẩm theo phong cách sống.`,
-      `- **Sức cầu (Demand — Proxy)**: Thu nhập bình quân **${incomeText}**, tổng mức bán lẻ **${retailSalesText}**, chỉ số EBI **${ebiText}** đóng vai trò chỉ báo đại diện cho khả năng chi trả và mức độ sẵn sàng TMĐT.`,
-      `- **Hành vi (Behavior)**: Tần suất mua sắm trực tuyến **${ordersText}** với giá trị đơn trung bình **${aovText}**.`,
+      `## 2. Quy mô dân cư & Thu nhập (Lớp 1–2 & Lớp 5)`,
+      `- Dân số **${popText}** (${densityText}), **${householdsText}** hộ gia đình, tỷ lệ đô thị hóa **${urbanText}**.`,
+      `- Cơ cấu độ tuổi trọng tâm: Gen Z (18–25) **${genZText}**, độ tuổi lao động (26–45) **${workingText}**.`,
+      `- Thu nhập bình quân/tháng: **${incomeText}**.`,
       ``,
-      `## 3. Ngành hàng & Phân khúc ưu tiên`,
-      topCategoriesBullets,
+      `## 3. Hệ sinh thái doanh nghiệp & POI (Lớp 4 & Lớp 6)`,
+      `- **Doanh nghiệp (${companies.totalCompanies})**: Ngành dẫn đầu — ${topIndustryText}.`,
+      poiBullets,
       ``,
-      `## 4. Hạ tầng Logistics, Cạnh tranh & Điểm vị trí`,
-      `- **Kho bãi / Bưu cục (Lớp 4)**: **${logisticsText}**${!poi.hasPoiCoverage ? ' (ngoài phạm vi dữ liệu POI OSM)' : ''}.`,
-      `- **TTTM / Siêu thị cạnh tranh (Lớp 4)**: **${retailText}**${!poi.hasPoiCoverage ? ' (ngoài phạm vi dữ liệu POI OSM)' : ''}.`,
-      siteSection,
+      `## 4. Hạ tầng giao thông, Cạnh tranh & Điểm vị trí`,
+      `- **Mạng lưới đường**: **${roads.totalLengthKm.toFixed(1)} km** trên **${roads.totalSegments}** đoạn (${roadSummaryLine}).`,
+      siteLine,
       ``,
-      `## 5. Khuyến nghị hành động & Danh mục cần khảo sát thực địa`,
-      ...scenarioActionLines,
+      `## 5. Khuyến nghị hành động & Danh mục khảo sát thực địa`,
+      ...actionLines,
     ].join('\n');
   }
 
   return [
     `## 1. Executive Summary`,
-    `- **Region**: ${regionContext.name} (${regionContext.code}, tier \`${regionContext.level}\`, area **${areaText}**) — **Scenario**: ${label}.`,
-    `- **Scale & Demand Proxies**: Population **${popText}**, density **${densityText}**, EBI **${ebiText}**, total retail sales **${retailSalesText}**, AOV **${aovText}**.`,
-    ...(note ? [`- ${note}`] : []),
+    `- **Scope**: ${regionContext.name} (\`${regionContext.code}\`, \`${regionContext.level}\`, area **${areaText}**) — **Scenario**: ${label}.`,
+    `- **6-Layer Snapshot**: Population **${popText}** | Roads **${roads.totalLengthKm.toFixed(1)} km** (${roads.totalSegments} segments) | POIs **${pois.totalPois}** | Companies **${companies.totalCompanies}**.`,
+    `- *Data transparency*: Administrative boundaries & OSM POIs are official; roads, ward demographics, companies, and supplemental POIs are schema-matched mock datasets.`,
     ``,
-    `## 2. Market Evaluation (Needs – Wants – Demand – Behavior)`,
-    `- **Needs**: Population of **${popText}** and urbanization rate of **${urbanText}** establish baseline consumer scale (macro scale indicator, not 1:1 online demand).`,
-    `- **Wants**: Gen Z (18–25) share at **${genZText}** and working-age (26–45) at **${workingText}** shape preference for digital-first brands and convenience.`,
-    `- **Demand (Proxies)**: Average monthly income of **${incomeText}**, total retail sales of **${retailSalesText}**, and EBI score of **${ebiText}** serve as quantitative demand proxies for online purchasing power.`,
-    `- **Behavior**: Observed order frequency of **${ordersText}** with an average order value of **${aovText}**.`,
+    `## 2. Demographics & Purchasing Power (Layers 1–2 & 5)`,
+    `- Population **${popText}** (${densityText}), **${householdsText}** households, urbanization **${urbanText}**.`,
+    `- Target age cohorts: Gen Z (18–25) **${genZText}**, working-age (26–45) **${workingText}**.`,
+    `- Average monthly income: **${incomeText}**.`,
     ``,
-    `## 3. Priority Segments & Product Categories`,
-    topCategoriesBullets,
+    `## 3. Business Ecosystem & POI Mix (Layers 4 & 6)`,
+    `- **Companies (${companies.totalCompanies})**: Top industries — ${topIndustryText}.`,
+    poiBullets,
     ``,
-    `## 4. Logistics Infrastructure, Competition & Site Score`,
-    `- **Logistics Hubs / Post Offices (Layer 4)**: **${logisticsText}**${!poi.hasPoiCoverage ? ' (outside OSM POI dataset coverage)' : ''}.`,
-    `- **Competing Malls / Supermarkets (Layer 4)**: **${retailText}**${!poi.hasPoiCoverage ? ' (outside OSM POI dataset coverage)' : ''}.`,
-    siteSection,
+    `## 4. Road Access, Competition & Site Score`,
+    `- **Road Network**: **${roads.totalLengthKm.toFixed(1)} km** across **${roads.totalSegments}** segments (${roadSummaryLine}).`,
+    siteLine,
     ``,
     `## 5. Actionable Recommendations & Field-Verification Checklist`,
-    ...scenarioActionLines,
+    ...actionLines,
   ].join('\n');
 }

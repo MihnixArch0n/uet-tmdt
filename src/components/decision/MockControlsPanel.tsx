@@ -3,6 +3,7 @@
 import React from 'react';
 import { FlaskConical, X } from 'lucide-react';
 import { useTranslation } from '@/lib/i18n/useTranslation';
+import { AI_DIALOG_COPY } from '@/lib/ai/copy';
 import type { MockOutcome } from '@/types/ai-consultant';
 
 interface MockControlsPanelProps {
@@ -27,8 +28,8 @@ export function MockControlsPanel({
   onHide,
   disabled = false,
 }: MockControlsPanelProps) {
-  const { t } = useTranslation();
-  const mc = t.aiDialog.mockControls;
+  const { language } = useTranslation();
+  const mc = AI_DIALOG_COPY[language].mockControls;
 
   return (
     <div

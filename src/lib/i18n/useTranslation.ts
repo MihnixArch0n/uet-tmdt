@@ -1,7 +1,7 @@
 'use client';
 
 import { useMapStore } from '@/store/useMapStore';
-import { translations, Language, TranslationDictionary } from './translations';
+import { translations, type Language, type TranslationDictionary } from './translations';
 
 export function useTranslation(): {
   t: TranslationDictionary;

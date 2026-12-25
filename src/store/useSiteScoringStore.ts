@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { useMapStore } from '@/store/useMapStore';
+import { useMapStore, type SiteAnalysisSummary } from '@/store/useMapStore';
 import {
   DEFAULT_SITE_WEIGHTS,
   SITE_WEIGHT_PRESETS,
@@ -13,6 +13,7 @@ interface SiteScoringStore {
   preset: SitePresetId;
   detailedResult: ConcentricSiteAnalysisResult | null;
   setWeights: (partial: Partial<SiteWeights>) => void;
+  applyPreset: (preset: Exclude<SitePresetId, 'custom'>) => void;
   setPreset: (preset: Exclude<SitePresetId, 'custom'>) => void;
   resetWeights: () => void;
   setDetailedResult: (result: ConcentricSiteAnalysisResult | null) => void;
@@ -21,10 +22,15 @@ interface SiteScoringStore {
 
 function clampSiteWeights(
   current: SiteWeights,
-  partial: Partial<SiteWeights>
+  partial: Partial<SiteWeights>,
 ): SiteWeights {
   const next: SiteWeights = { ...current };
-  const keys: Array<keyof SiteWeights> = ['population', 'ebi', 'logistics', 'competition'];
+  const keys: Array<keyof SiteWeights> = [
+    'population',
+    'businessDensity',
+    'logistics',
+    'competition',
+  ];
   for (const key of keys) {
     const val = partial[key];
     if (typeof val === 'number' && Number.isFinite(val)) {
@@ -32,6 +38,25 @@ function clampSiteWeights(
     }
   }
   return next;
+}
+
+function toSiteAnalysisSummary(
+  result: ConcentricSiteAnalysisResult,
+): SiteAnalysisSummary {
+  return {
+    center: result.center,
+    radiusKm: result.radiusKm,
+    totalScore: result.suitabilityScore,
+    reachablePopulation3km: result.estimatedPopulation,
+    businessDensity: result.businessDensity,
+    roadLengthKm: result.roadLengthKm,
+    poiCount: result.logisticsHubCount + result.competitorCount,
+    companyCount: result.companyCount,
+    competitionCount: result.competitorCount,
+    ...(result.isExclusionTriggered
+      ? { excludedReason: 'population_below_5000' }
+      : {}),
+  };
 }
 
 export const useSiteScoringStore = create<SiteScoringStore>((set) => ({
@@ -44,6 +69,12 @@ export const useSiteScoringStore = create<SiteScoringStore>((set) => ({
       weights: clampSiteWeights(state.weights, partial),
       preset: 'custom',
     })),
+
+  applyPreset: (preset) =>
+    set({
+      preset,
+      weights: { ...SITE_WEIGHT_PRESETS[preset] },
+    }),
 
   setPreset: (preset) =>
     set({
@@ -58,12 +89,14 @@ export const useSiteScoringStore = create<SiteScoringStore>((set) => ({
     }),
 
   setDetailedResult: (result) => {
-    useMapStore.getState().setLastSiteAnalysis(result);
+    useMapStore
+      .getState()
+      .setSiteAnalysisResult(result ? toSiteAnalysisSummary(result) : null);
     set({ detailedResult: result });
   },
 
   clearSiteAnalysis: () => {
-    useMapStore.getState().setLastSiteAnalysis(null);
+    useMapStore.getState().setSiteAnalysisResult(null);
     set({ detailedResult: null });
   },
 }));

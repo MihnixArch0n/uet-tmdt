@@ -1,41 +1,25 @@
-import type { AdminLevel, DemographicMetric, EcommerceMetric } from '@/types/market';
+import type {
+  CompanyEmployeeBand,
+  CompanyIndustry,
+  PoiCategory,
+  WardDemographicMetric,
+} from '@/types/market';
 import type { Language } from '@/lib/i18n/translations';
-
-export type DataProvenance = 'official' | 'estimated' | 'missing';
-
-/**
- * Runtime-safe representation of a Layer 2 demographic record.
- * Compatible with DemographicMetric in src/types/market.ts while gracefully
- * handling null values (missing fields) and transparent source metadata.
- */
-export interface DemographicRecord {
-  code: string;
-  areaKm2?: number | null;
-  population: number | null;
-  density: number | null;
-  genderRatio: {
-    male: number | null;
-    female: number | null;
-  } | null;
-  ageGroups: {
-    under18: number | null;
-    genZ: number | null;
-    workingAge: number | null;
-    above45: number | null;
-  } | null;
-  urbanizationRate: number | null;
-  dataSource?: 'official' | 'estimated';
-  sourceLabel?: string;
-  referenceYear?: number;
-  estimatedFields?: string[];
-}
+import {
+  COMPANY_INDUSTRY_COLORS,
+  getCompanyIndustryLabel,
+  getEmployeeBandLabel,
+  getPoiCategoryLabel,
+  POI_CATEGORY_COLORS,
+} from '@/lib/i18n/categoryTranslations';
+import { translations } from '@/lib/i18n/translations';
 
 export interface AgeChartDatum {
   key: 'under18' | 'genZ' | 'workingAge' | 'above45';
   label: string;
   pct: number;
   count: number | null;
-  isTarget: boolean;
+  color: string;
 }
 
 export interface GenderChartDatum {
@@ -43,24 +27,40 @@ export interface GenderChartDatum {
   name: string;
   value: number;
   count: number | null;
+  color: string;
 }
 
-export interface UrbanRuralDatum {
-  key: 'urban' | 'rural';
+export interface TopWardChartDatum {
+  code: string;
   name: string;
-  pct: number;
-  count: number | null;
+  shortName: string;
+  population: number;
+  density: number;
+  value: number;
 }
+
+export interface CategoryBreakdownDatum {
+  key: string;
+  label: string;
+  count: number;
+  pct: number;
+  color: string;
+}
+
+export const AGE_COLORS: Record<AgeChartDatum['key'], string> = {
+  under18: '#94a3b8',
+  genZ: '#6366f1',
+  workingAge: '#10b981',
+  above45: '#f59e0b',
+};
+
+export const GENDER_COLORS: Record<GenderChartDatum['key'], string> = {
+  male: '#3b82f6',
+  female: '#ec4899',
+};
 
 export function isFiniteNumber(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value);
-}
-
-export function asDemographicRecord(
-  metric?: DemographicMetric | DemographicRecord | null
-): DemographicRecord | null {
-  if (!metric) return null;
-  return metric as unknown as DemographicRecord;
 }
 
 export function getMissingDataLabel(language: Language): string {
@@ -73,6 +73,26 @@ export function formatCount(value: number | null | undefined, language: Language
   return new Intl.NumberFormat(locale).format(Math.round(value));
 }
 
+export function formatCompactNumber(value: number | null | undefined, language: Language): string {
+  if (!isFiniteNumber(value)) return getMissingDataLabel(language);
+  const locale = language === 'vi' ? 'vi-VN' : 'en-US';
+  if (Math.abs(value) >= 1_000_000) {
+    return `${new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }).format(value / 1_000_000)}M`;
+  }
+  if (Math.abs(value) >= 1_000) {
+    return `${new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(value / 1_000)}k`;
+  }
+  return new Intl.NumberFormat(locale, { maximumFractionDigits: 0 }).format(value);
+}
+
+export function formatDensity(value: number | null | undefined, language: Language): string {
+  if (!isFiniteNumber(value)) return getMissingDataLabel(language);
+  const locale = language === 'vi' ? 'vi-VN' : 'en-US';
+  return `${new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(value)} ${
+    language === 'vi' ? 'người/km²' : 'ppl/km²'
+  }`;
+}
+
 export function formatAreaKm2(value: number | null | undefined, language: Language): string {
   if (!isFiniteNumber(value)) return getMissingDataLabel(language);
   const locale = language === 'vi' ? 'vi-VN' : 'en-US';
@@ -80,6 +100,15 @@ export function formatAreaKm2(value: number | null | undefined, language: Langua
     minimumFractionDigits: value < 100 ? 2 : 0,
     maximumFractionDigits: 2,
   }).format(value)} km²`;
+}
+
+export function formatRoadLengthKm(value: number | null | undefined, language: Language): string {
+  if (!isFiniteNumber(value)) return getMissingDataLabel(language);
+  const locale = language === 'vi' ? 'vi-VN' : 'en-US';
+  return `${new Intl.NumberFormat(locale, {
+    minimumFractionDigits: value < 10 ? 2 : 1,
+    maximumFractionDigits: 2,
+  }).format(value)} km`;
 }
 
 export function formatPercent(
@@ -96,182 +125,169 @@ export function formatCurrencyVnd(
   language: Language
 ): string {
   if (!isFiniteNumber(amount)) return getMissingDataLabel(language);
+  const locale = language === 'vi' ? 'vi-VN' : 'en-US';
   if (amount >= 1_000_000) {
     const unit = language === 'vi' ? 'tr VNĐ' : 'M VND';
-    return `${(amount / 1_000_000).toFixed(1)} ${unit}`;
+    return `${new Intl.NumberFormat(locale, {
+      minimumFractionDigits: 1,
+      maximumFractionDigits: 2,
+    }).format(amount / 1_000_000)} ${unit}`;
   }
-  const unit = language === 'vi' ? 'k VNĐ' : 'k VND';
-  return `${Math.round(amount / 1_000)} ${unit}`;
+  return `${new Intl.NumberFormat(locale).format(Math.round(amount))} ${
+    language === 'vi' ? 'VNĐ' : 'VND'
+  }`;
 }
 
-export function resolveDemographicProvenance(
-  record: DemographicRecord | null,
-  level?: AdminLevel
-): DataProvenance {
-  if (!record) return 'missing';
-  if (record.dataSource === 'official' || record.dataSource === 'estimated') {
-    return record.dataSource;
-  }
-  if (level === 'country' || level === 'province') {
-    return 'official';
-  }
-  return 'estimated';
-}
-
-export function resolveEcommerceProvenance(
-  ecommerce: EcommerceMetric | null | undefined,
-  level?: AdminLevel
-): DataProvenance {
-  if (!ecommerce) return 'missing';
-  const raw = ecommerce as EcommerceMetric & { dataSource?: 'official' | 'estimated' };
-  if (raw.dataSource === 'official' || raw.dataSource === 'estimated') {
-    return raw.dataSource;
-  }
-  if (level === 'country' || level === 'province') {
-    return 'official';
-  }
-  return 'estimated';
-}
-
-export function getProvenanceLabel(provenance: DataProvenance, language: Language): string {
-  if (provenance === 'official') {
-    return language === 'vi' ? 'Số liệu chính thức' : 'Official data';
-  }
-  if (provenance === 'estimated') {
-    return language === 'vi' ? 'Số liệu ước tính' : 'Estimated data';
-  }
-  return getMissingDataLabel(language);
-}
-
-export function computeCoreShoppers(record: DemographicRecord | null): {
-  pct: number | null;
-  count: number | null;
-} {
-  if (!record?.ageGroups) return { pct: null, count: null };
-  const { genZ, workingAge } = record.ageGroups;
-  if (!isFiniteNumber(genZ) || !isFiniteNumber(workingAge)) {
-    return { pct: null, count: null };
-  }
-  const pct = Number((genZ + workingAge).toFixed(1));
-  const count = isFiniteNumber(record.population)
-    ? Math.round((record.population * pct) / 100)
-    : null;
-  return { pct, count };
-}
-
-export function computeSexRatioPer100Female(record: DemographicRecord | null): string | null {
-  if (!record?.genderRatio) return null;
-  const { male, female } = record.genderRatio;
-  if (!isFiniteNumber(male) || !isFiniteNumber(female) || female <= 0) {
-    return null;
-  }
-  return ((male / female) * 100).toFixed(1);
+export function formatCoordinates(coords: [number, number]): string {
+  const [lng, lat] = coords;
+  return `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
 }
 
 export function buildAgeChartData(
-  record: DemographicRecord | null,
+  demo: WardDemographicMetric | null | undefined,
   language: Language
-): { data: AgeChartDatum[]; hasPartialMissing: boolean } {
-  if (!record?.ageGroups) {
-    return { data: [], hasPartialMissing: false };
-  }
+): AgeChartDatum[] {
+  if (!demo?.ageGroups) return [];
+  const t = translations[language] ?? translations.vi;
+  const pop = isFiniteNumber(demo.population) ? demo.population : null;
+  const keys: AgeChartDatum['key'][] = ['under18', 'genZ', 'workingAge', 'above45'];
 
-  const totalPop = isFiniteNumber(record.population) ? record.population : null;
-  const entries: Array<{
-    key: AgeChartDatum['key'];
-    label: string;
-    value: number | null | undefined;
-    isTarget: boolean;
-  }> = [
-    {
-      key: 'under18',
-      label: language === 'vi' ? 'Dưới 18' : 'Under 18',
-      value: record.ageGroups.under18,
-      isTarget: false,
-    },
-    {
-      key: 'genZ',
-      label: 'Gen Z (18–25)',
-      value: record.ageGroups.genZ,
-      isTarget: true,
-    },
-    {
-      key: 'workingAge',
-      label: language === 'vi' ? 'Lao động (26–45)' : 'Working (26–45)',
-      value: record.ageGroups.workingAge,
-      isTarget: true,
-    },
-    {
-      key: 'above45',
-      label: language === 'vi' ? 'Trên 45' : 'Above 45',
-      value: record.ageGroups.above45,
-      isTarget: false,
-    },
-  ];
-
-  const valid = entries
-    .filter((item): item is typeof item & { value: number } => isFiniteNumber(item.value))
-    .map((item) => ({
-      key: item.key,
-      label: item.label,
-      pct: item.value,
-      count: totalPop !== null ? Math.round((totalPop * item.value) / 100) : null,
-      isTarget: item.isTarget,
-    }));
-
-  return {
-    data: valid,
-    hasPartialMissing: valid.length > 0 && valid.length < entries.length,
-  };
+  return keys
+    .map((key) => {
+      const pct = demo.ageGroups?.[key];
+      if (!isFiniteNumber(pct)) return null;
+      return {
+        key,
+        label: t.drawer.charts[key],
+        pct: Number(pct.toFixed(1)),
+        count: pop !== null ? Math.round((pop * pct) / 100) : null,
+        color: AGE_COLORS[key],
+      };
+    })
+    .filter((d): d is AgeChartDatum => d !== null);
 }
 
 export function buildGenderChartData(
-  record: DemographicRecord | null,
+  demo: WardDemographicMetric | null | undefined,
   language: Language
 ): GenderChartDatum[] {
-  if (!record?.genderRatio) return [];
-  const { male, female } = record.genderRatio;
-  if (!isFiniteNumber(male) || !isFiniteNumber(female)) return [];
+  if (!demo?.genderRatio) return [];
+  const t = translations[language] ?? translations.vi;
+  const pop = isFiniteNumber(demo.population) ? demo.population : null;
+  const male = demo.genderRatio.male;
+  const female = demo.genderRatio.female;
 
-  const totalPop = isFiniteNumber(record.population) ? record.population : null;
-  return [
-    {
+  const items: GenderChartDatum[] = [];
+  if (isFiniteNumber(male)) {
+    items.push({
       key: 'male',
-      name: language === 'vi' ? 'Nam' : 'Male',
-      value: male,
-      count: totalPop !== null ? Math.round((totalPop * male) / 100) : null,
-    },
-    {
+      name: t.drawer.charts.male,
+      value: Number(male.toFixed(1)),
+      count: pop !== null ? Math.round((pop * male) / 100) : null,
+      color: GENDER_COLORS.male,
+    });
+  }
+  if (isFiniteNumber(female)) {
+    items.push({
       key: 'female',
-      name: language === 'vi' ? 'Nữ' : 'Female',
-      value: female,
-      count: totalPop !== null ? Math.round((totalPop * female) / 100) : null,
-    },
-  ];
+      name: t.drawer.charts.female,
+      value: Number(female.toFixed(1)),
+      count: pop !== null ? Math.round((pop * female) / 100) : null,
+      color: GENDER_COLORS.female,
+    });
+  }
+  return items;
 }
 
-export function buildUrbanRuralData(
-  record: DemographicRecord | null,
+export function computeSexRatioPer100Female(
+  demo: WardDemographicMetric | null | undefined
+): number | null {
+  const male = demo?.genderRatio?.male;
+  const female = demo?.genderRatio?.female;
+  if (!isFiniteNumber(male) || !isFiniteNumber(female) || female <= 0) return null;
+  return Number(((male / female) * 100).toFixed(1));
+}
+
+function shortenWardName(name: string): string {
+  return name
+    .replace(/^Phường\s+/i, '')
+    .replace(/^Xã\s+/i, '')
+    .replace(/^Đặc khu\s+/i, '');
+}
+
+export function buildTopWardsChartData(
+  topWards: Array<{ code: string; name: string; population: number; density: number }>,
+  metric: 'population' | 'density'
+): TopWardChartDatum[] {
+  return [...topWards]
+    .sort((a, b) => b[metric] - a[metric])
+    .slice(0, 8)
+    .map((w) => ({
+      code: w.code,
+      name: w.name,
+      shortName: shortenWardName(w.name),
+      population: w.population,
+      density: w.density,
+      value: w[metric],
+    }));
+}
+
+export function buildPoiCategoryChartData(
+  counts: Record<PoiCategory, number>,
   language: Language
-): UrbanRuralDatum[] {
-  if (!record || !isFiniteNumber(record.urbanizationRate)) return [];
+): CategoryBreakdownDatum[] {
+  const entries = Object.entries(counts) as Array<[PoiCategory, number]>;
+  const total = entries.reduce((sum, [, n]) => sum + (isFiniteNumber(n) ? n : 0), 0);
 
-  const urbanPct = Number(Math.min(100, Math.max(0, record.urbanizationRate)).toFixed(1));
-  const ruralPct = Number(Math.max(0, 100 - urbanPct).toFixed(1));
-  const totalPop = isFiniteNumber(record.population) ? record.population : null;
+  return entries
+    .map(([category, count]) => ({
+      key: category,
+      label: getPoiCategoryLabel(category, language),
+      count: isFiniteNumber(count) ? count : 0,
+      pct: total > 0 ? Number((((count || 0) / total) * 100).toFixed(1)) : 0,
+      color: POI_CATEGORY_COLORS[category] ?? '#64748b',
+    }))
+    .filter((item) => item.count > 0)
+    .sort((a, b) => b.count - a.count);
+}
 
-  return [
-    {
-      key: 'urban',
-      name: language === 'vi' ? 'Đô thị' : 'Urban',
-      pct: urbanPct,
-      count: totalPop !== null ? Math.round((totalPop * urbanPct) / 100) : null,
-    },
-    {
-      key: 'rural',
-      name: language === 'vi' ? 'Nông thôn' : 'Rural',
-      pct: ruralPct,
-      count: totalPop !== null ? Math.round((totalPop * ruralPct) / 100) : null,
-    },
-  ];
+export function buildCompanyIndustryChartData(
+  counts: Record<CompanyIndustry, number>,
+  language: Language
+): CategoryBreakdownDatum[] {
+  const entries = Object.entries(counts) as Array<[CompanyIndustry, number]>;
+  const total = entries.reduce((sum, [, n]) => sum + (isFiniteNumber(n) ? n : 0), 0);
+
+  return entries
+    .map(([industry, count]) => ({
+      key: industry,
+      label: getCompanyIndustryLabel(industry, language),
+      count: isFiniteNumber(count) ? count : 0,
+      pct: total > 0 ? Number((((count || 0) / total) * 100).toFixed(1)) : 0,
+      color: COMPANY_INDUSTRY_COLORS[industry] ?? '#6366f1',
+    }))
+    .filter((item) => item.count > 0)
+    .sort((a, b) => b.count - a.count);
+}
+
+export function buildCompanyBandChartData(
+  counts: Record<CompanyEmployeeBand, number>,
+  language: Language
+): CategoryBreakdownDatum[] {
+  const bandColors: Record<CompanyEmployeeBand, string> = {
+    micro: '#94a3b8',
+    small: '#38bdf8',
+    medium: '#6366f1',
+    large: '#7c3aed',
+  };
+  const entries = Object.entries(counts) as Array<[CompanyEmployeeBand, number]>;
+  const total = entries.reduce((sum, [, n]) => sum + (isFiniteNumber(n) ? n : 0), 0);
+
+  return entries.map(([band, count]) => ({
+    key: band,
+    label: getEmployeeBandLabel(band, language),
+    count: isFiniteNumber(count) ? count : 0,
+    pct: total > 0 ? Number((((count || 0) / total) * 100).toFixed(1)) : 0,
+    color: bandColors[band],
+  }));
 }

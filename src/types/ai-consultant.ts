@@ -1,8 +1,9 @@
 import type { UIMessage } from 'ai';
 import type {
-  AdminLevel,
-  EbiSubIndices,
-  HotCategory,
+  CompanyEmployeeBand,
+  CompanyIndustry,
+  PoiCategory,
+  RoadClass,
   WardUnitType,
 } from '@/types/market';
 
@@ -15,17 +16,18 @@ export type BusinessScenario =
   | 'last_mile_logistics';
 
 /**
- * Provenance classification enforcing transparent official vs. estimated vs. missing distinction.
+ * Provenance classification enforcing transparent official vs. mock vs. missing distinction.
  */
-export type DataProvenance = 'official' | 'estimated' | 'missing';
+export type DataProvenance = 'official' | 'mock' | 'missing';
 
 /**
- * Layer 2 demographic indicators with strict null-safety (never coerced to 0).
+ * Layer 5 ward/province demographic indicators with strict null-safety (never coerced to 0).
  */
 export interface ConsultationDemographics {
   areaKm2?: number | null;
   population: number | null;
   density: number | null;
+  households: number | null;
   genderRatio: { male: number | null; female: number | null } | null;
   ageGroups: {
     under18: number | null;
@@ -34,54 +36,58 @@ export interface ConsultationDemographics {
     above45: number | null;
   } | null;
   urbanizationRate: number | null;
-  provenance: DataProvenance;
-  estimatedFields?: string[];
-}
-
-/**
- * Layer 3 e-commerce & purchasing power indicators with strict null-safety.
- */
-export interface ConsultationEcommerce {
-  ebiScore: number | null;
-  ebiRank?: number | null;
-  ebiSubIndices?: EbiSubIndices | null;
   avgMonthlyIncome: number | null;
-  totalRetailSales?: number | null;
-  monthlyOnlineOrders: number | null;
-  avgOrderValue: number | null;
-  topCategories: HotCategory[] | null;
   provenance: DataProvenance;
-  estimatedFields?: string[];
 }
 
-export type ConsultationEcommerceContext = ConsultationEcommerce;
+/**
+ * Layer 6 business ecosystem summary (companies by industry & employee band).
+ */
+export interface ConsultationCompanySummary {
+  totalCompanies: number;
+  byIndustry: Record<CompanyIndustry, number>;
+  byEmployeeBand: Record<CompanyEmployeeBand, number>;
+  provenance: DataProvenance;
+}
 
 /**
- * Layer 4 logistics & retail POI coverage summary.
+ * Layer 4 POI coverage summary across all 6 market categories.
  */
 export interface ConsultationPoiSummary {
-  logisticsCount: number | null;
-  retailCount: number | null;
+  totalPois: number;
+  byCategory: Record<PoiCategory, number>;
+  logisticsCount: number;
+  retailCount: number;
   hasPoiCoverage: boolean;
+  officialCount?: number;
+  mockCount?: number;
   provenance: DataProvenance;
 }
 
 /**
- * Assembled 4-layer regional context sent to /api/analyze as quantitative grounding.
+ * Layer 3 road network summary.
+ */
+export interface ConsultationRoadSummary {
+  totalSegments: number;
+  totalLengthKm: number;
+  byClass: Record<RoadClass, number>;
+  provenance: DataProvenance;
+}
+
+/**
+ * Assembled 6-layer single-province context sent to /api/analyze as quantitative grounding.
  */
 export interface ConsultationRegionContext {
   code: string;
   name: string;
-  level: AdminLevel;
-  parentCode?: string;
-  parentProvinceName?: string;
+  level: 'province' | 'ward';
   areaKm2?: number | null;
   unitType?: WardUnitType;
-  isWardParentReference?: boolean;
-  isNationalFallback: boolean;
+  parentProvinceName?: string;
   demographics: ConsultationDemographics;
-  ecommerce: ConsultationEcommerce;
+  companySummary: ConsultationCompanySummary;
   poiSummary: ConsultationPoiSummary;
+  roadSummary: ConsultationRoadSummary;
 }
 
 /**
@@ -93,6 +99,10 @@ export interface SiteEvaluationPayload {
   estimatedPopulation: number;
   competitorCount: number;
   logisticsHubCount: number;
+  companyCount: number;
+  roadLengthKm: number;
+  roadSegmentsCount: number;
+  businessDensity: number;
   suitabilityScore: number;
   isExclusionTriggered: boolean;
 }

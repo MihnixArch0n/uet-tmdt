@@ -1,67 +1,73 @@
 'use client';
 
 import React, { useEffect, useRef, useState } from 'react';
-import Map, { MapRef } from 'react-map-gl/maplibre';
-import 'maplibre-gl/dist/maplibre-gl.css';
-import { setWorkerUrl } from 'maplibre-gl';
-import { useMapStore } from '@/store/useMapStore';
-import { useSiteScoringStore } from '@/store/useSiteScoringStore';
-import { useTranslation } from '@/lib/i18n/useTranslation';
-import { LayerControl } from './LayerControl';
-import { MapLegend } from './MapLegend';
-import { BoundaryLayer } from '../layers/BoundaryLayer';
-import { PopulationLayer } from '../layers/PopulationLayer';
-import { EcommerceLayer } from '../layers/EcommerceLayer';
-import { PoiLayer } from '../layers/PoiLayer';
-import { SiteBufferLayer } from '../layers/SiteBufferLayer';
-import { resolveRegionBbox } from '@/lib/boundaries';
+import { AlertTriangle, X } from 'lucide-react';
+import wemapgl from 'wemap-gl-js';
+import 'wemap-gl-js/dist/wemap-gl.css';
+import { ACTIVE_PROVINCE } from '@/config/province';
 import {
-  COUNTRY_DEFAULT_CENTER,
-  COUNTRY_DEFAULT_ZOOM,
-  ZERO_PADDING,
-  executeRegionCamera,
+  fitToBbox,
+  flyToPoint,
   getCameraPadding,
+  resetToProvince,
 } from '@/lib/camera';
+import { useTranslation } from '@/lib/i18n/useTranslation';
 import { loadSiteScoringDatasets } from '@/lib/siteDataCache';
 import { evaluateSiteAtCoordinates } from '@/lib/siteEvaluation';
-
-const MAP_STYLE_LIGHT =
-  'https://basemaps.cartocdn.com/gl/positron-gl-style/style.json';
-const MAP_STYLE_DARK =
-  'https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json';
-
-if (typeof window !== 'undefined') {
-  setWorkerUrl(
-    new URL('maplibre-gl/dist/maplibre-gl-worker.mjs', import.meta.url).toString()
-  );
-}
+import {
+  createGeocoderProvider,
+  getAvailableStyles,
+  getWeMapAccessToken,
+  hasWeMapToken,
+  resolveMapStyle,
+} from '@/lib/wemap/config';
+import { useMapStore } from '@/store/useMapStore';
+import { useSiteScoringStore } from '@/store/useSiteScoringStore';
+import { CompanyLayer } from '../layers/CompanyLayer';
+import { PoiLayer } from '../layers/PoiLayer';
+import { ProvinceBoundaryLayer } from '../layers/ProvinceBoundaryLayer';
+import { RoadNetworkLayer } from '../layers/RoadNetworkLayer';
+import { SiteBufferLayer } from '../layers/SiteBufferLayer';
+import { WardBoundaryLayer } from '../layers/WardBoundaryLayer';
+import { WardPopulationLayer } from '../layers/WardPopulationLayer';
+import { LayerControl } from './LayerControl';
+import { MapLegend } from './MapLegend';
+import { isMapAlive, WeMapProvider } from './WeMapContext';
 
 export default function BaseMap() {
-  const mapRef = useRef<MapRef>(null);
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const mapRef = useRef<wemapgl.Map | null>(null);
   const isMountedRef = useRef(true);
   const clickSeqRef = useRef(0);
+  const didMountThemeRef = useRef(false);
+  const lastThemeRef = useRef<string | null>(null);
+  const prev3dActiveRef = useRef(false);
+  const lastCameraCmdIdRef = useRef<number | null>(null);
 
-  // Uncontrolled Map viewport (synced to Zustand onMoveEnd to avoid 60fps re-renders)
-  const [initialViewState] = useState(() => useMapStore.getState().viewState);
-  const setViewState = useMapStore((s) => s.setViewState);
-  const cameraCommand = useMapStore((s) => s.cameraCommand);
-  const showBoundary = useMapStore((s) => s.layers.boundary);
-  const showDemographics = useMapStore((s) => s.layers.demographics);
-  const showEcommerce = useMapStore((s) => s.layers.ecommerce);
-  const showPois = useMapStore((s) => s.layers.pois);
+  const [mapInstance, setMapInstance] = useState<wemapgl.Map | null>(null);
+  const [isLoaded, setIsLoaded] = useState(false);
+  const [styleVersion, setStyleVersion] = useState(0);
+  const [usingFallback] = useState(() => !hasWeMapToken());
+  const [dismissFallbackNotice, setDismissFallbackNotice] = useState(false);
+
+  // Atomic Zustand selectors
   const theme = useMapStore((s) => s.theme);
+  const language = useMapStore((s) => s.language);
+  const showProvinceBoundary = useMapStore((s) => s.layers.provinceBoundary);
+  const showWardBoundaries = useMapStore((s) => s.layers.wardBoundaries);
+  const showRoads = useMapStore((s) => s.layers.roads);
+  const showPois = useMapStore((s) => s.layers.pois);
+  const showWardPopulation = useMapStore((s) => s.layers.wardPopulation);
+  const showCompanies = useMapStore((s) => s.layers.companies);
+  const populationRenderMode = useMapStore((s) => s.populationRenderMode);
+  const cameraCommand = useMapStore((s) => s.cameraCommand);
+  const clearCameraCommand = useMapStore((s) => s.clearCameraCommand);
   const isSiteSelectionActive = useMapStore((s) => s.isSiteSelectionActive);
   const setSiteSelectionActive = useMapStore((s) => s.setSiteSelectionActive);
-  const selectedRegion = useMapStore((s) => s.selectedRegion);
-  const isCompareMode = useMapStore((s) => s.isCompareMode);
-
-  const isDrawerOpen = Boolean(selectedRegion && !isCompareMode);
-  const wasDemographicsRef = useRef(showDemographics);
-  const lastCameraSeqRef = useRef(0);
-  const cameraHandledThisCommitRef = useRef(false);
 
   const { t } = useTranslation();
 
+  // Track mount lifecycle
   useEffect(() => {
     isMountedRef.current = true;
     return () => {
@@ -69,191 +75,267 @@ export default function BaseMap() {
     };
   }, []);
 
-  // Execute unified, bbox-aware, drawer-padded camera commands smoothly
+  // Initialize WeMap GL JS instance once
   useEffect(() => {
-    if (!cameraCommand || cameraCommand.seq === lastCameraSeqRef.current) return;
-    lastCameraSeqRef.current = cameraCommand.seq;
-    cameraHandledThisCommitRef.current = true;
+    const container = containerRef.current;
+    if (!container || mapRef.current) return;
 
-    const map = mapRef.current?.getMap();
-    if (!map) return;
+    const token = getWeMapAccessToken();
+    const useWeMap = token.length > 0;
+    const initialTheme = useMapStore.getState().theme;
+    const initialLang = useMapStore.getState().language;
+    const initialStyle = resolveMapStyle(initialTheme, useWeMap);
 
-    const shouldFlatten = !useMapStore.getState().layers.demographics;
+    const map = new wemapgl.Map({
+      container,
+      style: initialStyle.url,
+      center: ACTIVE_PROVINCE.center,
+      zoom: ACTIVE_PROVINCE.defaultZoom,
+      ...(useWeMap ? { accessToken: token } : {}),
+    });
 
-    if (cameraCommand.kind === 'reset') {
-      map.flyTo({
-        center: COUNTRY_DEFAULT_CENTER,
-        zoom: COUNTRY_DEFAULT_ZOOM,
-        padding: ZERO_PADDING,
-        duration: cameraCommand.duration ?? 750,
-        essential: true,
-        ...(shouldFlatten ? { pitch: 0, bearing: 0 } : {}),
-      });
-      return;
-    }
+    mapRef.current = map;
 
-    let cancelled = false;
-    const run = async () => {
-      const resolvedBbox =
-        cameraCommand.bbox ??
-        (cameraCommand.code
-          ? await resolveRegionBbox({
-              code: cameraCommand.code,
-              level: cameraCommand.level,
-              parentCode: cameraCommand.parentCode,
-              bbox: cameraCommand.bbox,
-            })
-          : undefined);
+    // Attach WeMap plugins & standard controls
+    const geocoder = new wemapgl.WeGeocoder({
+      provider: createGeocoderProvider(initialLang),
+      language: initialLang,
+      placeholder:
+        initialLang === 'vi'
+          ? 'Tìm địa điểm, địa chỉ...'
+          : 'Search places, addresses...',
+      zoom: 14,
+      flyTo: true,
+      countries: 'vn',
+      minLength: 3,
+      debounce: 350,
+      ...(useWeMap ? { apiKey: token } : {}),
+    });
+    map.addControl(geocoder, 'top-left');
 
-      if (cancelled || !isMountedRef.current) return;
+    const styleSelector = new wemapgl.WeStyleSelector({
+      selectedId: initialStyle.id,
+      styleList: getAvailableStyles(useWeMap),
+      ...(useWeMap ? { apiKey: token } : {}),
+    });
+    styleSelector.on('select', (evt: unknown) => {
+      const payload = evt as { styleId?: string; styleUrl?: string } | undefined;
+      if (payload?.styleUrl && isMapAlive(map)) {
+        map.setStyle(
+          payload.styleUrl,
+          { diff: false } as Parameters<wemapgl.Map['setStyle']>[1],
+        );
+      }
+    });
+    map.addControl(styleSelector, 'bottom-right');
 
-      const activeMap = mapRef.current?.getMap();
-      if (!activeMap) return;
+    map.addControl(new wemapgl.NavigationControl({ visualizePitch: true }), 'bottom-right');
+    map.addControl(new wemapgl.FullscreenControl(), 'bottom-right');
+    map.addControl(new wemapgl.ScaleControl({ unit: 'metric' }), 'bottom-left');
 
-      const {
-        selectedRegion: activeRegion,
-        isCompareMode: activeCompare,
-        layers: activeLayers,
-      } = useMapStore.getState();
-      const hasLeftDrawer = Boolean(activeRegion && !activeCompare);
-      const viewportWidth = typeof window !== 'undefined' ? window.innerWidth : 1280;
-      const padding = getCameraPadding(hasLeftDrawer, viewportWidth);
-
-      executeRegionCamera(
-        activeMap,
-        {
-          level: cameraCommand.level,
-          center: cameraCommand.center,
-          bbox: resolvedBbox,
-          areaKm2: cameraCommand.areaKm2,
-          maxZoom: cameraCommand.maxZoom,
-          preserveCloserZoom: cameraCommand.preserveCloserZoom,
-          duration: cameraCommand.duration,
-          flatten3d: !activeLayers.demographics,
-        },
-        padding
-      );
+    // Re-hydrate all 6 layers + SiteBufferLayer on every style switch
+    const handleStyleLoad = () => {
+      if (!isMountedRef.current) return;
+      setStyleVersion((v) => v + 1);
     };
 
-    void run();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [cameraCommand]);
-
-  // Smoothly flatten 3D camera when leaving the demographics layer without a concurrent cameraCommand
-  useEffect(() => {
-    const wasActive = wasDemographicsRef.current;
-    wasDemographicsRef.current = showDemographics;
-
-    if (cameraHandledThisCommitRef.current || !wasActive || showDemographics) return;
-
-    const map = mapRef.current?.getMap();
-    if (map) {
-      if (Math.abs(map.getPitch()) > 0.01 || Math.abs(map.getBearing()) > 0.01) {
-        map.easeTo({ pitch: 0, bearing: 0, duration: 650 });
-      }
-    } else {
-      const { pitch, bearing } = useMapStore.getState().viewState;
-      if (pitch !== 0 || bearing !== 0) {
-        setViewState({ pitch: 0, bearing: 0 });
-      }
-    }
-  }, [showDemographics, setViewState]);
-
-  useEffect(() => {
-    cameraHandledThisCommitRef.current = false;
-  });
-
-  // Warm cached scoring datasets as soon as Site Selection Mode is activated
-  useEffect(() => {
-    if (isSiteSelectionActive) {
-      void loadSiteScoringDatasets().catch((err) => {
-        console.error('Failed to warm site scoring datasets:', err);
+    const handleLoad = () => {
+      if (!isMountedRef.current) return;
+      setMapInstance(map);
+      setIsLoaded(true);
+      fitToBbox(map, ACTIVE_PROVINCE.bbox, {
+        padding: 48,
+        duration: 0,
+        maxZoom: ACTIVE_PROVINCE.defaultZoom + 1.2,
       });
-    }
-  }, [isSiteSelectionActive]);
+    };
 
-  const handleMapClick = async (e: { lngLat: { lng: number; lat: number } }) => {
-    if (!useMapStore.getState().isSiteSelectionActive) return;
+    const handleSiteClick = (e: wemapgl.MapMouseEvent) => {
+      if (!useMapStore.getState().isSiteSelectionActive) return;
 
-    const { lng, lat } = e.lngLat;
-    if (!Number.isFinite(lng) || !Number.isFinite(lat)) return;
+      const { lng, lat } = e.lngLat;
+      if (!Number.isFinite(lng) || !Number.isFinite(lat)) return;
 
-    const requestId = ++clickSeqRef.current;
-    try {
-      const result = await evaluateSiteAtCoordinates([lng, lat], {
+      const requestId = ++clickSeqRef.current;
+      void evaluateSiteAtCoordinates([lng, lat], {
         weights: useSiteScoringStore.getState().weights,
         locale: useMapStore.getState().language,
         shouldCancel: () =>
           !isMountedRef.current ||
           requestId !== clickSeqRef.current ||
           !useMapStore.getState().isSiteSelectionActive,
-      });
-      if (!result) return;
+      })
+        .then((result) => {
+          if (!result) return;
+          useSiteScoringStore.getState().setDetailedResult(result);
+        })
+        .catch((err) => {
+          console.error('Failed to evaluate candidate site:', err);
+        });
+    };
 
-      useSiteScoringStore.getState().setDetailedResult(result);
-    } catch (err) {
-      console.error('Failed to evaluate candidate site:', err);
+    map.on('style.load', handleStyleLoad);
+    map.on('load', handleLoad);
+    map.on('click', handleSiteClick);
+
+    return () => {
+      map.off('style.load', handleStyleLoad);
+      map.off('load', handleLoad);
+      map.off('click', handleSiteClick);
+      map.remove();
+      mapRef.current = null;
+      setMapInstance(null);
+      setIsLoaded(false);
+    };
+  }, []);
+
+  // Switch basemap style smoothly when app theme actually changes (never on initial load)
+  useEffect(() => {
+    if (!didMountThemeRef.current) {
+      didMountThemeRef.current = true;
+      lastThemeRef.current = theme;
+      return;
     }
-  };
+    if (lastThemeRef.current === theme) return;
+    const map = mapRef.current;
+    if (!map || !isLoaded || !isMapAlive(map)) return;
+    lastThemeRef.current = theme;
+    const nextStyle = resolveMapStyle(theme, hasWeMapToken());
+    map.setStyle(
+      nextStyle.url,
+      { diff: false } as Parameters<wemapgl.Map['setStyle']>[1],
+    );
+  }, [theme, isLoaded]);
 
-  const currentMapStyle = theme === 'dark' ? MAP_STYLE_DARK : MAP_STYLE_LIGHT;
+  // Execute camera commands from Zustand using drawer-aware padding
+  useEffect(() => {
+    if (!cameraCommand || cameraCommand.id === lastCameraCmdIdRef.current) return;
+    const map = mapRef.current;
+    if (!map || !isLoaded || !isMapAlive(map)) return;
+
+    lastCameraCmdIdRef.current = cameraCommand.id;
+    const viewportWidth = typeof window !== 'undefined' ? window.innerWidth : 1280;
+    const hasDrawer = Boolean(useMapStore.getState().selectedEntity);
+    const padding = getCameraPadding(hasDrawer, viewportWidth);
+
+    if (cameraCommand.type === 'resetProvince') {
+      resetToProvince(map, {
+        duration: cameraCommand.duration ?? 900,
+        padding,
+      });
+    } else if (cameraCommand.type === 'fitBounds' && cameraCommand.bbox) {
+      fitToBbox(map, cameraCommand.bbox, {
+        padding,
+        duration: cameraCommand.duration ?? 850,
+        pitch: cameraCommand.pitch,
+        bearing: cameraCommand.bearing,
+      });
+    } else if (cameraCommand.type === 'flyTo' && cameraCommand.center) {
+      flyToPoint(map, cameraCommand.center, cameraCommand.zoom ?? 14, {
+        pitch: cameraCommand.pitch,
+        bearing: cameraCommand.bearing,
+        duration: cameraCommand.duration ?? 850,
+        padding,
+      });
+    }
+
+    clearCameraCommand();
+  }, [cameraCommand, isLoaded, clearCameraCommand]);
+
+  // Smoothly pitch to 48° when Ward Population 3D mode is active, flatten to 0° when leaving
+  useEffect(() => {
+    const is3dActive = showWardPopulation && populationRenderMode === '3d';
+    const was3dActive = prev3dActiveRef.current;
+    prev3dActiveRef.current = is3dActive;
+
+    const map = mapRef.current;
+    if (!map || !isLoaded || !isMapAlive(map)) return;
+
+    if (is3dActive && !was3dActive) {
+      map.easeTo({ pitch: 48, bearing: -15, duration: 700 });
+    } else if (!is3dActive && was3dActive) {
+      map.easeTo({ pitch: 0, bearing: 0, duration: 650 });
+    }
+  }, [showWardPopulation, populationRenderMode, isLoaded]);
+
+  // Keep cursor synchronized with Site Selection Mode
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !isLoaded || !isMapAlive(map)) return;
+    map.getCanvas().style.cursor = isSiteSelectionActive ? 'crosshair' : '';
+    if (isSiteSelectionActive) {
+      void loadSiteScoringDatasets().catch((err) => {
+        console.error('Failed to warm site scoring datasets:', err);
+      });
+    }
+  }, [isSiteSelectionActive, isLoaded]);
 
   return (
     <div className="relative w-full h-full">
-      <Map
-        ref={mapRef}
-        initialViewState={initialViewState}
-        onMoveEnd={(evt) => setViewState(evt.viewState)}
-        mapStyle={currentMapStyle}
-        style={{ width: '100%', height: '100%' }}
-        cursor={isSiteSelectionActive ? 'crosshair' : undefined}
-        onClick={(e) => {
-          void handleMapClick(e);
+      <div ref={containerRef} className="w-full h-full" />
+
+      <WeMapProvider
+        value={{
+          map: mapInstance,
+          styleVersion,
+          isLoaded,
+          usingFallback,
         }}
       >
-        {/* Layer 1: Administrative Boundaries (Member 2) */}
-        {showBoundary && <BoundaryLayer />}
-
-        {/* Layer 2: Population & Demographics (Member 3) */}
-        {showDemographics && <PopulationLayer />}
-
-        {/* Layer 3: Purchasing Power & EBI (Member 4) */}
-        {showEcommerce && <EcommerceLayer />}
-
-        {/* Layer 4: Logistics POIs & Retail Hubs (Member 5) */}
+        {/* Canonical Layer Stack (Z-Order enforced by WeMapContext.CANONICAL_LAYER_ORDER) */}
+        {showProvinceBoundary && <ProvinceBoundaryLayer />}
+        {showWardBoundaries && <WardBoundaryLayer />}
+        {showWardPopulation && <WardPopulationLayer />}
+        {showRoads && <RoadNetworkLayer />}
         {showPois && <PoiLayer />}
-
-        {/* 3-Concentric-Ring Site Evaluation Overlay */}
+        {showCompanies && <CompanyLayer />}
         <SiteBufferLayer />
-      </Map>
+      </WeMapProvider>
 
-      {/* Floating Layer Control on Top-Right */}
+      {/* Dismissible fallback notice when NEXT_PUBLIC_WEMAP_ACCESS_TOKEN is missing */}
+      {usingFallback && !dismissFallbackNotice && (
+        <div
+          data-testid="wemap-fallback-notice"
+          className="absolute top-16 left-4 z-10 max-w-xs bg-amber-50/95 dark:bg-amber-950/90 backdrop-blur-md border border-amber-300 dark:border-amber-700/80 text-amber-900 dark:text-amber-100 rounded-lg px-3 py-2 shadow-lg text-[11px] flex items-start gap-2"
+        >
+          <AlertTriangle className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+          <div className="min-w-0 flex-1">
+            <div className="font-bold text-[10px] uppercase tracking-wide text-amber-700 dark:text-amber-300">
+              {t.wemap.fallbackBadge}
+            </div>
+            <p className="leading-snug mt-0.5 opacity-90">{t.wemap.fallbackNotice}</p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setDismissFallbackNotice(true)}
+            aria-label={t.wemap.dismiss}
+            className="text-amber-600 dark:text-amber-400 hover:text-amber-900 dark:hover:text-amber-100 p-0.5 cursor-pointer shrink-0"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
+      {/* Floating Layer Control (Top-Right) */}
       <div className="absolute top-4 right-4 z-10">
         <LayerControl />
       </div>
 
-      {/* Map Legend on Bottom-Left (shifts beside DetailDrawer when open) */}
-      <div
-        className={`absolute bottom-6 z-10 transition-all ${
-          isDrawerOpen ? 'hidden lg:block lg:left-[432px]' : 'left-4'
-        }`}
-      >
+      {/* Dynamic Map Legend (Bottom-Left) */}
+      <div className="absolute bottom-10 left-4 z-10 transition-all">
         <MapLegend />
       </div>
 
       {/* Active Site Selection Banner */}
       {isSiteSelectionActive && (
         <div className="absolute top-4 left-1/2 -translate-x-1/2 z-20 bg-amber-500 text-white px-4 py-2 rounded-full shadow-lg text-sm font-medium flex items-center gap-3">
-          <span>{t.siteSelection.clickPrompt}</span>
+          <span>{t.site.activeHint}</span>
           <button
             type="button"
             onClick={() => setSiteSelectionActive(false)}
-            className="bg-black/20 hover:bg-black/40 px-2 py-0.5 rounded-full text-xs cursor-pointer"
+            className="bg-black/20 hover:bg-black/40 px-2.5 py-0.5 rounded-full text-xs cursor-pointer"
           >
-            {t.siteSelection.close}
+            {language === 'vi' ? 'Đóng' : 'Close'}
           </button>
         </div>
       )}

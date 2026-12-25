@@ -22,7 +22,7 @@ import { useAiConsultation } from './useAiConsultation';
 
 export function AiConsultantDialog() {
   const {
-    t,
+    copy,
     isAiModalOpen,
     scenario,
     setScenario,
@@ -50,9 +50,9 @@ export function AiConsultantDialog() {
   const isFallback = activeSession?.status === 'fallback';
   const fallbackReason = activeSession?.fallbackReason ?? null;
   const fallbackBannerText = fallbackReason
-    ? t.aiDialog.fallbackBanners[fallbackReason].replace(
+    ? copy.fallbackBanners[fallbackReason].replace(
         '{seconds}',
-        String(activeSession?.retryAfterSeconds ?? 60)
+        String(activeSession?.retryAfterSeconds ?? 60),
       )
     : null;
 
@@ -93,17 +93,17 @@ export function AiConsultantDialog() {
                 id="ai-consultant-dialog-title"
                 className="font-bold text-zinc-900 dark:text-zinc-100 text-sm sm:text-base truncate"
               >
-                {t.aiDialog.title}
+                {copy.title}
               </h3>
               <p className="text-xs text-zinc-500 dark:text-zinc-400 truncate">
-                {t.aiDialog.subtitle}
+                {copy.subtitle}
               </p>
             </div>
           </div>
           <button
             type="button"
             onClick={handleClose}
-            aria-label={t.aiDialog.close}
+            aria-label={copy.close}
             className="text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 p-1.5 rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer transition-colors"
           >
             <X className="w-5 h-5" />
@@ -147,14 +147,14 @@ export function AiConsultantDialog() {
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-white font-semibold text-xs cursor-pointer transition-colors shrink-0"
               >
                 <RefreshCw className="w-3.5 h-3.5" />
-                <span>{t.aiDialog.retryLiveAi}</span>
+                <span>{copy.retryLiveAi}</span>
               </button>
             </div>
           )}
 
           {activeSession?.status === 'stopped' && !isGenerating && (
             <div className="rounded-xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800/60 px-3.5 py-2 text-xs text-zinc-600 dark:text-zinc-300">
-              {t.aiDialog.stoppedNotice}
+              {copy.stoppedNotice}
             </div>
           )}
 
@@ -189,7 +189,7 @@ export function AiConsultantDialog() {
             onClick={handleClose}
             className="px-4 py-2 rounded-xl text-xs font-medium text-zinc-600 dark:text-zinc-300 hover:bg-zinc-200/70 dark:hover:bg-zinc-800 cursor-pointer transition-colors"
           >
-            {t.aiDialog.close}
+            {copy.close}
           </button>
 
           {isGenerating ? (
@@ -199,7 +199,7 @@ export function AiConsultantDialog() {
               className="px-4 py-2 bg-rose-600 hover:bg-rose-500 text-white rounded-xl text-xs font-semibold flex items-center gap-2 shadow-sm cursor-pointer transition-colors"
             >
               <Square className="w-3.5 h-3.5 fill-current" />
-              <span>{t.aiDialog.stopGeneration}</span>
+              <span>{copy.stopGeneration}</span>
             </button>
           ) : (
             <button
@@ -210,8 +210,8 @@ export function AiConsultantDialog() {
               <Sparkles className="w-4 h-4" />
               <span>
                 {displayedReport
-                  ? t.aiDialog.regenerateAnalysis
-                  : t.aiDialog.requestAnalysis}
+                  ? copy.regenerateAnalysis
+                  : copy.requestAnalysis}
               </span>
             </button>
           )}

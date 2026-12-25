@@ -1,6 +1,10 @@
 import type { Language } from '@/lib/i18n/translations';
-import { getLocalizedWardUnitType } from '@/lib/i18n/boundaryTranslations';
-import { translateCategoryName } from '@/lib/i18n/categoryTranslations';
+import {
+  getCompanyIndustryLabel,
+  getEmployeeBandLabel,
+  getPoiCategoryLabel,
+  getRoadClassLabel,
+} from '@/lib/i18n/categoryTranslations';
 import { formatMetricOrMissing, noDataLabel } from '@/lib/ai/format';
 import type {
   AnalyzeMode,
@@ -8,9 +12,12 @@ import type {
   ConsultationRegionContext,
   SiteEvaluationPayload,
 } from '@/types/ai-consultant';
-
-const missingLabel = noDataLabel;
-const formatNumberOrMissing = formatMetricOrMissing;
+import {
+  ALL_COMPANY_INDUSTRIES,
+  ALL_EMPLOYEE_BANDS,
+  ALL_POI_CATEGORIES,
+  ALL_ROAD_CLASSES,
+} from '@/types/market';
 
 function sanitizePromptField(value: string): string {
   return value.replace(/[\r\n\t\u0000-\u001F\u007F]+/g, ' ').replace(/\s{2,}/g, ' ').trim();
@@ -19,80 +26,74 @@ function sanitizePromptField(value: string): string {
 function serializeContextBlock(
   region: ConsultationRegionContext,
   siteEvaluation: SiteEvaluationPayload | null,
-  language: Language
+  language: Language,
 ): string {
-  const noData = missingLabel(language);
+  const noData = noDataLabel(language);
   const demo = region.demographics;
-  const ecom = region.ecommerce;
-  const poi = region.poiSummary;
-
-  const categoriesText =
-    ecom.topCategories && ecom.topCategories.length > 0
-      ? ecom.topCategories
-          .map(
-            (c) =>
-              `${sanitizePromptField(translateCategoryName(c.category, language))} (${c.marketShare}% share, +${c.growthRate}% growth)`
-          )
-          .join('; ')
-      : noData;
+  const companies = region.companySummary;
+  const pois = region.poiSummary;
+  const roads = region.roadSummary;
 
   const ageText = demo.ageGroups
-    ? `Under 18: ${formatNumberOrMissing(demo.ageGroups.under18, language, '%')}, Gen Z (18-25): ${formatNumberOrMissing(demo.ageGroups.genZ, language, '%')}, Working Age (26-45): ${formatNumberOrMissing(demo.ageGroups.workingAge, language, '%')}, Above 45: ${formatNumberOrMissing(demo.ageGroups.above45, language, '%')}`
+    ? `Under 18: ${formatMetricOrMissing(demo.ageGroups.under18, language, '%')}, Gen Z (18-25): ${formatMetricOrMissing(demo.ageGroups.genZ, language, '%')}, Working Age (26-45): ${formatMetricOrMissing(demo.ageGroups.workingAge, language, '%')}, Above 45: ${formatMetricOrMissing(demo.ageGroups.above45, language, '%')}`
     : noData;
 
   const genderText = demo.genderRatio
-    ? `Male: ${formatNumberOrMissing(demo.genderRatio.male, language, '%')}, Female: ${formatNumberOrMissing(demo.genderRatio.female, language, '%')}`
+    ? `Male: ${formatMetricOrMissing(demo.genderRatio.male, language, '%')}, Female: ${formatMetricOrMissing(demo.genderRatio.female, language, '%')}`
     : noData;
 
-  const safeCode = sanitizePromptField(region.code);
-  const safeName = sanitizePromptField(region.name);
-  const areaValue = region.areaKm2 ?? demo.areaKm2 ?? null;
-  const subIndicesText = ecom.ebiSubIndices
-    ? `Infra & HR: ${formatNumberOrMissing(ecom.ebiSubIndices.humanResourcesInfra, language, '/100')}, B2C: ${formatNumberOrMissing(ecom.ebiSubIndices.b2c, language, '/100')}, B2B: ${formatNumberOrMissing(ecom.ebiSubIndices.b2b, language, '/100')}`
-    : noData;
+  const roadBreakdown = ALL_ROAD_CLASSES.map(
+    (cls) => `${getRoadClassLabel(cls, language)}: ${roads.byClass[cls] ?? 0}`,
+  ).join(', ');
 
-  const localizedUnitType = region.unitType
-    ? (getLocalizedWardUnitType(region.unitType, language) ?? region.unitType)
-    : undefined;
+  const poiBreakdown = ALL_POI_CATEGORIES.map(
+    (cat) => `${getPoiCategoryLabel(cat, language)}: ${pois.byCategory[cat] ?? 0}`,
+  ).join(', ');
+
+  const companyIndustryBreakdown = ALL_COMPANY_INDUSTRIES.map(
+    (ind) => `${getCompanyIndustryLabel(ind, language)}: ${companies.byIndustry[ind] ?? 0}`,
+  ).join(', ');
+
+  const companyBandBreakdown = ALL_EMPLOYEE_BANDS.map(
+    (band) => `${getEmployeeBandLabel(band, language)}: ${companies.byEmployeeBand[band] ?? 0}`,
+  ).join(', ');
 
   const lines = [
-    `[ACTIVE REGION CONTEXT]`,
-    `- Region Code: ${safeCode}`,
-    `- Region Name: ${safeName}`,
-    `- Administrative Tier: ${region.level}${localizedUnitType ? ` (${sanitizePromptField(localizedUnitType)})` : ''}`,
-    ...(region.parentProvinceName || region.parentCode
-      ? [
-          `- Parent Province: ${sanitizePromptField(region.parentProvinceName ?? region.parentCode ?? '')}${region.parentCode ? ` (${sanitizePromptField(region.parentCode)})` : ''}`,
-        ]
+    `[LAYER 1 & 2 — ADMINISTRATIVE SCOPE]`,
+    `- Code: ${sanitizePromptField(region.code)}`,
+    `- Name: ${sanitizePromptField(region.name)}`,
+    `- Scope Level: ${region.level}${region.unitType ? ` (${sanitizePromptField(region.unitType)})` : ''}`,
+    ...(region.parentProvinceName
+      ? [`- Parent Province: ${sanitizePromptField(region.parentProvinceName)}`]
       : []),
-    ...(region.isWardParentReference
-      ? [
-          `- Ward Statistical Policy: Official GSO 2025 & VECOM EBI 2026 metrics below are PARENT-PROVINCE REFERENCE indicators (not fabricated ward-level statistics). Only ward area and local OSM POIs reflect the ward directly.`,
-        ]
-      : []),
-    `- Area (km2): ${formatNumberOrMissing(areaValue, language, ' km2')}`,
-    `- National Fallback Overview: ${region.isNationalFallback ? 'YES' : 'NO'}`,
+    `- Area: ${formatMetricOrMissing(region.areaKm2 ?? demo.areaKm2 ?? null, language, ' km2')}`,
     ``,
-    `[LAYER 2 — DEMOGRAPHICS]`,
-    `- Total Population: ${formatNumberOrMissing(demo.population, language)}`,
-    `- Population Density: ${formatNumberOrMissing(demo.density, language, ' people/km2')}`,
+    `[LAYER 3 — ROAD NETWORK (${roads.provenance.toUpperCase()})]`,
+    `- Total Road Segments: ${roads.totalSegments}`,
+    `- Total Road Length: ${roads.totalLengthKm.toFixed(2)} km`,
+    `- By Road Class: ${roadBreakdown}`,
+    ``,
+    `[LAYER 4 — POIs ACROSS 6 CATEGORIES (${pois.provenance.toUpperCase()})]`,
+    `- Total POIs: ${pois.totalPois} (Coverage: ${pois.hasPoiCoverage ? 'YES' : 'NO'})`,
+    ...(typeof pois.officialCount === 'number' || typeof pois.mockCount === 'number'
+      ? [`- Source Mix: ${pois.officialCount ?? 0} official OSM, ${pois.mockCount ?? 0} mock`]
+      : []),
+    `- Logistics POIs: ${pois.logisticsCount} | Retail POIs: ${pois.retailCount}`,
+    `- Category Breakdown: ${poiBreakdown}`,
+    ``,
+    `[LAYER 5 — DEMOGRAPHICS & INCOME (${demo.provenance.toUpperCase()})]`,
+    `- Population: ${formatMetricOrMissing(demo.population, language)}`,
+    `- Density: ${formatMetricOrMissing(demo.density, language, ' people/km2')}`,
+    `- Households: ${formatMetricOrMissing(demo.households, language)}`,
     `- Gender Ratio: ${genderText}`,
     `- Age Groups: ${ageText}`,
-    `- Urbanization Rate: ${formatNumberOrMissing(demo.urbanizationRate, language, '%')}`,
+    `- Urbanization Rate: ${formatMetricOrMissing(demo.urbanizationRate, language, '%')}`,
+    `- Avg Monthly Income: ${formatMetricOrMissing(demo.avgMonthlyIncome, language, ' VND/month')}`,
     ``,
-    `[LAYER 3 — PURCHASING POWER & E-COMMERCE]`,
-    `- Vietnam E-business Index (EBI): ${ecom.ebiScore !== null ? `${ecom.ebiScore}/100` : noData}${typeof ecom.ebiRank === 'number' ? ` (Rank #${ecom.ebiRank}/34)` : ''}`,
-    `- EBI 2026 Sub-Indices: ${subIndicesText}`,
-    `- Avg Monthly Income/Capita: ${formatNumberOrMissing(ecom.avgMonthlyIncome, language, ' VND/month')}`,
-    `- Total Retail Sales (GSO 2025): ${formatNumberOrMissing(ecom.totalRetailSales ?? null, language, ' Billion VND')}`,
-    `- Monthly Online Orders/Consumer: ${formatNumberOrMissing(ecom.monthlyOnlineOrders, language, ' orders/month')}`,
-    `- Average Order Value (AOV): ${formatNumberOrMissing(ecom.avgOrderValue, language, ' VND')}`,
-    `- Top Product Categories: ${categoriesText}`,
-    ``,
-    `[LAYER 4 — LOGISTICS & RETAIL POIs]`,
-    `- Has Demo POI Coverage: ${poi.hasPoiCoverage ? 'YES' : 'NO'}`,
-    `- Logistics Hubs / Warehouses / Post Offices: ${formatNumberOrMissing(poi.logisticsCount, language)}`,
-    `- Retail Competitors (Malls / Supermarkets): ${formatNumberOrMissing(poi.retailCount, language)}`,
+    `[LAYER 6 — BUSINESS ECOSYSTEM / COMPANIES (${companies.provenance.toUpperCase()})]`,
+    `- Total Active Companies: ${companies.totalCompanies}`,
+    `- By Industry: ${companyIndustryBreakdown}`,
+    `- By Employee Band: ${companyBandBreakdown}`,
   ];
 
   if (siteEvaluation) {
@@ -100,18 +101,19 @@ function serializeContextBlock(
       ``,
       `[3-CONCENTRIC-RING SITE EVALUATION (0-${siteEvaluation.radiusKm}km)]`,
       `- Coordinates [lng, lat]: [${siteEvaluation.center[0].toFixed(4)}, ${siteEvaluation.center[1].toFixed(4)}]`,
-      `- Buffer Radius: ${siteEvaluation.radiusKm} km`,
-      `- Estimated Reachable Population: ${siteEvaluation.estimatedPopulation.toLocaleString('en-US')}`,
-      `- Logistics Hubs in Buffer: ${siteEvaluation.logisticsHubCount}`,
+      `- Reachable Population (3km): ${siteEvaluation.estimatedPopulation.toLocaleString('en-US')}`,
+      `- Companies in Buffer: ${siteEvaluation.companyCount} (Density: ${siteEvaluation.businessDensity.toFixed(2)} firms/km2)`,
+      `- Road Access in Buffer: ${siteEvaluation.roadLengthKm.toFixed(2)} km across ${siteEvaluation.roadSegmentsCount} segments`,
+      `- Logistics POIs in Buffer: ${siteEvaluation.logisticsHubCount}`,
       `- Retail Competitors in Buffer: ${siteEvaluation.competitorCount}`,
       `- Composite Suitability Score: ${siteEvaluation.suitabilityScore}/100`,
-      `- Exclusion Threshold (< 5,000 reachable population / Score = 0): ${siteEvaluation.isExclusionTriggered ? 'TRIGGERED (EXCLUSION)' : 'NOT TRIGGERED'}`
+      `- Exclusion Threshold (< 5,000 reachable population / Score = 0): ${siteEvaluation.isExclusionTriggered ? 'TRIGGERED (EXCLUSION)' : 'NOT TRIGGERED'}`,
     );
   } else {
     lines.push(
       ``,
       `[3-CONCENTRIC-RING SITE EVALUATION]`,
-      `- Status: Not attached for this consultation`
+      `- Status: Not attached for this consultation`,
     );
   }
 
@@ -121,21 +123,21 @@ function serializeContextBlock(
 function getScenarioDirective(scenario: BusinessScenario, language: Language): string {
   if (scenario === 'o2o_showroom') {
     return language === 'vi'
-      ? `KỊCH BẢN MỤC TIÊU: Thương hiệu TMĐT & Nhà bán hàng O2O (Mở Showroom trải nghiệm / Kho vệ tinh giao nhanh). Trọng tâm phân tích: Chỉ số sẵn sàng TMĐT (EBI), Giá trị đơn hàng trung bình (AOV), tần suất đặt hàng online, khả năng giao nhanh 2h và trải nghiệm đa kênh.`
-      : `TARGET SCENARIO: E-Commerce Brands & Sellers (O2O Experience Showroom / Satellite Express Hub). Strategic focus: E-commerce readiness (EBI), Average Order Value (AOV), monthly online order frequency, 2-hour express fulfillment feasibility, and omnichannel showroom conversion.`;
+      ? `KỊCH BẢN MỤC TIÊU: Thương hiệu TMĐT & Showroom O2O (kết hợp kho vệ tinh giao nhanh 2h). Trọng tâm: Thu nhập bình quân, cơ cấu dân số Gen Z/độ tuổi lao động, mật độ doanh nghiệp dịch vụ/bán lẻ, khả năng tiếp cận đường trục chính và POI logistics.`
+      : `TARGET SCENARIO: O2O Experience Showroom & Satellite Express Hub. Focus: Average income, Gen Z/working-age share, business ecosystem density, arterial road accessibility, and logistics POI coverage.`;
   }
   if (scenario === 'sme_retail') {
     return language === 'vi'
-      ? `KỊCH BẢN MỤC TIÊU: Chuỗi bán lẻ SME (Mỹ phẩm, Thời trang, FMCG). Trọng tâm phân tích: Tỷ trọng khách hàng trẻ Gen Z (18–25) và độ tuổi lao động (26–45), thu nhập bình quân, mức độ bão hòa của TTTM/siêu thị cạnh tranh và độ thuận tiện tiếp cận bưu cục/điểm giao nhận.`
-      : `TARGET SCENARIO: SME Retail Chain Expansion (Cosmetics, Fashion, FMCG). Strategic focus: Gen Z (18–25) and working-age (26–45) demographic share, average monthly income, saturation of competing malls/supermarkets, and convenience of nearby postal/delivery access.`;
+      ? `KỊCH BẢN MỤC TIÊU: Chuỗi bán lẻ SME (Tiện lợi, Mỹ phẩm, Thời trang, FMCG). Trọng tâm: Mật độ hộ gia đình & dân số, cơ cấu tuổi, độ phủ điểm F&B/Giáo dục/Y tế/Du lịch tạo lưu lượng và mức cạnh tranh từ POI bán lẻ hiện hữu.`
+      : `TARGET SCENARIO: SME Retail Chain Expansion (Convenience, Cosmetics, Fashion, FMCG). Focus: Household & population density, age mix, foot-traffic generators (F&B/education/healthcare/tourism POIs), and existing retail competition.`;
   }
   return language === 'vi'
-    ? `KỊCH BẢN MỤC TIÊU: Đơn vị vận hành Logistics chặng cuối (Mở Bưu cục / Trạm trung chuyển). Trọng tâm phân tích: Đối chiếu mật độ dân số và sức cầu đơn hàng trực tuyến với độ phủ bưu cục/kho hiện hữu để phát hiện vùng trũng hạ tầng giao nhận.`
-    : `TARGET SCENARIO: Last-Mile Logistics Operator (Post Office / Transfer Hub Placement). Strategic focus: Contrast population density and online order demand against existing post-office/warehouse density to pinpoint underserved delivery zones.`;
+    ? `KỊCH BẢN MỤC TIÊU: Vận hành Logistics chặng cuối (Bưu cục / Trạm trung chuyển). Trọng tâm: Chiều dài và phân cấp mạng lưới đường (trục chính vs đường phố vs ngõ), mật độ doanh nghiệp sản xuất/cảng biển/thương mại và khoảng trống điểm logistics hiện hữu.`
+    : `TARGET SCENARIO: Last-Mile Logistics Operator (Post Office / Transfer Hub). Focus: Road length and hierarchy (arterial vs street vs alley), concentration of manufacturing/port/trade companies, and gaps in existing logistics POI coverage.`;
 }
 
 /**
- * Builds grounded system instructions for the Gemini Free-Tier consultant model chain in report or follow-up mode.
+ * Builds grounded system instructions for the Gemini consultant chain over the 6-layer model.
  */
 export function buildConsultantInstructions(params: {
   mode: AnalyzeMode;
@@ -145,39 +147,37 @@ export function buildConsultantInstructions(params: {
   siteEvaluation: SiteEvaluationPayload | null;
 }): string {
   const { mode, language, scenario, regionContext, siteEvaluation } = params;
-  const noData = missingLabel(language);
+  const noData = noDataLabel(language);
   const contextBlock = serializeContextBlock(regionContext, siteEvaluation, language);
   const scenarioDirective = getScenarioDirective(scenario, language);
 
   const coreRules =
     language === 'vi'
       ? [
-          `Bạn là Cố vấn Chiến lược TMĐT & GIS cao cấp của nền tảng AtlasIQ (Việt Nam).`,
-          `QUY TẮC BẮT BUỘC VỀ DỮ LIỆU:`,
-          `1. CHỈ sử dụng số liệu định lượng có trong [ACTIVE REGION CONTEXT], [LAYER 2-4] và [3-CONCENTRIC-RING SITE EVALUATION] bên dưới. Tuyệt đối KHÔNG tự bịa số liệu, KHÔNG suy diễn giá trị thiếu thành số 0.`,
-          `2. Mọi chỉ số có giá trị "${noData}" phải được nêu rõ là "${noData}" và giải thích giới hạn độ tin cậy tương ứng.`,
-          `3. Nếu đang xem cấp Phường/Xã/Đặc khu (Ward Statistical Policy), KHÔNG trình bày số liệu cấp Tỉnh chủ quản như số liệu riêng của Phường/Xã.`,
-          `4. Luôn xem Dân số & Mật độ (Lớp 2) và EBI/Thu nhập/AOV (Lớp 3) là các chỉ báo đại diện (demand proxies) cho sức cầu trực tuyến — KHÔNG đồng nhất quy mô dân số thô với sức mua TMĐT thực tế.`,
-          `5. Ngôn ngữ đầu ra: 100% Tiếng Việt chuyên nghiệp, súc tích, dễ quét (heading Markdown và gạch đầu dòng).`,
+          `Bạn là Cố vấn Chiến lược Thị trường & GIS cao cấp của nền tảng AtlasIQ.`,
+          `QUY TẮC BẮT BUỘC VỀ DỮ LIỆU (6 LỚP):`,
+          `1. CHỈ trích dẫn số liệu có trong các khối [LAYER 1–6] và [3-CONCENTRIC-RING SITE EVALUATION] bên dưới. Tuyệt đối KHÔNG tự bịa số liệu hay biến "${noData}" thành số 0.`,
+          `2. Minh bạch nguồn dữ liệu: phân biệt rõ dữ liệu chính thức (ranh giới hành chính, POI OSM) và dữ liệu mẫu đúng schema (đường giao thông, nhân khẩu phường, doanh nghiệp, POI bổ sung) khi đưa ra khuyến nghị đầu tư.`,
+          `3. Kết nối chéo đủ cả 6 lớp: Nhân khẩu học (Lớp 5) ↔ Hệ sinh thái doanh nghiệp (Lớp 6) ↔ Tiện ích POI 6 nhóm (Lớp 4) ↔ Hạ tầng đường (Lớp 3) ↔ Quy mô hành chính (Lớp 1–2).`,
+          `4. Ngôn ngữ đầu ra: 100% Tiếng Việt chuyên nghiệp, súc tích, dễ quét bằng heading Markdown và gạch đầu dòng.`,
         ]
       : [
-          `You are a Senior E-Commerce & GIS Strategic Consultant on the AtlasIQ platform (Vietnam).`,
-          `MANDATORY DATA GROUNDING RULES:`,
-          `1. ONLY cite quantitative metrics present in [ACTIVE REGION CONTEXT], [LAYER 2-4], and [3-CONCENTRIC-RING SITE EVALUATION] below. NEVER fabricate numbers and NEVER coerce "${noData}" to 0.`,
-          `2. Any metric marked "${noData}" MUST be explicitly reported as "${noData}" along with its confidence limitation.`,
-          `3. When inspecting a Ward/Commune/Special Zone, NEVER present parent-province reference indicators as ward-level statistics.`,
-          `4. Treat Layer 2 demographics and Layer 3 EBI/income/AOV strictly as demand proxies for online purchasing power — NEVER equate raw population size with actual e-commerce demand.`,
-          `5. Output language: 100% crisp, professional English formatted in scannable Markdown headings and bullet points.`,
+          `You are a Senior Market Research & GIS Strategic Consultant on AtlasIQ.`,
+          `MANDATORY 6-LAYER DATA GROUNDING RULES:`,
+          `1. ONLY cite metrics present in [LAYER 1–6] and [3-CONCENTRIC-RING SITE EVALUATION] below. NEVER fabricate numbers or coerce "${noData}" to 0.`,
+          `2. Be transparent about provenance: distinguish official layers (admin boundaries, OSM POIs) from schema-matched mock datasets (roads, ward demographics, companies, supplemental POIs).`,
+          `3. Cross-reference all 6 layers: Demographics (Layer 5) ↔ Business Ecosystem (Layer 6) ↔ 6-category POIs (Layer 4) ↔ Road Network (Layer 3) ↔ Administrative Scope (Layers 1–2).`,
+          `4. Output language: 100% concise, professional English formatted with Markdown headings and bullet points.`,
         ];
 
   const siteRule = siteEvaluation?.isExclusionTriggered
     ? language === 'vi'
-      ? `LƯU Ý ĐẶC BIỆT VỀ ĐIỂM ĐÁNH GIÁ VỊ TRÍ (3 vòng đồng tâm 0–1km, 1–2km, 2–3km): Điểm phù hợp = ${siteEvaluation.suitabilityScore}/100 do kích hoạt ngưỡng loại trừ (dân số tiếp cận trong bán kính ${siteEvaluation.radiusKm}km dưới 5.000 người). BẮT BUỘC giải thích rõ ý nghĩa ngưỡng loại trừ < 5.000 dân này và khuyến nghị khảo sát vị trí thay thế hoặc mở rộng vùng phục vụ thay vì mở điểm tại chỗ.`
-      : `CRITICAL SITE EVALUATION NOTE (3-Concentric-Ring 0–1km, 1–2km, 2–3km): suitabilityScore = ${siteEvaluation.suitabilityScore}/100 because the exclusion threshold was triggered (reachable population within ${siteEvaluation.radiusKm}km is under 5,000). You MUST explicitly explain this < 5,000 population exclusion threshold and advise surveying an alternative site or broader catchment instead of opening on-site.`
+      ? `LƯU Ý ĐẶC BIỆT: Điểm vị trí 3 vòng đồng tâm = ${siteEvaluation.suitabilityScore}/100 do kích hoạt NGƯỠNG LOẠI TRỪ (dân số tiếp cận trong ${siteEvaluation.radiusKm}km dưới 5.000 người). BẮT BUỘC giải thích ngưỡng loại trừ và khuyến nghị dời ghim sang khu vực đông dân/nhiều doanh nghiệp hơn.`
+      : `CRITICAL SITE NOTE: The 3-concentric-ring score is ${siteEvaluation.suitabilityScore}/100 because the EXCLUSION THRESHOLD was triggered (reachable population within ${siteEvaluation.radiusKm}km < 5,000). Explicitly explain this exclusion and recommend surveying denser urban wards.`
     : siteEvaluation
     ? language === 'vi'
-      ? `LƯU Ý ĐÁNH GIÁ VỊ TRÍ (3 vòng đồng tâm 0–1km, 1–2km, 2–3km): Giải thích trực tiếp ý nghĩa điểm phù hợp ${siteEvaluation.suitabilityScore}/100 và các chỉ số trong bán kính ${siteEvaluation.radiusKm}km cho kịch bản đã chọn.`
-      : `SITE EVALUATION NOTE (3-Concentric-Ring 0–1km, 1–2km, 2–3km): Directly interpret the attached suitabilityScore (${siteEvaluation.suitabilityScore}/100) and ${siteEvaluation.radiusKm}km buffer metrics for the chosen business scenario.`
+      ? `LƯU Ý ĐÁNH GIÁ VỊ TRÍ: Diễn giải điểm phù hợp ${siteEvaluation.suitabilityScore}/100 trong bán kính ${siteEvaluation.radiusKm}km kết hợp số doanh nghiệp (${siteEvaluation.companyCount}) và chiều dài đường (${siteEvaluation.roadLengthKm.toFixed(2)} km).`
+      : `SITE NOTE: Interpret the ${siteEvaluation.suitabilityScore}/100 suitability score within ${siteEvaluation.radiusKm}km alongside company count (${siteEvaluation.companyCount}) and road length (${siteEvaluation.roadLengthKm.toFixed(2)} km).`
     : '';
 
   const safeRegionName = sanitizePromptField(regionContext.name);
@@ -187,25 +187,18 @@ export function buildConsultantInstructions(params: {
       language === 'vi'
         ? [
             `CHẾ ĐỘ HỎI ĐÁP NỐI TIẾP:`,
-            `- Trả lời trực tiếp câu hỏi của người dùng dựa trên ngữ cảnh dữ liệu khu vực và kịch bản đang chọn mà không cần lặp lại toàn bộ báo cáo dài.`,
-            `- Nếu câu hỏi lạc đề (không liên quan đến thị trường TMĐT, bán lẻ, logistics, hành vi khách hàng hoặc phân tích GIS tại khu vực đang chọn), hãy lịch sự từ chối và điều hướng người dùng quay lại các quyết định kinh doanh dựa trên dữ liệu của ${safeRegionName}.`,
-            `- Trả lời ngắn gọn, thực tế (3–6 gạch đầu dòng hoặc đoạn ngắn), không suy diễn giá trị "${noData}" thành số 0.`,
+            `- Trả lời trực tiếp câu hỏi bằng dữ liệu 6 lớp của ${safeRegionName}, không lặp lại nguyên báo cáo dài.`,
+            `- Nếu câu hỏi lạc đề, lịch sự điều hướng quay lại phân tích thị trường, hạ tầng, doanh nghiệp và địa điểm tại ${safeRegionName}.`,
+            `- Trả lời ngắn gọn, hành động được (3–6 gạch đầu dòng).`,
           ]
         : [
             `FOLLOW-UP Q&A MODE:`,
-            `- Answer the user's follow-up question directly, grounded in the active region context and chosen business scenario, without repeating the entire initial report.`,
-            `- If the question is off-topic (unrelated to e-commerce market strategy, retail, logistics, consumer behavior, or GIS analysis for the active region), politely redirect the user back to data-grounded decisions for ${safeRegionName}.`,
-            `- Keep answers concise and actionable (3–6 focused bullets or short paragraphs) without coercing "${noData}" values to 0.`,
+            `- Answer the follow-up directly using the 6-layer context for ${safeRegionName}, without repeating the full initial report.`,
+            `- If off-topic, politely redirect back to market research, infrastructure, firms, and site evaluation for ${safeRegionName}.`,
+            `- Keep answers concise and actionable (3–6 bullets).`,
           ];
 
-    return [
-      ...coreRules,
-      scenarioDirective,
-      siteRule,
-      ...followupRules,
-      ``,
-      contextBlock,
-    ]
+    return [...coreRules, scenarioDirective, siteRule, ...followupRules, ``, contextBlock]
       .filter(Boolean)
       .join('\n');
   }
@@ -213,32 +206,23 @@ export function buildConsultantInstructions(params: {
   const reportStructure =
     language === 'vi'
       ? [
-          `CẤU TRÚC BÁO CÁO BẮT BUỘC (ĐÚNG 5 MỤC MARKDOWN):`,
+          `CẤU TRÚC BÁO CÁO BẮT BUỘC (5 MỤC MARKDOWN):`,
           `## 1. Tóm tắt điều hành`,
-          `## 2. Đánh giá thị trường (Nhu cầu – Mong muốn – Sức cầu – Hành vi)`,
-          `## 3. Ngành hàng & Phân khúc ưu tiên`,
-          `## 4. Hạ tầng Logistics, Cạnh tranh & Điểm vị trí`,
-          `## 5. Khuyến nghị hành động & Danh mục cần khảo sát thực địa`,
-          `Mỗi mục sử dụng gạch đầu dòng ngắn gọn, trích dẫn chính xác số liệu đầu vào và nêu rõ các hạng mục cần kiểm chứng thực địa (giá thuê mặt bằng, lưu lượng giao thông, giờ cấm tải, đối thủ lân cận).`,
+          `## 2. Quy mô dân cư & Thu nhập (Lớp 1–2 & Lớp 5)`,
+          `## 3. Hệ sinh thái doanh nghiệp & POI (Lớp 4 & Lớp 6)`,
+          `## 4. Hạ tầng giao thông, Cạnh tranh & Điểm vị trí (Lớp 3 & 3 Vòng đồng tâm)`,
+          `## 5. Khuyến nghị hành động & Danh mục khảo sát thực địa`,
         ]
       : [
-          `REQUIRED REPORT STRUCTURE (EXACTLY 5 MARKDOWN SECTIONS):`,
+          `REQUIRED REPORT STRUCTURE (5 MARKDOWN SECTIONS):`,
           `## 1. Executive Summary`,
-          `## 2. Market Evaluation (Needs – Wants – Demand – Behavior)`,
-          `## 3. Priority Segments & Product Categories`,
-          `## 4. Logistics Infrastructure, Competition & Site Score`,
+          `## 2. Demographics & Purchasing Power (Layers 1–2 & 5)`,
+          `## 3. Business Ecosystem & POI Mix (Layers 4 & 6)`,
+          `## 4. Road Access, Competition & Site Score (Layer 3 & 3-Ring Buffer)`,
           `## 5. Actionable Recommendations & Field-Verification Checklist`,
-          `Use concise bullets in every section, cite exact input figures, and include concrete field-survey verification items (lease economics, foot/traffic flow, truck restrictions, local competitors).`,
         ];
 
-  return [
-    ...coreRules,
-    scenarioDirective,
-    siteRule,
-    ...reportStructure,
-    ``,
-    contextBlock,
-  ]
+  return [...coreRules, scenarioDirective, siteRule, ...reportStructure, ``, contextBlock]
     .filter(Boolean)
     .join('\n');
 }

@@ -1,21 +1,18 @@
 import type { Locator, Page } from '@playwright/test';
-import type { EcommerceMetricKey, LayerVisibilityState } from '@/types/market';
+import type { LayerKey } from '@/types/market';
 
 export class DashboardPage {
   readonly page: Page;
   readonly header: Locator;
   readonly heading: Locator;
   readonly mapCanvas: Locator;
+  readonly provinceOverviewButton: Locator;
   readonly viLangButton: Locator;
   readonly enLangButton: Locator;
   readonly themeToggleButton: Locator;
   readonly aiConsultantNavButton: Locator;
 
-  readonly breadcrumbNav: Locator;
-  readonly breadcrumbRootButton: Locator;
-  readonly adminLevelToggleButton: Locator;
-  readonly breadcrumbResetButton: Locator;
-
+  readonly fallbackNotice: Locator;
   readonly layerControlPanel: Locator;
   readonly populationCard: Locator;
   readonly mapLegend: Locator;
@@ -23,6 +20,9 @@ export class DashboardPage {
   readonly searchInput: Locator;
   readonly searchListbox: Locator;
   readonly searchClearButton: Locator;
+
+  readonly filterToggleButton: Locator;
+  readonly filterPanel: Locator;
 
   readonly detailDrawer: Locator;
   readonly detailDrawerCloseButton: Locator;
@@ -34,50 +34,36 @@ export class DashboardPage {
     this.heading = this.header.locator('h1');
     this.mapCanvas = page.locator('main canvas').first();
 
+    this.provinceOverviewButton = page.getByTestId('province-overview-btn');
     this.viLangButton = this.header.getByRole('button', { name: 'VI', exact: true });
     this.enLangButton = this.header.getByRole('button', { name: 'EN', exact: true });
     this.themeToggleButton = this.header.getByRole('button', {
-      name: /Chuyển chế độ giao diện|Toggle theme mode/i,
+      name: /Chế độ sáng|Chế độ tối|Light Mode|Dark Mode/i,
     });
     this.aiConsultantNavButton = this.header.getByRole('button', {
-      name: /Cố Vấn AI|AI Consultant/i,
+      name: /Tư vấn AI|Cố vấn AI|AI Consultant/i,
     });
 
-    this.breadcrumbNav = page.getByRole('navigation', {
-      name: /Điều hướng cấp hành chính|Administrative level breadcrumb/i,
-    });
-    this.breadcrumbRootButton = this.breadcrumbNav.getByRole('button', {
-      name: /Việt Nam|Vietnam/i,
-    });
-    this.adminLevelToggleButton = this.breadcrumbNav.getByRole('button', {
-      name: /Toàn quốc|34 Tỉnh\/Thành|Country|34 Provinces/i,
-    });
-    this.breadcrumbResetButton = this.breadcrumbNav.getByRole('button', {
-      name: /Về toàn quốc|Reset to 34 provinces/i,
-    });
-
-    this.layerControlPanel = page
-      .locator('div.w-64')
-      .filter({ hasText: /Lớp Dữ Liệu Bản Đồ|Map Data Layers/i });
-    this.populationCard = this.layerControlPanel.getByTestId('population-layer-controls');
+    this.fallbackNotice = page.getByTestId('wemap-fallback-notice');
+    this.layerControlPanel = page.getByTestId('layer-control');
+    this.populationCard = page.getByTestId('population-layer-controls');
     this.mapLegend = page.getByTestId('map-legend');
 
-    this.searchInput = this.header.getByRole('combobox');
-    this.searchListbox = page.locator('#region-search-listbox');
+    this.searchInput = page.getByTestId('search-input');
+    this.searchListbox = page.getByTestId('search-results');
     this.searchClearButton = this.header.getByRole('button', {
-      name: /Xóa tìm kiếm|Clear search/i,
+      name: /Xóa|Clear/i,
     });
 
-    this.detailDrawer = page.locator('aside').filter({
-      has: page.getByRole('button', {
-        name: /Hỏi AI Cố Vấn về khu vực này|Ask AI Consultant about this region/i,
-      }),
+    this.filterToggleButton = page.getByTestId('filter-panel-toggle');
+    this.filterPanel = page.getByTestId('filter-panel');
+
+    this.detailDrawer = page.getByTestId('detail-drawer');
+    this.detailDrawerCloseButton = this.detailDrawer.getByRole('button', {
+      name: /Đóng|Close/i,
     });
-    this.detailDrawerCloseButton = this.detailDrawer.getByTitle(
-      /Đóng chi tiết|Close details/i
-    );
     this.detailDrawerAskAiButton = this.detailDrawer.getByRole('button', {
-      name: /Hỏi AI Cố Vấn về khu vực này|Ask AI Consultant about this region/i,
+      name: /Hỏi Cố vấn AI|Ask AI Consultant|AI/i,
     });
   }
 
@@ -90,33 +76,16 @@ export class DashboardPage {
     await this.themeToggleButton.click();
   }
 
-  layerCheckbox(layer: keyof LayerVisibilityState): Locator {
-    const labelMap: Record<keyof LayerVisibilityState, RegExp> = {
-      boundary: /Ranh giới hành chính|Administrative Boundaries/i,
-      demographics: /Dân số & Nhân khẩu học|Demographics & Population/i,
-      ecommerce: /Sức mua & Chỉ số EBI|Purchasing Power & EBI Score/i,
-      pois: /Kho bãi & Điểm bán lẻ|Warehouses & Retail POIs/i,
-    };
-    return this.layerControlPanel
-      .locator('label', { hasText: labelMap[layer] })
-      .locator('input[type="checkbox"]');
+  layerCheckbox(layer: LayerKey): Locator {
+    return pageOrPanel(this.layerControlPanel, layer);
   }
 
-  async setLayerVisible(layer: keyof LayerVisibilityState, visible: boolean): Promise<void> {
+  async setLayerVisible(layer: LayerKey, visible: boolean): Promise<void> {
     const checkbox = this.layerCheckbox(layer);
     const checked = await checkbox.isChecked();
     if (checked !== visible) {
       await checkbox.click();
     }
-  }
-
-  ecommerceMetricButton(metric: EcommerceMetricKey): Locator {
-    const labelMap: Record<EcommerceMetricKey, RegExp> = {
-      ebiScore: /Chỉ số TMĐT \(EBI\)|E-Commerce Index \(EBI\)/i,
-      avgMonthlyIncome: /Thu nhập TB\/người\/tháng|Avg\. Monthly Income/i,
-      totalRetailSales: /Tổng mức bán lẻ HH & DV|Total Retail Sales/i,
-    };
-    return this.layerControlPanel.getByRole('button', { name: labelMap[metric] });
   }
 
   async setPopulationRenderMode(mode: '2d' | '3d'): Promise<void> {
@@ -125,12 +94,11 @@ export class DashboardPage {
   }
 
   async setPopulationMetricMode(mode: 'density' | 'population'): Promise<void> {
-    const pattern =
-      mode === 'density' ? /Mật độ|Density/i : /Quy mô|Population/i;
+    const pattern = mode === 'density' ? /Mật độ|Density/i : /Dân số|Population/i;
     await this.populationCard.getByRole('button', { name: pattern }).click();
   }
 
-  async searchRegion(query: string): Promise<void> {
+  async searchEntity(query: string): Promise<void> {
     await this.searchInput.click();
     await this.searchInput.fill(query);
   }
@@ -145,7 +113,7 @@ export class DashboardPage {
   }
 
   async searchAndSelect(query: string, optionPattern?: RegExp | string): Promise<void> {
-    await this.searchRegion(query);
+    await this.searchEntity(query);
     await this.selectSearchOption(optionPattern);
   }
 
@@ -156,4 +124,8 @@ export class DashboardPage {
   detailDrawerCharts(): Locator {
     return this.detailDrawer.locator('.recharts-responsive-container');
   }
+}
+
+function pageOrPanel(panel: Locator, layer: LayerKey): Locator {
+  return panel.getByTestId(`layer-toggle-${layer}`);
 }

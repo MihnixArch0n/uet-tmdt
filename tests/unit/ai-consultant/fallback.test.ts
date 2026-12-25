@@ -4,50 +4,64 @@ import { buildFallbackReport } from '@/lib/ai/fallback';
 import type { ConsultationRegionContext } from '@/types/ai-consultant';
 
 const fullContext: ConsultationRegionContext = {
-  code: '79',
-  name: 'Thành phố Hồ Chí Minh',
-  level: 'province',
-  areaKm2: 6772.59,
-  isNationalFallback: false,
+  code: '06673',
+  name: 'Phường Hạ Long',
+  level: 'ward',
+  unitType: 'Phường',
+  areaKm2: 12.5,
+  parentProvinceName: 'Thành phố Quảng Ninh',
   demographics: {
-    areaKm2: 6772.59,
-    population: 13803800,
-    density: 2038.19,
-    genderRatio: { male: 48.7, female: 51.3 },
-    ageGroups: {
-      under18: 19.8,
-      genZ: 21.4,
-      workingAge: 47.3,
-      above45: 11.5,
-    },
-    urbanizationRate: 79.5,
-    provenance: 'official',
-    estimatedFields: ['ageGroups'],
+    areaKm2: 12.5,
+    population: 48000,
+    density: 3840,
+    households: 12800,
+    genderRatio: { male: 49.5, female: 50.5 },
+    ageGroups: { under18: 21.0, genZ: 19.0, workingAge: 45.0, above45: 15.0 },
+    urbanizationRate: 95.0,
+    avgMonthlyIncome: 8900000,
+    provenance: 'mock',
   },
-  ecommerce: {
-    ebiScore: 91.1,
-    ebiRank: 1,
-    ebiSubIndices: { humanResourcesInfra: 75.9, b2c: 93.4, b2b: 92.2 },
-    avgMonthlyIncome: 8063510,
-    totalRetailSales: 1585693.1,
-    monthlyOnlineOrders: 4.9,
-    avgOrderValue: 315000,
-    topCategories: [
-      { category: 'FMCG & Mỹ phẩm', marketShare: 33, growthRate: 32.3 },
-    ],
-    provenance: 'official',
-    estimatedFields: ['monthlyOnlineOrders', 'avgOrderValue', 'topCategories'],
+  companySummary: {
+    totalCompanies: 25,
+    byIndustry: {
+      manufacturing: 2,
+      trade_retail: 8,
+      logistics_port: 5,
+      tourism_hospitality: 6,
+      tech_services: 3,
+      construction_real_estate: 1,
+      agriculture_fishery: 0,
+    },
+    byEmployeeBand: { micro: 10, small: 9, medium: 4, large: 2 },
+    provenance: 'mock',
   },
   poiSummary: {
-    logisticsCount: 1,
-    retailCount: 1,
+    totalPois: 18,
+    byCategory: {
+      retail: 4,
+      logistics: 3,
+      fnb: 5,
+      education: 2,
+      healthcare: 1,
+      tourism_service: 3,
+    },
+    logisticsCount: 3,
+    retailCount: 4,
     hasPoiCoverage: true,
-    provenance: 'official',
+    officialCount: 6,
+    mockCount: 12,
+    provenance: 'mock',
+  },
+  roadSummary: {
+    totalSegments: 14,
+    totalLengthKm: 16.4,
+    byClass: { arterial: 4, street: 6, alley: 4 },
+    provenance: 'mock',
   },
 };
 
-describe('buildFallbackReport', () => {
-  it('generates all 5 required Markdown sections for all 3 scenarios', () => {
+describe('buildFallbackReport (6-layer)', () => {
+  it('generates all 5 required Markdown sections for all 3 scenarios in EN', () => {
     const scenarios = [
       'o2o_showroom',
       'sme_retail',
@@ -63,65 +77,64 @@ describe('buildFallbackReport', () => {
       });
 
       assert.match(reportEn, /## 1\. Executive Summary/);
-      assert.match(reportEn, /## 2\. Market Evaluation/);
-      assert.match(reportEn, /## 3\. Priority Segments/);
-      assert.match(reportEn, /## 4\. Logistics Infrastructure/);
+      assert.match(reportEn, /## 2\. Demographics & Purchasing Power/);
+      assert.match(reportEn, /## 3\. Business Ecosystem & POI Mix/);
+      assert.match(reportEn, /## 4\. Road Access, Competition & Site Score/);
       assert.match(reportEn, /## 5\. Actionable Recommendations/);
-      assert.match(reportEn, /13,803,800/);
-      assert.match(reportEn, /91\.1\/100/);
-      assert.match(reportEn, /#1\/34/);
-      assert.doesNotMatch(reportEn, /63→34|Data provenance|Nguồn dữ liệu/);
+      assert.match(reportEn, /48,000/);
+      assert.match(reportEn, /16\.4 km/);
+      assert.match(reportEn, /Companies \(25\)/);
     }
-  });
-
-  it('includes neutral parent-province reference note when isWardParentReference is true', () => {
-    const wardReport = buildFallbackReport({
-      language: 'en',
-      scenario: 'o2o_showroom',
-      regionContext: {
-        ...fullContext,
-        code: '00004',
-        name: 'Phường Ba Đình',
-        level: 'ward',
-        parentCode: '01',
-        parentProvinceName: 'Thành phố Hà Nội',
-        unitType: 'Phường',
-        areaKm2: 2.97,
-        isWardParentReference: true,
-      },
-      siteEvaluation: null,
-    });
-    assert.match(wardReport, /parent province/i);
-    assert.doesNotMatch(wardReport, /Ward transparency/i);
-    assert.match(wardReport, /Thành phố Hà Nội/);
   });
 
   it('preserves null values as "Chưa có dữ liệu" / "No data" without zero-coercion', () => {
     const sparseContext: ConsultationRegionContext = {
-      code: '11',
-      name: 'Tỉnh Mẫu Thiếu Dữ Liệu',
-      level: 'province',
-      isNationalFallback: false,
+      code: '06699',
+      name: 'Xã Mẫu',
+      level: 'ward',
       demographics: {
         population: null,
         density: null,
+        households: null,
         genderRatio: null,
         ageGroups: null,
         urbanizationRate: null,
+        avgMonthlyIncome: null,
         provenance: 'missing',
       },
-      ecommerce: {
-        ebiScore: null,
-        avgMonthlyIncome: null,
-        monthlyOnlineOrders: null,
-        avgOrderValue: null,
-        topCategories: null,
+      companySummary: {
+        totalCompanies: 0,
+        byIndustry: {
+          manufacturing: 0,
+          trade_retail: 0,
+          logistics_port: 0,
+          tourism_hospitality: 0,
+          tech_services: 0,
+          construction_real_estate: 0,
+          agriculture_fishery: 0,
+        },
+        byEmployeeBand: { micro: 0, small: 0, medium: 0, large: 0 },
         provenance: 'missing',
       },
       poiSummary: {
-        logisticsCount: null,
-        retailCount: null,
+        totalPois: 0,
+        byCategory: {
+          retail: 0,
+          logistics: 0,
+          fnb: 0,
+          education: 0,
+          healthcare: 0,
+          tourism_service: 0,
+        },
+        logisticsCount: 0,
+        retailCount: 0,
         hasPoiCoverage: false,
+        provenance: 'missing',
+      },
+      roadSummary: {
+        totalSegments: 0,
+        totalLengthKm: 0,
+        byClass: { arterial: 0, street: 0, alley: 0 },
         provenance: 'missing',
       },
     };
@@ -133,8 +146,6 @@ describe('buildFallbackReport', () => {
       siteEvaluation: null,
     });
     assert.match(viReport, /Chưa có dữ liệu/);
-    assert.doesNotMatch(viReport, /EBI \*\*0\/100\*\*/);
-    assert.doesNotMatch(viReport, /Dân số \*\*0\*\*/);
 
     const enReport = buildFallbackReport({
       language: 'en',
@@ -143,7 +154,6 @@ describe('buildFallbackReport', () => {
       siteEvaluation: null,
     });
     assert.match(enReport, /No data/);
-    assert.doesNotMatch(enReport, /EBI \*\*0\/100\*\*/);
   });
 
   it('explicitly warns when site evaluation triggers < 5,000 exclusion', () => {
@@ -152,17 +162,21 @@ describe('buildFallbackReport', () => {
       scenario: 'sme_retail',
       regionContext: fullContext,
       siteEvaluation: {
-        center: [106.6, 10.8],
+        center: [107.3, 21.3],
         radiusKm: 3,
-        estimatedPopulation: 4200,
+        estimatedPopulation: 1200,
         competitorCount: 0,
         logisticsHubCount: 0,
+        companyCount: 1,
+        roadLengthKm: 3.5,
+        roadSegmentsCount: 2,
+        businessDensity: 0.04,
         suitabilityScore: 0,
         isExclusionTriggered: true,
       },
     });
 
-    assert.match(report, /Ngưỡng loại trừ đã kích hoạt/);
+    assert.match(report, /Kích hoạt ngưỡng loại trừ/);
     assert.match(report, /< 5\.000/);
   });
 });

@@ -1,58 +1,70 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
-import { translateCategoryName } from '@/lib/i18n/categoryTranslations';
-import type { EcommerceMetric } from '@/types/market';
+import { getSearchEntityLabel } from '@/lib/i18n/boundaryTranslations';
+import {
+  COMPANY_INDUSTRY_COLORS,
+  POI_CATEGORY_COLORS,
+  ROAD_CLASS_COLORS,
+  getCompanyIndustryLabel,
+  getEmployeeBandLabel,
+  getPoiCategoryLabel,
+  getRoadClassLabel,
+} from '@/lib/i18n/categoryTranslations';
+import type { SearchEntityType } from '@/types/boundaries';
+import {
+  ALL_COMPANY_INDUSTRIES,
+  ALL_EMPLOYEE_BANDS,
+  ALL_POI_CATEGORIES,
+  ALL_ROAD_CLASSES,
+} from '@/types/market';
 
-describe('translateCategoryName', () => {
-  it('preserves original Vietnamese labels when language is vi', () => {
-    assert.equal(translateCategoryName('FMCG & Mỹ phẩm', 'vi'), 'FMCG & Mỹ phẩm');
-    assert.equal(
-      translateCategoryName('Công nghệ & Điện tử', 'vi'),
-      'Công nghệ & Điện tử'
-    );
-  });
-
-  it('translates all known Vietnamese e-commerce categories into English with whitespace/case normalization', () => {
-    assert.equal(translateCategoryName('FMCG & Mỹ phẩm', 'en'), 'FMCG & Cosmetics');
-    assert.equal(
-      translateCategoryName('  thời trang  &  phụ kiện ', 'en'),
-      'Fashion & Accessories'
-    );
-    assert.equal(translateCategoryName('Nhà cửa & Gia dụng', 'en'), 'Home & Living');
-    assert.equal(translateCategoryName('Bách hóa & Thực phẩm', 'en'), 'Groceries & Food');
-    assert.equal(translateCategoryName('Công nghệ & Điện tử', 'en'), 'Tech & Electronics');
-    assert.equal(translateCategoryName('Mẹ & Bé', 'en'), 'Mom & Baby');
-  });
-
-  it('falls back gracefully to the original label for unknown categories', () => {
-    assert.equal(translateCategoryName('Sách & Văn phòng phẩm', 'en'), 'Sách & Văn phòng phẩm');
-  });
-
-  it('covers 100% of distinct topCategories labels present in public/data/ecommerce.json', () => {
-    const filePath = path.join(process.cwd(), 'public', 'data', 'ecommerce.json');
-    const records = JSON.parse(fs.readFileSync(filePath, 'utf8')) as EcommerceMetric[];
-    const uniqueCategories = new Set<string>();
-
-    for (const record of records) {
-      for (const item of record.topCategories ?? []) {
-        if (typeof item?.category === 'string' && item.category.trim().length > 0) {
-          uniqueCategories.add(item.category);
-        }
-      }
+describe('i18n category & entity translations', () => {
+  it('provides distinct VI and EN labels and colors for all 6 POI categories', () => {
+    for (const cat of ALL_POI_CATEGORIES) {
+      const vi = getPoiCategoryLabel(cat, 'vi');
+      const en = getPoiCategoryLabel(cat, 'en');
+      assert.ok(vi.length > 0 && vi !== cat, `Missing VI label for POI category ${cat}`);
+      assert.ok(en.length > 0 && en !== cat, `Missing EN label for POI category ${cat}`);
+      assert.match(POI_CATEGORY_COLORS[cat], /^#[0-9a-f]{6}$/i);
     }
+  });
 
-    assert.ok(uniqueCategories.size > 0, 'Expected topCategories in ecommerce.json');
+  it('provides VI and EN labels and colors for all 7 company industries', () => {
+    for (const ind of ALL_COMPANY_INDUSTRIES) {
+      const vi = getCompanyIndustryLabel(ind, 'vi');
+      const en = getCompanyIndustryLabel(ind, 'en');
+      assert.ok(vi.length > 0 && vi !== ind, `Missing VI label for industry ${ind}`);
+      assert.ok(en.length > 0 && en !== ind, `Missing EN label for industry ${ind}`);
+      assert.match(COMPANY_INDUSTRY_COLORS[ind], /^#[0-9a-f]{6}$/i);
+    }
+  });
 
-    for (const rawCategory of uniqueCategories) {
-      const translated = translateCategoryName(rawCategory, 'en');
-      assert.notEqual(
-        translated,
-        rawCategory,
-        `Missing English category translation for "${rawCategory}"`
-      );
-      assert.ok(translated.length > 0);
+  it('provides VI and EN labels for all 4 employee bands', () => {
+    for (const band of ALL_EMPLOYEE_BANDS) {
+      const vi = getEmployeeBandLabel(band, 'vi');
+      const en = getEmployeeBandLabel(band, 'en');
+      assert.ok(vi.length > 0 && vi !== band, `Missing VI label for band ${band}`);
+      assert.ok(en.length > 0 && en !== band, `Missing EN label for band ${band}`);
+    }
+  });
+
+  it('provides VI and EN labels and colors for all 3 road classes', () => {
+    for (const cls of ALL_ROAD_CLASSES) {
+      const vi = getRoadClassLabel(cls, 'vi');
+      const en = getRoadClassLabel(cls, 'en');
+      assert.ok(vi.length > 0 && vi !== cls, `Missing VI label for roadClass ${cls}`);
+      assert.ok(en.length > 0 && en !== cls, `Missing EN label for roadClass ${cls}`);
+      assert.match(ROAD_CLASS_COLORS[cls], /^#[0-9a-f]{6}$/i);
+    }
+  });
+
+  it('provides VI and EN labels for all 5 search entity types', () => {
+    const types: SearchEntityType[] = ['province', 'ward', 'company', 'poi', 'road'];
+    for (const type of types) {
+      const vi = getSearchEntityLabel(type, 'vi');
+      const en = getSearchEntityLabel(type, 'en');
+      assert.ok(vi.length > 0, `Missing VI search entity label for ${type}`);
+      assert.ok(en.length > 0, `Missing EN search entity label for ${type}`);
     }
   });
 });

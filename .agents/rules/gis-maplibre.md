@@ -1,18 +1,19 @@
-# GIS & MapLibre GL Technical Guidelines
+# GIS & WeMap GL JS Technical Guidelines
 
-This rulebook governs all geospatial, mapping, and spatial computation code in the project.
+This rulebook governs all geospatial, mapping, and spatial computation code in the project (Constitution v3.0.0).
 
 ## Core Libraries & Versions
-- **Map Engine:** `maplibre-gl` (v6+) + `react-map-gl` (v8+)
+- **Map Engine:** `wemap-gl-js` (WeMap GL JS SDK, Mapbox/MapLibre-compatible runtime API)
 - **Spatial Calculations:** `@turf/turf` (v7+)
-- **Vector Basemap:** CartoDB Positron GL Style (`https://basemaps.cartocdn.com/gl/positron-gl-style/style.json`) or OpenFreeMap (no API key required).
+- **Basemap Styles:**
+  - With `NEXT_PUBLIC_WEMAP_ACCESS_TOKEN`: WeMap vector styles (`wemap://osm-bright/style.json`, dark/satellite presets via `WeStyleSelector`).
+  - Without token (graceful fallback): CartoDB Positron / Dark Matter GL vector styles (`https://basemaps.cartocdn.com/gl/positron-gl-style/style.json` / `dark-matter-gl-style/style.json`) with **zero HTTP 401 errors**.
 
 ---
 
 ## 1. SSR & Hydration Safety Rules
-MapLibre GL requires the browser `window` and WebGL contexts. It **must never** execute on the server.
+WeMap GL JS requires the browser `window` and WebGL contexts. It **must never** execute on the server.
 1. **Dynamic Import with SSR Disabled:**
-   Always load MapLibre components dynamically in Next.js:
    ```tsx
    import dynamic from 'next/dynamic';
 
@@ -22,117 +23,55 @@ MapLibre GL requires the browser `window` and WebGL contexts. It **must never** 
    });
    ```
 2. **Client-Side Guard:**
-   Always use `'use client';` at the top of any GIS component file.
-3. **Map Instance Readiness:**
-   Never query layers or sources before the map has fired its `onLoad` or `load` event. Guard any `map.getSource(...)` or `map.getLayer(...)` with an `isLoaded` or `mapRef.current` null check.
+   Always put `'use client';` at the top of any GIS component or map layer controller file.
+3. **Map Instance Readiness & `style.load` Re-hydration:**
+   - Never call `map.getSource(...)`, `map.addSource(...)`, `map.addLayer(...)`, or `map.getLayer(...)` before the style is loaded (`map.isStyleLoaded()` or inside a `load` / `style.load` callback).
+   - Whenever `WeStyleSelector` or theme switching calls `map.setStyle(...)`, Mapbox/WeMap removes all runtime sources and layers. Every layer module MUST subscribe to `style.load` (or a central `styleVersion` counter bumped on `style.load`) and idempotently re-register its sources, layers, filters, paint expressions, and event handlers.
+   - Always check `if (map.getLayer(id))` / `if (map.getSource(id))` before adding or removing during cleanup or re-hydration.
+4. **Graceful Tokenless Fallback:**
+   - Check `const token = process.env.NEXT_PUBLIC_WEMAP_ACCESS_TOKEN?.trim() || '';`.
+   - Never pass an empty token into `wemap://` style requests or `weGeoCoderProvider(...)` when `token` is empty.
+   - In fallback mode, use CartoDB GL styles and disable WeMap authenticated geocoding calls (relying on local `search_index.json` via Fuse.js, optionally `nominatim`).
 
 ---
 
-## 2. Coordinate Conventions & Bounds
-- **Standard Order:** All coordinates MUST follow the RFC 7946 GeoJSON standard: `[longitude, latitude]` (`[lng, lat]`).
-- **Vietnam Coordinates Reference:**
-  - National Viewport Center: `[106.5, 16.0]`, Zoom: `5.5`
-  - Northern Focus (Hanoi): `[105.85, 21.03]`, Zoom: `11`
-  - Southern Focus (Ho Chi Minh City): `[106.66, 10.76]`, Zoom: `11`
-- **Bounds Checking:** When calculating bounding boxes with Turf (`turf.bbox`), pass coordinates in `[minX, minY, maxX, maxY]` order to `map.fitBounds(bbox, { padding: 40, duration: 1200 })`.
+## 2. Coordinate Conventions & Active Province Defaults
+- **Standard Order:** All coordinates MUST follow RFC 7946 GeoJSON: `[longitude, latitude]` (`[lng, lat]`).
+- **Active Province Config (`src/config/province.ts`):**
+  - Default target: **Thành phố Quảng Ninh** (`code: "22"`, `center: [107.22302, 21.26405]`, `bbox: [106.43726, 20.71739, 108.08584, 21.66466]`, `defaultZoom: 9.2`).
+  - Always derive default map center, bbox, zoom, and reset targets from `ACTIVE_PROVINCE`, never hardcode coordinates inside components.
+- **Camera Compatibility Interface:**
+  `src/lib/camera.ts` targets a minimal duck-typed interface (`fitBounds`, `flyTo`, `easeTo`, `getPitch`, `getBearing`, `getZoom`) so it works identically with WeMap `Map` instances and test stubs.
 
 ---
 
-## 3. Map Layers & Styling Standards
+## 3. The 6 Market Research Layers (Stable Layer Order)
+Render custom layers in deterministic bottom-to-top z-order:
+1. **`wardPopulation`** (`fill` 2D choropleth OR `fill-extrusion` 3D mode): Ward population or density ramp linked by `code`.
+2. **`provinceBoundary`** (`fill` subtle tint + `line` outer border): Active province polygon (`public/data/province.geojson`).
+3. **`wardBoundaries`** (`fill` hit-target/hover/selected + `line` borders): 54 official wards (`public/data/wards.geojson`).
+4. **`roads`** (`line` styled by `roadClass`: `arterial`, `street`, `alley` with width/color hierarchy and zoom visibility).
+5. **`companies`** (`circle` + optional cluster or scaled by `employeeBand`, colored by `industry`).
+6. **`pois`** (clustered GeoJSON source + unclustered `circle` colored by `category`: `retail`, `logistics`, `fnb`, `education`, `healthcare`, `tourism_service`).
 
-### A. Administrative Boundaries (Layer 1)
-- Render boundaries using `<Source id="admin-boundaries" type="geojson" data={...}>`.
-- Outline lines should use `line-color: '#64748b'`, `line-width: 1.5`, and hover highlights with dynamic feature-state or filter expressions.
-- Support smooth level transitions (`country` $\rightarrow$ `province` $\rightarrow$ `district` $\rightarrow$ `ward`).
-
-### B. Choropleth & 3D Extrusion (Layers 2 & 3)
-- **2D Choropleth Color Ramping:** Use MapLibre `interpolate` expressions for smooth data gradients:
-  ```json
-  [
-    "interpolate",
-    ["linear"],
-    ["get", "density"],
-    0, "#f8fafc",
-    500, "#fed7aa",
-    2000, "#f97316",
-    10000, "#c2410c"
-  ]
-  ```
-- **3D Extrusion:**
-  - Use layer type `fill-extrusion`.
-  - Set `fill-extrusion-height` to scale proportionally with metric values (e.g., population or EBI score):
-    ```json
-    ["interpolate", ["linear"], ["get", "population"], 100000, 500, 2000000, 15000]
-    ```
-  - Set `fill-extrusion-opacity: 0.85` to maintain basemap road network readability.
-
-### C. POI Clustering & Symbols (Layer 4)
-- Enable native clustering in GeoJSON sources:
-  ```tsx
-  <Source
-    id="poi-source"
-    type="geojson"
-    data={poisData}
-    cluster={true}
-    clusterMaxZoom={14}
-    clusterRadius={50}
-  >
-    {/* Clustered circles */}
-    <Layer
-      id="clusters"
-      type="circle"
-      filter={['has', 'point_count']}
-      paint={{
-        'circle-color': ['step', ['get', 'point_count'], '#51bbd6', 10, '#f1f075', 50, '#f28cb1'],
-        'circle-radius': ['step', ['get', 'point_count'], 18, 10, 24, 50, 32],
-      }}
-    />
-    {/* Clustered counts */}
-    <Layer
-      id="cluster-count"
-      type="symbol"
-      filter={['has', 'point_count']}
-      layout={{
-        'text-field': '{point_count_abbreviated}',
-        'text-font': ['DIN Offc Pro Medium', 'Arial Unicode MS Bold'],
-        'text-size': 12,
-      }}
-    />
-    {/* Unclustered individual POIs */}
-    <Layer
-      id="unclustered-point"
-      type="circle"
-      filter={['!', ['has', 'point_count']]}
-      paint={{
-        'circle-color': '#4f46e5',
-        'circle-radius': 6,
-        'circle-stroke-width': 1.5,
-        'circle-stroke-color': '#ffffff',
-      }}
-    />
-  </Source>
-  ```
+Site-selection overlays (3 concentric rings `0–1km`, `1–2km`, `2–3km` and candidate pin) render above data layers.
 
 ---
 
-## 4. Spatial Analysis with Turf.js
-
-1. **Buffer Analysis (Site Selection):**
-   ```ts
-   import * as turf from '@turf/turf';
-
-   export function createBufferZone(center: [number, number], radiusKm: number) {
-     const point = turf.point(center);
-     return turf.circle(point, radiusKm, { units: 'kilometers', steps: 64 });
-   }
-   ```
-2. **Point-in-Polygon & Spatial Filtering:**
-   - Use `turf.booleanPointInPolygon` or `turf.pointsWithinPolygon` to filter POIs or demographics within the candidate buffer zone.
-   - Run spatial calculations synchronously or inside Web Workers if feature counts exceed 5,000 points.
+## 4. Spatial Analysis with `@turf/turf`
+1. **3-Concentric-Ring Buffer Analysis:**
+   Generate `0–1km`, `1–2km`, and `2–3km` rings via `turf.circle(center, radiusKm, { units: 'kilometers', steps: 64 })`. Assign each POI and company to exactly one ring via `turf.distance` (no double-counting).
+2. **Road Accessibility (`roadLengthKm`):**
+   Compute weighted road length inside each ring by clipping/intersecting `roads.geojson` segments and weighting `arterial > street > alley`.
+3. **Business Ecosystem (`businessDensity`):**
+   Weight company points inside rings by `employeeBand` (`micro | small | medium | large`).
+4. **Point-in-Polygon Verification:**
+   Use `turf.booleanPointInPolygon` during data generation (`scripts/generate-province-mock.mjs`) to guarantee 100% containment of POIs and companies inside their assigned ward polygon.
 
 ---
 
-## 5. Performance Guidelines
-- **Avoid Repeated Re-renders:** Store GeoJSON data externally or memoize data payloads with `useMemo`.
-- **Feature State over Full Source Replacement:** For hover and click states, use `map.setFeatureState(...)` rather than reloading the entire GeoJSON payload.
-- **Tear-down Cleanliness:** Always remove custom event listeners (`mousemove`, `mouseleave`, `click`) when components unmount.
+## 5. Performance & Cleanliness Guidelines
+- Memoize filtered GeoJSON payloads with `useMemo` before calling `source.setData(...)`.
+- Prefer `map.setFilter(...)` / `map.setPaintProperty(...)` / `map.setFeatureState(...)` over recreating sources.
+- Always remove event listeners (`click`, `mousemove`, `mouseleave`, `style.load`) and call `map.remove()` on unmount.
+- Guard every async `fetch` and `map` callback against unmounted components (`cancelled` flag / ref check).

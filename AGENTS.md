@@ -8,54 +8,65 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 <!-- END:nextjs-agent-rules -->
 
-# Vietnam E-Commerce Market & Customer Demand GIS Platform
+# AtlasIQ — Single-Province 6-Layer Market Research GIS Platform
 
 This document serves as the master instruction set for all AI agents and developers operating in this repository.
 
 ## 1. Project Overview & Vision
-This application is a **Digital Map GIS Platform** designed for analyzing the Vietnamese e-commerce market, customer demographics, purchasing power, logistics readiness, and spatial retail decisions.
+This application is a **Digital Map GIS Platform** built on **WeMap GL JS (`wemap-gl-js`)** for deep single-province market research — currently configured for **Thành phố Quảng Ninh (code `"22"`, 54 wards/communes/special zones)**.
 
 ### Key Capabilities:
-1. **Interactive Digital Mapping (GIS):** Multi-scale administrative boundary visualization (Country $\rightarrow$ 34 Provinces/Cities $\rightarrow$ 3,321 Wards/Communes/Special Zones) powered by WebGL.
-2. **Multi-layer Data Visualization:** 2D Choropleth and 3D Extrusion maps for population density and Vietnam E-business Index (EBI) scores.
-3. **Spatial Decision Support:** Buffer radius analysis (1km–10km) using Turf.js to estimate reachable population and evaluate competitive retail/logistics presence.
-4. **AI Strategic Consultant:** Automated market potential evaluation powered by Google Gemini API via Vercel AI SDK (`/api/analyze`).
+1. **Interactive Digital Mapping (WeMap GL JS):** Single-province 6-layer WebGL canvas with `WeGeocoder`, `WeStyleSelector`, `NavigationControl`, `FullscreenControl`, and `ScaleControl`. All 6 layers toggle independently and automatically re-hydrate across basemap style switches (`style.load`).
+2. **Tokenless Fallback Safety:** When `NEXT_PUBLIC_WEMAP_ACCESS_TOKEN` is unset, the app automatically switches to CartoDB GL styles (`Positron Light` / `Dark Matter`), `wemapgl.nominatim`, and inline SVG thumbnails — guaranteeing **zero HTTP 401 errors** and displaying a dismissible fallback notice.
+3. **Multi-layer Data Visualization & Filtering:** Independent visibility toggles, live feature counts, 2D Choropleth / 3D Extrusion for ward population & density, clustered POI and company markers, and multi-criteria filtering across all 6 layers.
+4. **3-Concentric-Ring Spatial Decision Support:** Client-side Turf.js buffer analysis (0–1 km, 1–2 km, 2–3 km) calculating area-overlap population, company density, road length & segments, logistics access, and retail competition with `< 5,000` population exclusion (`Score = 0`).
+5. **AI Strategic Consultant:** Grounded strategic reports and follow-up Q&A over all 6 layers via `/api/analyze` (supports `AI_MODE=mock` for zero-token local testing and `AI_MODE=live` with Gemini).
 
 ---
 
 ## 2. System Architecture & Philosophy
-- **Client-Centric & Static-First:** No dedicated VPS or SQL database backend. All boundary polygons and statistical metrics are served as static assets from `public/data/` and processed client-side.
-- **Framework & Runtime:** Next.js 16 (App Router, Turbopack) + React 19 + TypeScript.
+- **Client-Centric & Static-First:** Zero database backend. All 7 static assets live under `public/data/` and are fetched/cached client-side via `src/lib/marketData.ts`.
+- **Single-Province Config:** `src/config/province.ts` (`ACTIVE_PROVINCE`) is the single source of truth for the active province (`code`, `name`, `center`, `bbox`, `areaKm2`, `wardCount`, `defaultZoom`).
+- **Framework & Runtime:** Next.js 16 (App Router, Turbopack) + React 19 + TypeScript + `wemap-gl-js@0.0.4`.
 - **Package Manager:** `pnpm` (v12+).
 - **Deployment Target:** Vercel Serverless.
 
 ---
 
-## 3. Four Core Data Layers
-All data structures conform to `src/types/market.ts`:
+## 3. Six Core Data Layers (`public/data/`)
+All data structures conform to `src/types/market.ts` and `src/types/boundaries.ts`:
 
-1. **Layer 1: Administrative Boundaries (`public/data/boundaries/`)**
-   - 3 hierarchical tiers: Country (`"VN"`), 34 Provinces/Cities (`"01"`–`"96"`), and 3,321 Wards/Communes/Special Zones (lazy-loaded per province via `wards/{provinceCode}.geojson`), plus `search_index.json` (3,356 entries) and `mapping_63_to_34.json`.
-   - Bound to attributes via unique official GSO administrative `code`.
-2. **Layer 2: Demographics & Population (`public/data/demographics.json`)**
-   - 35 records (`"VN"` + 34 Provinces/Cities; zero fabricated ward records).
-   - Official GSO 2025 `areaKm2`, total population, density ($\text{people/km}^2$), gender ratios, urbanization rate, and `63→34` population-weighted age demographics (`estimatedFields`).
-3. **Layer 3: Sức mua & E-Commerce Readiness (`public/data/ecommerce.json`)**
-   - 35 records (`"VN"` + 34 Provinces/Cities; zero fabricated ward records).
-   - Official VECOM EBI 2026 (`ebiScore`, `ebiRank`, `ebiSubIndices`), official GSO 2025 `avgMonthlyIncome` and `totalRetailSales`, plus `63→34` weighted order values and top product categories (`estimatedFields`).
-4. **Layer 4: Logistics Infrastructure & Retail POIs (`public/data/pois.geojson`)**
-   - Point locations for fulfillment hubs, post offices (GHTK, ViettelPost, VNPost, Shopee Express), malls, and supermarkets, mapped to 2-digit GSO `regionCode` (`"01"`–`"96"`).
+| File | Layer / Purpose | Provenance |
+| :--- | :--- | :--- |
+| `public/data/province.geojson` | Layer 1: Outer province boundary (`code: "22"`) | `official` |
+| `public/data/wards.geojson` | Layer 2: 54 wards/communes/special zones | `official` |
+| `public/data/roads.geojson` | Layer 3: Road network (`arterial`, `street`, `alley`) | `mock` |
+| `public/data/pois.geojson` | Layer 4: 6 POI categories (`retail`, `logistics`, `fnb`, `education`, `healthcare`, `tourism_service`) | `official` (OSM) + `mock` |
+| `public/data/ward_demographics.json` | Layer 5: 1 province + 54 ward demographic records | `mock` (schema-matched) |
+| `public/data/companies.geojson` | Layer 6: Companies across 7 industries & 4 employee bands | `mock` |
+| `public/data/search_index.json` | Local Fuse.js index covering `province`, `ward`, `company`, `poi`, `road` | Derived |
+
+### Mock Data Generator & Real-Data Drop-In Workflow
+- Generate or switch active province mock datasets deterministically (100% idempotent, validates Point-in-Polygon containment):
+  ```bash
+  # Re-generate Quang Ninh (22)
+  node scripts/generate-province-mock.mjs --province=22
+
+  # Switch to another province and update src/config/province.ts
+  node scripts/generate-province-mock.mjs --province=<code> --write-config
+  ```
+- **Real-data drop-in:** Replace any of the 7 files in `public/data/` with real data conforming to `src/types/market.ts` (preserving matching `code` / `wardCode` foreign keys) and mark records with `dataSource: "official"` — no code changes required.
 
 ---
 
 ## 4. Specialized Technical Rulebooks
-Detailed technical specifications are modularized under `.agents/rules/`:
+Detailed technical specifications live under `.agents/rules/`:
 
 | Rulebook | Scope & Key Constraints |
 | :--- | :--- |
-| [gis-maplibre.md](file:///.agents/rules/gis-maplibre.md) | MapLibre GL v6, `react-map-gl`, SSR avoidance (`dynamic({ ssr: false })`), coordinate standards `[lng, lat]`, 3D extrusion, clustering, Turf.js spatial operations. |
-| [data-contracts.md](file:///.agents/rules/data-contracts.md) | Strict TypeScript schemas from `src/types/market.ts`, foreign key integrity (`code`), GeoJSON simplification, static fetch hygiene. |
-| [state-zustand.md](file:///.agents/rules/state-zustand.md) | Centralized state in `src/store/useMapStore.ts`, atomic selectors to avoid re-render loops, camera syncing, filter & breadcrumb state. |
+| [gis-maplibre.md](file:///.agents/rules/gis-maplibre.md) | WeMap GL JS (`wemap-gl-js`), SSR avoidance (`dynamic({ ssr: false })`), coordinate standards `[lng, lat]`, `style.load` re-hydration, `CANONICAL_LAYER_ORDER`, Turf.js spatial ops. |
+| [data-contracts.md](file:///.agents/rules/data-contracts.md) | Strict TypeScript schemas from `src/types/market.ts`, foreign key integrity (`code`/`wardCode`), GeoJSON hygiene, static fetch caching. |
+| [state-zustand.md](file:///.agents/rules/state-zustand.md) | Centralized state in `src/store/useMapStore.ts` and `src/store/useSiteScoringStore.ts`, atomic selectors only, no GeoJSON stored in Zustand. |
 | [ui-ux.md](file:///.agents/rules/ui-ux.md) | Tailwind CSS v4 (`@theme inline`), shadcn/ui primitives, Recharts responsive integration, dark/light theme, fixed `100vh` canvas layout. |
 
 ---
@@ -63,66 +74,77 @@ Detailed technical specifications are modularized under `.agents/rules/`:
 ## 5. Development Conventions & Guidelines
 
 ### Next.js 16 & React 19 Safety
-1. **SSR Isolation for Browser APIs:**
-   MapLibre GL and canvas utilities must NEVER be evaluated during server-side rendering. Always isolate map components using Next.js `dynamic(..., { ssr: false })`.
-2. **Async Route Handlers & Params:**
-   In Next.js 16, route handler parameters and dynamic route segments are asynchronous. Await `params` and `searchParams` where applicable.
-3. **Client Component Declarations:**
-   Mark interactive components with `'use client';` at the very top line.
+1. **SSR Isolation for Browser APIs:** Always isolate `BaseMap` using `dynamic(() => import('@/components/map/BaseMap'), { ssr: false })`.
+2. **Async Route Handlers & Params:** Await `params` and `searchParams` where applicable.
+3. **Client Component Declarations:** Mark interactive components with `'use client';` at the top line.
+4. **WeMap Camera & Style Rules:**
+   - Omit `pitch` / `bearing` keys when `undefined` in `fitBounds` / `flyTo` (passing `undefined` causes `NaN` matrix inversion errors in `wemap-gl-js`).
+   - Keep `['zoom']` expressions (`interpolate`/`step`) at the top level of paint properties.
+   - Pass `{ diff: false }` when calling `map.setStyle(...)` so `style.load` reliably re-hydrates all custom layers.
+   - Use `useWeMapStyleEffect` from `src/components/map/WeMapContext.tsx` so layers re-mount cleanly on every style switch.
 
 ### State & Performance Rules
 1. **Never destructure the entire Zustand store.** Always use atomic selectors:
    ```tsx
-   const selectedRegion = useMapStore((state) => state.selectedRegion);
+   const selectedEntity = useMapStore((s) => s.selectedEntity);
    ```
-2. **Never store large GeoJSON payloads inside Zustand.** Store only identifiers and lightweight summary metrics.
-
-### AI Decision Support API
-- The AI consultant is located at `src/app/api/analyze/route.ts`.
-- It accepts the active region's demographics, e-commerce data, and POI density, then streams or returns strategic business recommendations using the Gemini 2.5 Flash API.
+2. **Never store large GeoJSON payloads inside Zustand.** Cache datasets in `src/lib/marketData.ts`.
 
 ---
 
 ## 6. Directory Layout
 ```text
 uet-tmdt/
-├── .agents/
-│   └── rules/                  # Modular technical rulebooks
-│       ├── gis-maplibre.md
-│       ├── data-contracts.md
-│       ├── state-zustand.md
-│       └── ui-ux.md
-├── public/
-│   └── data/                   # Static GIS boundaries & datasets
-│       ├── boundaries/
-│       ├── demographics.json
-│       ├── ecommerce.json
-│       └── pois.geojson
+├── .agents/rules/                  # Modular technical rulebooks
+├── public/data/                    # 7 static single-province 6-layer datasets
+│   ├── province.geojson
+│   ├── wards.geojson
+│   ├── roads.geojson
+│   ├── pois.geojson
+│   ├── ward_demographics.json
+│   ├── companies.geojson
+│   └── search_index.json
+├── scripts/
+│   └── generate-province-mock.mjs  # Reusable single-province 6-layer mock generator
+├── specs/007-wemap-market-research/ # SDD spec, plan, data-model, contracts, tasks
 ├── src/
 │   ├── app/
-│   │   ├── api/analyze/        # Gemini AI strategic consultant endpoint
-│   │   ├── globals.css         # Tailwind v4 configuration & theme tokens
+│   │   ├── api/analyze/route.ts    # AI Strategic Consultant endpoint (mock / live)
+│   │   ├── globals.css
 │   │   ├── layout.tsx
-│   │   └── page.tsx            # Main GIS dashboard shell
+│   │   └── page.tsx
 │   ├── components/
-│   │   ├── analytics/          # Recharts demographic & e-commerce drawers
-│   │   ├── decision/           # Site selection buffer tool & AI modal
-│   │   ├── filters/            # Multi-criteria filter drawer
-│   │   ├── layers/             # Boundary, Population, Ecommerce, and POI layers
-│   │   ├── layout/             # Top navbar & navigation controls
-│   │   ├── map/                # BaseMap, LayerControl, MapLegend
-│   │   ├── search/             # Location autocomplete & flyTo search bar
-│   │   └── ui/                 # shadcn/ui primitives
+│   │   ├── analytics/              # DetailDrawer, DemographicCharts, EntityDetailCards
+│   │   ├── decision/               # SiteSelectionTool, AiConsultantDialog & subcomponents
+│   │   ├── filters/                # MarketResearchFilterPanel
+│   │   ├── layers/                 # 6 layer controllers + SiteBufferLayer
+│   │   ├── layout/                 # Navbar
+│   │   ├── map/                    # BaseMap, WeMapContext, LayerControl, MapLegend
+│   │   ├── search/                 # Fuse.js local SearchBar
+│   │   └── ui/                     # shadcn/ui primitives
+│   ├── config/
+│   │   └── province.ts             # ACTIVE_PROVINCE single source of truth
 │   ├── lib/
-│   │   ├── i18n/               # Vietnamese & English localization
-│   │   ├── spatial.ts          # Turf.js spatial calculation utilities
-│   │   └── utils.ts
+│   │   ├── ai/                     # Schema, context, prompts, fallback, mock, rateLimit
+│   │   ├── i18n/                   # VI/EN translations & category metadata
+│   │   ├── wemap/config.ts         # Token detection, styles, geocoder provider
+│   │   ├── boundaries.ts           # Fuse.js search & ward lookup helpers
+│   │   ├── camera.ts               # Drawer-aware WeMap camera helpers
+│   │   ├── marketData.ts           # Cached loaders, filters & summary aggregators
+│   │   ├── siteDataCache.ts        # Site scoring dataset loader wrapper
+│   │   ├── siteEvaluation.ts       # Coordinate evaluation orchestrator
+│   │   └── spatial.ts              # Turf.js 3-concentric-ring scoring engine
 │   ├── store/
-│   │   └── useMapStore.ts      # Central Zustand store
+│   │   ├── useMapStore.ts          # Central map/UI/filter/entity Zustand store
+│   │   └── useSiteScoringStore.ts  # Detailed site scoring & weight presets store
 │   └── types/
-│       └── market.ts           # Authoritative contract schemas
-├── package.json
-└── tsconfig.json
+│       ├── ai-consultant.ts
+│       ├── boundaries.ts
+│       ├── market.ts               # Authoritative 6-layer RFC 7946 schemas
+│       └── site-selection.ts
+└── tests/
+    ├── unit/                       # Node/tsx unit test suite (95 tests)
+    └── playwright/                 # Integration, UI, and E2E Playwright specs (13 tests)
 ```
 
 ---
@@ -132,9 +154,15 @@ uet-tmdt/
 # Start local development server (Turbopack)
 pnpm run dev
 
-# Run TypeScript typecheck and Next.js build
+# Regenerate single-province 6-layer mock datasets (idempotent)
+node scripts/generate-province-mock.mjs --province=22
+
+# Run TypeScript check, ESLint, unit tests, and production build
+pnpm exec tsc --noEmit
+pnpm run lint
+pnpm run test
 pnpm run build
 
-# Run ESLint validation
-pnpm run lint
+# Run Playwright integration, UI, and E2E suites (mock AI mode)
+pnpm run test:pw
 ```

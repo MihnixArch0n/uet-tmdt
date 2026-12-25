@@ -1,189 +1,131 @@
-import type { DemographicMetric, EcommerceMetric } from '@/types/market';
+import {
+  clearMarketDataCache,
+  loadAllMarketDatasets,
+  loadCompanies,
+  loadPois,
+  loadProvinceBoundary,
+  loadRoads,
+  loadWardBoundaries,
+  loadWardDemographics,
+} from '@/lib/marketData';
+import type {
+  CompanyCollection,
+  PoiCollection,
+  ProvinceBoundaryCollection,
+  RoadCollection,
+  WardBoundaryCollection,
+  WardDemographicMetric,
+} from '@/types/market';
+
+export type SiteBoundaryCollection =
+  | WardBoundaryCollection
+  | ProvinceBoundaryCollection;
 
 export interface SiteScoringDatasets {
-  poisGeoJson: GeoJSON.FeatureCollection | null;
-  demographics: DemographicMetric[];
-  ecommerce: EcommerceMetric[];
-  boundaries: GeoJSON.FeatureCollection[]; // Ordered finest-first (e.g. [provinces] or [wardsOfProvince, provinces])
+  poisGeoJson: PoiCollection | null;
+  companiesGeoJson: CompanyCollection | null;
+  roadsGeoJson: RoadCollection | null;
+  demographics: WardDemographicMetric[];
+  wardsGeoJson: WardBoundaryCollection | null;
+  provinceGeoJson: ProvinceBoundaryCollection | null;
+  boundaries: SiteBoundaryCollection[]; // Ordered finest-first: [wards, province]
 }
 
-let cachedPois: GeoJSON.FeatureCollection | null = null;
-let cachedDemographics: DemographicMetric[] | null = null;
-let cachedDemographicsIndex: Record<string, DemographicMetric> | null = null;
-let cachedEcommerce: EcommerceMetric[] | null = null;
-let cachedBoundaries: GeoJSON.FeatureCollection[] | null = null;
-
-let inFlightPois: Promise<GeoJSON.FeatureCollection | null> | null = null;
-let inFlightDemographics: Promise<DemographicMetric[]> | null = null;
-let inFlightEcommerce: Promise<EcommerceMetric[]> | null = null;
-let inFlightBoundaries: Promise<GeoJSON.FeatureCollection[]> | null = null;
-let inFlightDatasets: Promise<SiteScoringDatasets> | null = null;
-
-async function fetchJsonSafe<T>(url: string): Promise<T | null> {
-  if (typeof window === 'undefined' || typeof fetch !== 'function') {
-    return null;
-  }
-  try {
-    const res = await fetch(url);
-    if (!res.ok) return null;
-    return (await res.json()) as T;
-  } catch {
-    return null;
-  }
+export async function loadCachedPois(): Promise<PoiCollection | null> {
+  if (typeof window === 'undefined' || typeof fetch !== 'function') return null;
+  return loadPois().catch(() => null);
 }
 
-export async function loadCachedPois(): Promise<GeoJSON.FeatureCollection | null> {
-  if (cachedPois) return cachedPois;
-  if (inFlightPois) return inFlightPois;
-
-  inFlightPois = fetchJsonSafe<GeoJSON.FeatureCollection>('/data/pois.geojson')
-    .then((data) => {
-      if (data && Array.isArray(data.features)) {
-        cachedPois = data;
-        return cachedPois;
-      }
-      return null;
-    })
-    .finally(() => {
-      inFlightPois = null;
-    });
-
-  return inFlightPois;
+export async function loadCachedCompanies(): Promise<CompanyCollection | null> {
+  if (typeof window === 'undefined' || typeof fetch !== 'function') return null;
+  return loadCompanies().catch(() => null);
 }
 
-export async function loadCachedDemographicsList(): Promise<DemographicMetric[]> {
-  if (cachedDemographics) return cachedDemographics;
-  if (inFlightDemographics) return inFlightDemographics;
+export async function loadCachedRoads(): Promise<RoadCollection | null> {
+  if (typeof window === 'undefined' || typeof fetch !== 'function') return null;
+  return loadRoads().catch(() => null);
+}
 
-  inFlightDemographics = fetchJsonSafe<DemographicMetric[]>('/data/demographics.json')
-    .then((data) => {
-      if (Array.isArray(data)) {
-        cachedDemographics = data;
-        return cachedDemographics;
-      }
-      return [];
-    })
-    .finally(() => {
-      inFlightDemographics = null;
-    });
-
-  return inFlightDemographics;
+export async function loadCachedDemographicsList(): Promise<WardDemographicMetric[]> {
+  if (typeof window === 'undefined' || typeof fetch !== 'function') return [];
+  return loadWardDemographics().catch(() => []);
 }
 
 export async function loadDemographicsIndex(): Promise<
-  Record<string, DemographicMetric>
+  Record<string, WardDemographicMetric>
 > {
-  if (cachedDemographicsIndex) return cachedDemographicsIndex;
   const rows = await loadCachedDemographicsList();
-  const idx: Record<string, DemographicMetric> = {};
+  const idx: Record<string, WardDemographicMetric> = {};
   for (const row of rows) {
     if (row?.code) idx[row.code] = row;
-  }
-  if (rows.length > 0) {
-    cachedDemographicsIndex = idx;
   }
   return idx;
 }
 
-export async function loadCachedEcommerceList(): Promise<EcommerceMetric[]> {
-  if (cachedEcommerce) return cachedEcommerce;
-  if (inFlightEcommerce) return inFlightEcommerce;
-
-  inFlightEcommerce = fetchJsonSafe<EcommerceMetric[]>('/data/ecommerce.json')
-    .then((data) => {
-      if (Array.isArray(data)) {
-        cachedEcommerce = data;
-        return cachedEcommerce;
-      }
-      return [];
-    })
-    .finally(() => {
-      inFlightEcommerce = null;
-    });
-
-  return inFlightEcommerce;
-}
-
-/**
- * Loads the baseline Layer 1 34-province GeoJSON upfront for site-scoring containment.
- * Ward polygons are lazy-loaded per province on click via `loadWardsForProvince`.
- */
 export async function loadCachedBoundaryHierarchy(): Promise<
-  GeoJSON.FeatureCollection[]
+  SiteBoundaryCollection[]
 > {
-  if (cachedBoundaries) return cachedBoundaries;
-  if (inFlightBoundaries) return inFlightBoundaries;
-
-  inFlightBoundaries = (async () => {
-    const provinces = await fetchJsonSafe<GeoJSON.FeatureCollection>(
-      '/data/boundaries/provinces.geojson'
-    );
-
-    const ordered = [provinces].filter(
-      (col): col is GeoJSON.FeatureCollection =>
-        Boolean(col && Array.isArray(col.features) && col.features.length > 0)
-    );
-
-    if (ordered.length > 0) {
-      cachedBoundaries = ordered;
-    }
-    return ordered;
-  })().finally(() => {
-    inFlightBoundaries = null;
-  });
-
-  return inFlightBoundaries;
+  if (typeof window === 'undefined' || typeof fetch !== 'function') return [];
+  const [wards, province] = await Promise.all([
+    loadWardBoundaries().catch(() => null),
+    loadProvinceBoundary().catch(() => null),
+  ]);
+  return [wards, province].filter(
+    (col): col is SiteBoundaryCollection =>
+      Boolean(col && Array.isArray(col.features) && col.features.length > 0),
+  );
 }
 
 /**
- * Loads and caches all 4 data layers needed for client-side 3-Concentric-Ring scoring.
+ * Loads and caches all 6 data layers needed for client-side 3-Concentric-Ring scoring
+ * by reusing the centralized loader in `src/lib/marketData.ts`.
  * Never stores heavy GeoJSON payloads inside Zustand.
  */
 export async function loadSiteScoringDatasets(): Promise<SiteScoringDatasets> {
-  if (
-    cachedPois &&
-    cachedDemographics &&
-    cachedEcommerce &&
-    cachedBoundaries
-  ) {
+  if (typeof window === 'undefined' || typeof fetch !== 'function') {
     return {
-      poisGeoJson: cachedPois,
-      demographics: cachedDemographics,
-      ecommerce: cachedEcommerce,
-      boundaries: cachedBoundaries,
+      poisGeoJson: null,
+      companiesGeoJson: null,
+      roadsGeoJson: null,
+      demographics: [],
+      wardsGeoJson: null,
+      provinceGeoJson: null,
+      boundaries: [],
     };
   }
 
-  if (!inFlightDatasets) {
-    inFlightDatasets = Promise.all([
-      loadCachedPois(),
-      loadCachedDemographicsList(),
-      loadCachedEcommerceList(),
-      loadCachedBoundaryHierarchy(),
-    ])
-      .then(([poisGeoJson, demographics, ecommerce, boundaries]) => ({
-        poisGeoJson,
-        demographics,
-        ecommerce,
-        boundaries,
-      }))
-      .finally(() => {
-        inFlightDatasets = null;
-      });
-  }
+  try {
+    const all = await loadAllMarketDatasets();
+    const boundaries: SiteBoundaryCollection[] = [
+      all.wards,
+      all.province,
+    ].filter(
+      (col): col is SiteBoundaryCollection =>
+        Boolean(col && Array.isArray(col.features) && col.features.length > 0),
+    );
 
-  return inFlightDatasets;
+    return {
+      poisGeoJson: all.pois,
+      companiesGeoJson: all.companies,
+      roadsGeoJson: all.roads,
+      demographics: all.wardDemographics,
+      wardsGeoJson: all.wards,
+      provinceGeoJson: all.province,
+      boundaries,
+    };
+  } catch {
+    return {
+      poisGeoJson: null,
+      companiesGeoJson: null,
+      roadsGeoJson: null,
+      demographics: [],
+      wardsGeoJson: null,
+      provinceGeoJson: null,
+      boundaries: [],
+    };
+  }
 }
 
 export function clearSiteDataCache(): void {
-  cachedPois = null;
-  cachedDemographics = null;
-  cachedDemographicsIndex = null;
-  cachedEcommerce = null;
-  cachedBoundaries = null;
-  inFlightPois = null;
-  inFlightDemographics = null;
-  inFlightEcommerce = null;
-  inFlightBoundaries = null;
-  inFlightDatasets = null;
+  clearMarketDataCache();
 }

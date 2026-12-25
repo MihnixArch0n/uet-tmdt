@@ -1,11 +1,25 @@
 import * as turf from '@turf/turf';
-import { loadAllBoundaryFeaturesCollection } from '@/lib/boundaries';
-import type { RegionProperties } from '@/types/market';
+import { loadProvinceBoundary, loadWardBoundaries } from '@/lib/marketData';
+import type {
+  ProvinceBoundaryCollection,
+  WardBoundaryCollection,
+} from '@/types/market';
 
-/**
- * Fetches and caches 3-tier boundary GeoJSON features for client-side containment checks.
- */
-export const loadCachedBoundaryGeoJson = loadAllBoundaryFeaturesCollection;
+type TurfPolyFeature = Parameters<typeof turf.booleanPointInPolygon>[1];
+
+export async function loadCachedBoundaryCollections(): Promise<{
+  province: ProvinceBoundaryCollection | null;
+  wards: WardBoundaryCollection | null;
+}> {
+  if (typeof window === 'undefined' || typeof fetch !== 'function') {
+    return { province: null, wards: null };
+  }
+  const [province, wards] = await Promise.all([
+    loadProvinceBoundary().catch(() => null),
+    loadWardBoundaries().catch(() => null),
+  ]);
+  return { province, wards };
+}
 
 function isFiniteCoordPair(coords: unknown): coords is [number, number] {
   return (
@@ -19,49 +33,52 @@ function isFiniteCoordPair(coords: unknown): coords is [number, number] {
 }
 
 /**
- * Pure spatial containment check using @turf/turf booleanPointInPolygon with distance fallback.
+ * Pure spatial containment check using @turf/turf booleanPointInPolygon.
  * Strictly expects [longitude, latitude] coordinate ordering.
  */
 export function isSitePointWithinRegion(
   siteCenter: [number, number],
-  selectedRegion: RegionProperties | null,
-  boundaryCollection: GeoJSON.FeatureCollection | null
+  regionLevel: 'province' | 'ward',
+  regionCode: string,
+  provinceCollection: ProvinceBoundaryCollection | null,
+  wardsCollection: WardBoundaryCollection | null,
 ): boolean {
-  if (!isFiniteCoordPair(siteCenter)) {
-    return false;
-  }
-
-  if (!selectedRegion || selectedRegion.level === 'country') {
-    return true;
-  }
+  if (!isFiniteCoordPair(siteCenter)) return false;
 
   const point = turf.point(siteCenter);
 
-  if (boundaryCollection && Array.isArray(boundaryCollection.features)) {
-    const matchedFeature = boundaryCollection.features.find(
-      (feature) => feature.properties?.code === selectedRegion.code
+  if (regionLevel === 'ward' && wardsCollection) {
+    const matched = wardsCollection.features.find(
+      (f) => f.properties.code === regionCode,
     );
-
-    if (
-      matchedFeature &&
-      matchedFeature.geometry &&
-      (matchedFeature.geometry.type === 'Polygon' ||
-        matchedFeature.geometry.type === 'MultiPolygon')
-    ) {
-      return turf.booleanPointInPolygon(
-        point,
-        matchedFeature as GeoJSON.Feature<GeoJSON.Polygon | GeoJSON.MultiPolygon>
-      );
+    if (matched) {
+      try {
+        return turf.booleanPointInPolygon(
+          point,
+          matched as unknown as TurfPolyFeature,
+        );
+      } catch {
+        return false;
+      }
     }
   }
 
-  if (isFiniteCoordPair(selectedRegion.center)) {
-    const distanceKm = turf.distance(point, turf.point(selectedRegion.center), {
-      units: 'kilometers',
-    });
-    const maxRadiusKm = selectedRegion.level === 'ward' ? 10 : 50;
-    return distanceKm <= maxRadiusKm;
+  if (regionLevel === 'province' && provinceCollection) {
+    const matched = provinceCollection.features.find(
+      (f) => f.properties.code === regionCode,
+    );
+    if (matched) {
+      try {
+        return turf.booleanPointInPolygon(
+          point,
+          matched as unknown as TurfPolyFeature,
+        );
+      } catch {
+        return false;
+      }
+    }
   }
 
-  return false;
+  // Default to true when boundary polygons have not loaded yet
+  return true;
 }
