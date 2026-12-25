@@ -38,7 +38,7 @@ WeMap GL JS requires the browser `window` and WebGL contexts. It **must never** 
 ## 2. Coordinate Conventions & Active Province Defaults
 - **Standard Order:** All coordinates MUST follow RFC 7946 GeoJSON: `[longitude, latitude]` (`[lng, lat]`).
 - **Active Province Config (`src/config/province.ts`):**
-  - Default target: **Thành phố Quảng Ninh** (`code: "22"`, `center: [107.22302, 21.26405]`, `bbox: [106.43726, 20.71739, 108.08584, 21.66466]`, `defaultZoom: 9.2`).
+  - Default target: **Thành phố Huế** (`code: "46"`, `center: [107.61251, 16.37004]`, `bbox: [107.03286, 15.99615, 108.19216, 16.74393]`, `defaultZoom: 9.4`).
   - Always derive default map center, bbox, zoom, and reset targets from `ACTIVE_PROVINCE`, never hardcode coordinates inside components.
 - **Camera Compatibility Interface:**
   `src/lib/camera.ts` targets a minimal duck-typed interface (`fitBounds`, `flyTo`, `easeTo`, `getPitch`, `getBearing`, `getZoom`) so it works identically with WeMap `Map` instances and test stubs.
@@ -49,7 +49,7 @@ WeMap GL JS requires the browser `window` and WebGL contexts. It **must never** 
 Render custom layers in deterministic bottom-to-top z-order:
 1. **`wardPopulation`** (`fill` 2D choropleth OR `fill-extrusion` 3D mode): Ward population or density ramp linked by `code`.
 2. **`provinceBoundary`** (`fill` subtle tint + `line` outer border): Active province polygon (`public/data/province.geojson`).
-3. **`wardBoundaries`** (`fill` hit-target/hover/selected + `line` borders): 54 official wards (`public/data/wards.geojson`).
+3. **`wardBoundaries`** (`fill` hit-target/hover/selected + `line` borders): 40 official simplified wards/communes (`public/data/wards.geojson`).
 4. **`roads`** (`line` styled by `roadClass`: `arterial`, `street`, `alley` with width/color hierarchy and zoom visibility).
 5. **`companies`** (`circle` + optional cluster or scaled by `employeeBand`, colored by `industry`).
 6. **`pois`** (clustered GeoJSON source + unclustered `circle` colored by `category`: `retail`, `logistics`, `fnb`, `education`, `healthcare`, `tourism_service`).

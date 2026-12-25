@@ -14,7 +14,7 @@ All data ingested, generated, or modified in this project must strictly comply w
 ```
 public/data/
 ├── province.geojson          # Layer 1: Active province boundary (1 official Polygon/MultiPolygon)
-├── wards.geojson             # Layer 2: Active province wards/communes/special zones (54 official for Quảng Ninh)
+├── wards.geojson             # Layer 2: Active province wards/communes (40 official simplified for Thành phố Huế)
 ├── roads.geojson             # Layer 3: LineString road segments (arterial | street | alley)
 ├── pois.geojson              # Layer 4: Point POIs (official OSM + mock across 6 categories)
 ├── ward_demographics.json    # Layer 5: Province aggregate + 1:1 ward demographic records
@@ -84,7 +84,7 @@ export interface PoiProperties {
 ```
 
 ### Layer 5: Ward Demographics (`ward_demographics.json`)
-- Contains 1 province aggregate record (`code === ACTIVE_PROVINCE.code`) + 54 ward records matching `wards.geojson` 1:1.
+- Contains 1 province aggregate record (`code === ACTIVE_PROVINCE.code`, `official` GSO 2025 for Huế) + 40 ward records matching `wards.geojson` 1:1.
 - Fields: `code`, `name`, `level: 'province' | 'ward'`, `areaKm2`, `population`, `density`, `households`, `genderRatio: { male, female }`, `ageGroups: { under18, genZ, workingAge, above45 }`, `urbanizationRate`, `avgMonthlyIncome: number | null`, `dataSource: DataSourceKind`.
 
 ### Layer 6: Companies (`companies.geojson`)

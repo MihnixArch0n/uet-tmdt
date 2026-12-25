@@ -1,6 +1,8 @@
 <!--
 Sync Impact Report
-- Version: 2.2.0 -> 3.0.0 (MAJOR)
+- Version: 3.0.0 -> 3.0.1 (PATCH)
+- Target province update: switched active province from Thành phố Quảng Ninh (`"22"`, 54 wards) to Thành phố Huế (`"46"`, 40 wards/communes: 21 Wards, 19 Communes) with official GSO 2025 preliminary province demographic anchor (`dataSource: 'official'`).
+- Previous Sync Impact (2.2.0 -> 3.0.0):
 - Modified principles:
   - I. Static-First & Zero-Backend GIS Architecture (aligned with single-province 6-layer static assets under `public/data/` and enhanced 3-Concentric-Ring scoring using wards, companies, POIs, and roads)
   - II. SSR Safety & WebGL Isolation (migrated from MapLibre GL/`react-map-gl` to WeMap GL JS SDK `wemap-gl-js`, added `style.load` re-hydration and graceful tokenless fallback with zero HTTP 401 errors)
@@ -42,7 +44,7 @@ All 6 data layers and the local search index MUST strictly adhere to TypeScript 
 6. `companies.geojson` — Point business/company records classified by industry and employee band
 7. `search_index.json` — Geometry-free local Fuse.js index covering province, wards, roads, POIs, and companies
 
-The active target province MUST be defined in a single configuration module (`src/config/province.ts` exporting `ACTIVE_PROVINCE`), currently set to **Thành phố Quảng Ninh** (`code: "22"`, 54 wards/communes/special zones). Datasets MUST be regenerable for any Vietnamese province via `scripts/generate-province-mock.mjs --province=<code>`.
+The active target province MUST be defined in a single configuration module (`src/config/province.ts` exporting `ACTIVE_PROVINCE`), currently set to **Thành phố Huế** (`code: "46"`, 40 wards/communes: 21 Wards, 19 Communes). Datasets MUST be regenerable for any Vietnamese province via `scripts/generate-province-mock.mjs --province=<code>`.
 
 Every GeoJSON feature and tabular demographic record MUST carry an explicit `dataSource: 'official' | 'mock'` field so mock layers can be swapped 1:1 with authoritative production datasets without code changes. Missing statistical fields MUST remain `null` rather than being coerced to `0`.
 
@@ -59,7 +61,7 @@ AI decision support and market consulting MUST execute via Next.js Route Handler
 *Rationale: Anchors strategic site-selection and market-entry recommendations in verifiable multi-layer geospatial evidence rather than generic hallucinations.*
 
 ### VI. Single-Province Focus, Sovereignty & Data Integrity
-Boundary geometries MUST faithfully follow Vietnam's official **01/07/2025 administrative reform** naming and GSO codes (`"22"` for Thành phố Quảng Ninh and its 54 5-digit ward/commune/special-zone codes, omitting the abolished District tier) and preserve Vietnamese territorial sovereignty (including coastal and offshore islands/special zones). All generated Point features (POIs, companies) MUST lie strictly within their assigned real ward polygon (`turf.booleanPointInPolygon`), with deterministic seeding for reproducibility. Where a dataset is mock-generated for prototyping, `dataSource: 'mock'` MUST be preserved in the data contract and surfaced clearly where relevant (e.g., dataset badge / info tooltip) without fabricating claims of official authority.
+Boundary geometries MUST faithfully follow Vietnam's official **01/07/2025 administrative reform** naming and GSO codes (`"46"` for Thành phố Huế and its 40 5-digit ward/commune codes, omitting the abolished District tier) and preserve Vietnamese territorial sovereignty (including coastal, lagoon, and mountainous communes). All generated Point features (POIs, companies) MUST lie strictly within their assigned real ward polygon (`turf.booleanPointInPolygon`), with deterministic seeding for reproducibility. Where a dataset is mock-generated for prototyping, `dataSource: 'mock'` MUST be preserved in the data contract and surfaced clearly where relevant (e.g., dataset badge / info tooltip) without fabricating claims of official authority.
 
 *Rationale: Keeps market research accurate to post-reform administrative geography, guarantees spatial containment integrity for scoring/filtering, and maintains honest separation between official and mock data.*
 
@@ -90,7 +92,7 @@ Boundary geometries MUST faithfully follow Vietnam's official **01/07/2025 admin
    - `pnpm run lint`: Zero ESLint errors or unescaped entities.
    - `pnpm run test`: `tsx --test "tests/unit/**/*.test.ts"` passes all unit tests for loaders, filters, scoring, camera helpers, and data contracts.
    - `pnpm run build`: Strict TypeScript type-check and successful Next.js production build.
-   - **6-Layer Data Contract Validation:** `province.geojson` (1 feature), `wards.geojson` (54 features for Quảng Ninh), `ward_demographics.json` (1 province aggregate + 54 ward records matching 1:1), 100% of POIs & companies inside their assigned ward polygon, valid GeoJSON geometries, explicit `dataSource: 'official' | 'mock'` on every record/feature, and local `search_index.json` parity.
+   - **6-Layer Data Contract Validation:** `province.geojson` (1 feature), `wards.geojson` (40 features for Thành phố Huế), `ward_demographics.json` (1 official GSO 2025 province aggregate + 40 ward records matching 1:1), 100% of POIs & companies inside their assigned simplified ward polygon, valid GeoJSON geometries, explicit `dataSource: 'official' | 'mock'` on every record/feature, and local `search_index.json` parity.
 3. **Runtime Verification:** Verify both tokenless fallback mode (zero HTTP 401 errors) and WeMap `style.load` re-hydration, all 6 layer toggles, `DetailDrawer` inspection for all 5 entity types (`province | ward | company | poi | road`), multi-criteria filters, 3-Concentric-Ring scoring, and AI Consultant modal.
 
 ## Governance
@@ -103,4 +105,4 @@ Boundary geometries MUST faithfully follow Vietnam's official **01/07/2025 admin
    - **PATCH:** Formatting, clarifications, typo fixes, or non-semantic wording enhancements.
 4. **Compliance Review:** All pull requests and code modifications MUST be audited against the core principles outlined herein. Violations of SSR safety, `style.load` re-hydration, tokenless zero-401 fallback, atomic state selectors, `dataSource` tagging, or data contracts MUST block merge approval.
 
-**Version**: 3.0.0 | **Ratified**: 2026-11-24 | **Last Amended**: 2026-12-20
+**Version**: 3.0.1 | **Ratified**: 2026-11-24 | **Last Amended**: 2026-12-26

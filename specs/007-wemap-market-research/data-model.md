@@ -6,26 +6,26 @@
 
 ## 1. Static Assets Under `public/data/`
 
-| File | Layer | Geometry | Expected Count (Quảng Ninh `"22"`) | `dataSource` |
+| File | Layer | Geometry | Expected Count (Thành phố Huế `"46"`) | `dataSource` |
 | --- | --- | --- | --- | --- |
 | `province.geojson` | `provinceBoundary` | `Polygon` / `MultiPolygon` | 1 | `'official'` |
-| `wards.geojson` | `wardBoundaries` | `Polygon` / `MultiPolygon` | 54 | `'official'` |
-| `roads.geojson` | `roads` | `LineString` | ~260 | `'mock'` |
-| `pois.geojson` | `pois` | `Point` | ~220 (40 official + ~180 mock) | `'official' \| 'mock'` |
-| `ward_demographics.json` | `wardPopulation` | Tabular JSON | 55 (1 province + 54 wards) | `'mock'` |
-| `companies.geojson` | `companies` | `Point` | ~300 | `'mock'` |
-| `search_index.json` | Local Search | Tabular JSON | ~635 entries | derived |
+| `wards.geojson` | `wardBoundaries` | `Polygon` / `MultiPolygon` | 40 (21 Phường, 19 Xã) | `'official'` |
+| `roads.geojson` | `roads` | `LineString` | 260 | `'mock'` |
+| `pois.geojson` | `pois` | `Point` | 227 (47 official OSM + 180 mock) | `'official' \| 'mock'` |
+| `ward_demographics.json` | `wardPopulation` | Tabular JSON | 41 (1 province `official` GSO 2025 + 40 wards `mock`) | `'official' \| 'mock'` |
+| `companies.geojson` | `companies` | `Point` | 300 | `'mock'` |
+| `search_index.json` | Local Search | Tabular JSON | 828 entries | derived |
 
 ## 2. Entity Relationships
 
 ```text
-ACTIVE_PROVINCE (code: "22")
-  ├── province.geojson (code: "22")
-  ├── wards.geojson (54 wards, provinceCode: "22", code: 5-digit GSO)
-  │     ├── 1:1 ── ward_demographics.json (code === ward.code, + 1 province row code === "22")
+ACTIVE_PROVINCE (code: "46")
+  ├── province.geojson (code: "46")
+  ├── wards.geojson (40 wards, provinceCode: "46", code: 5-digit GSO)
+  │     ├── 1:1 ── ward_demographics.json (code === ward.code, + 1 official GSO 2025 province row code === "46")
   │     ├── 1:N ── roads.geojson (wardCode === ward.code)
-  │     ├── 1:N ── pois.geojson (wardCode === ward.code, regionCode: "22")
-  │     └── 1:N ── companies.geojson (wardCode === ward.code, provinceCode: "22")
+  │     ├── 1:N ── pois.geojson (wardCode === ward.code, regionCode: "46")
+  │     └── 1:N ── companies.geojson (wardCode === ward.code, provinceCode: "46")
   └── search_index.json (entityType: province | ward | road | poi | company)
 ```
 
@@ -49,9 +49,15 @@ ACTIVE_PROVINCE (code: "22")
 
 ## 5. Validation Invariants
 
-1. Every `wards.geojson` feature has a matching `ward_demographics.json` record with `level === 'ward'` (54/54).
-2. `ward_demographics.json` includes exactly 1 province aggregate with `code === ACTIVE_PROVINCE.code` and `level === 'province'`.
-3. Every POI and Company Point coordinate satisfies `turf.booleanPointInPolygon(point, assignedWardPolygon)` === `true`.
-4. All GeoJSON coordinates are `[longitude, latitude]` rounded to 5–6 decimals.
+1. Every `wards.geojson` feature has a matching `ward_demographics.json` record with `level === 'ward'` (40/40).
+2. `ward_demographics.json` includes exactly 1 province aggregate with `code === ACTIVE_PROVINCE.code`, `level === 'province'`, and `dataSource === 'official'` (GSO 2025 preliminary).
+3. Every POI and Company Point coordinate satisfies `turf.booleanPointInPolygon(point, assignedWardPolygon)` === `true` against simplified `wards.geojson`.
+4. All GeoJSON coordinates are `[longitude, latitude]` rounded to 5 decimals.
 5. Every feature and demographic record has `dataSource: 'official' | 'mock'`.
-6. Total province population in mock Quảng Ninh data sums realistically to ~1,430,000 residents.
+6. Total province population in Huế matches GSO 2025 preliminary **1,190,336** residents (`density: 240.6/km²`, `urbanizationRate: 68.3%`, `avgMonthlyIncome: 5,696,620 VND`).
+
+## 6. Pending Real-Data Gaps (Next Migration Phase)
+
+- **Layer 5 (ward-level)**: Local GSO 2025 files (`PL.V02.01`, `PL.V02.02-04`, `PL.V14.11`, `KSMS 2025`, `NG-TOAN-QUOC-2025-1.pdf`) only provide **province-level** totals for Thành phố Huế. Authoritative population breakdowns for all 40 post-2025 wards/communes are still required.
+- **Layer 6 (`companies.geojson`)**: Real business registry records with geocoded `[lng, lat]` coordinates for Thành phố Huế are not yet available locally (can be geocoded via WeMap Geocoder API v2 once collected).
+- **Layer 3 & 4 (`roads.geojson`, `pois.geojson`)**: Local `vietnam-261224.osm.pbf` + Python `osmium` are ready to extract real Hue roads and all 6 POI categories in the next data-migration phase.

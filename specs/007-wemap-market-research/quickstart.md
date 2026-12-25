@@ -14,8 +14,8 @@ cp .env.example .env.local
 ## 2. Regenerate Single-Province Data
 
 ```bash
-# Regenerate Thành phố Quảng Ninh (default code "22")
-node scripts/generate-province-mock.mjs --province=22
+# Regenerate Thành phố Huế (default code "46")
+node scripts/generate-province-mock.mjs --province=46 --write-config
 
 # Optional: switch to another province and update src/config/province.ts
 node scripts/generate-province-mock.mjs --province=01 --write-config
@@ -45,6 +45,6 @@ pnpm run dev
 2. Confirm default layer states: `provinceBoundary`, `wardBoundaries`, `roads`, `pois`, `companies` ON; `wardPopulation` OFF.
 3. Toggle `wardPopulation` ON and switch `2d`/`3d` and `density`/`population`.
 4. Switch light/dark theme -> verify `style.load` re-hydrates all 6 layers cleanly.
-5. Search `"Ha Long"` / `"Hạ Long"` -> click results across ward, road, POI, and company -> verify `flyTo` and `DetailDrawer`.
-6. Activate Site Selection -> drop pin in urban Hạ Long (score > 0) and sparse/offshore area (`pop3km < 5000` -> score = 0).
+5. Search `"Phu Xuan"` / `"Phường Phú Xuân"` -> click results across ward, road (`"Quốc lộ 1A"`), POI (`"ÆON MALL Huế"`), and company -> verify `flyTo` and `DetailDrawer`.
+6. Activate Site Selection -> drop pin in central Huế near `ÆON MALL Huế` (score > 0) and sparse mountainous area (`pop3km < 5000` -> score = 0).
 7. Open AI Consultant modal -> confirm grounded analysis renders cleanly (live or fallback).

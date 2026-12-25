@@ -1,7 +1,7 @@
 # Tasks: WeMap GL JS Single-Province 6-Layer Market Research
 
 **Input**: `specs/007-wemap-market-research/` (`spec.md`, `plan.md`, `data-model.md`, `contracts/market-layers-contract.md`)  
-**Constitution**: v3.0.0
+**Constitution**: v3.0.1
 
 ## Stage 1 — Foundation (`sdd-foundation`)
 
@@ -10,7 +10,7 @@
 - [x] T003 Author Spec-Kit artifacts (`spec.md`, `checklists/requirements.md`, `research.md`, `data-model.md`, `contracts/market-layers-contract.md`, `plan.md`, `quickstart.md`, `tasks.md`)
 - [x] T004 Replace `maplibre-gl` and `react-map-gl` with `wemap-gl-js`, inspect `.d.ts` exports, update `package.json` test script, `next.config.ts`, `.env.example`
 - [x] T005 Create `src/config/province.ts` and `scripts/generate-province-mock.mjs` supporting `--province=<code>` and `--write-config`
-- [x] T006 Generate 7 assets under `public/data/` for Thành phố Quảng Ninh (`22`), validate 54/54 parity and 100% Point-in-Polygon containment, delete legacy datasets
+- [x] T006 Generate 7 assets under `public/data/` for Thành phố Quảng Ninh (`22`), validate 54/54 parity and 100% Point-in-Polygon containment, delete legacy datasets (superseded by T025 for Thành phố Huế `"46"`)
 - [x] T007 Rewrite `src/types/market.ts`, `src/types/boundaries.ts`, `src/lib/marketData.ts`, `src/store/useMapStore.ts`, `src/lib/camera.ts`, `src/lib/boundaries.ts`, and `src/lib/i18n/*`; delete legacy `src/lib/ecommerce*.ts` and `src/lib/mapInteractions.ts`
 
 ## Stage 2 — Parallel Implementation
@@ -40,3 +40,8 @@
 - [x] T022 Fix runtime bugs uncovered during live Playwright verification (`camera.ts` omitting undefined `pitch`/`bearing`, `PoiLayer.tsx` top-level `zoom` interpolation, `BaseMap.tsx` initial `setStyle` race & `{ diff: false }`, `WeMapContext.tsx` `triggerRepaint()`)
 - [x] T023 Verify runtime behavior in tokenless mode (0 HTTP 401, 0 `pageerror`), theme/style `style.load` re-hydration, all 6 layer toggles, search, filtering, DetailDrawer, site selection, and AI modal, plus capture 3 desktop screenshots
 - [x] T024 Update `tasks.md` checkboxes and `AGENTS.md`, land atomic commits, and report final verification results to `@coordinator`
+
+## Stage 4 — Active Province Switch to Thành phố Huế (`feat/switch-province-hue`)
+
+- [x] T025 Upgrade `scripts/generate-province-mock.mjs` to load local `46_hue` boundaries (simplified before Point-in-Polygon), official GSO 2025 province totals (`1,190,336`), 47 official OSM POIs from `bc210ef`, and Huế mock templates; regenerate `public/data/` and `src/config/province.ts`
+- [x] T026 Remove hardcoded Quảng Ninh badge in `Navbar.tsx` and update i18n/comments, unit & Playwright test suites, Constitution (v3.0.1), `AGENTS.md`, `.agents/rules/*`, and `specs/007-wemap-market-research/*`

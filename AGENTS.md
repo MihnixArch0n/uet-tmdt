@@ -13,7 +13,7 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 This document serves as the master instruction set for all AI agents and developers operating in this repository.
 
 ## 1. Project Overview & Vision
-This application is a **Digital Map GIS Platform** built on **WeMap GL JS (`wemap-gl-js`)** for deep single-province market research — currently configured for **Thành phố Quảng Ninh (code `"22"`, 54 wards/communes/special zones)**.
+This application is a **Digital Map GIS Platform** built on **WeMap GL JS (`wemap-gl-js`)** for deep single-province market research — currently configured for **Thành phố Huế (code `"46"`, 40 wards/communes: 21 Wards, 19 Communes)**.
 
 ### Key Capabilities:
 1. **Interactive Digital Mapping (WeMap GL JS):** Single-province 6-layer WebGL canvas with `WeGeocoder`, `WeStyleSelector`, `NavigationControl`, `FullscreenControl`, and `ScaleControl`. All 6 layers toggle independently and automatically re-hydrate across basemap style switches (`style.load`).
@@ -38,19 +38,19 @@ All data structures conform to `src/types/market.ts` and `src/types/boundaries.t
 
 | File | Layer / Purpose | Provenance |
 | :--- | :--- | :--- |
-| `public/data/province.geojson` | Layer 1: Outer province boundary (`code: "22"`) | `official` |
-| `public/data/wards.geojson` | Layer 2: 54 wards/communes/special zones | `official` |
+| `public/data/province.geojson` | Layer 1: Outer province boundary (`code: "46"`) | `official` |
+| `public/data/wards.geojson` | Layer 2: 40 wards/communes (21 Wards, 19 Communes, simplified) | `official` |
 | `public/data/roads.geojson` | Layer 3: Road network (`arterial`, `street`, `alley`) | `mock` |
-| `public/data/pois.geojson` | Layer 4: 6 POI categories (`retail`, `logistics`, `fnb`, `education`, `healthcare`, `tourism_service`) | `official` (OSM) + `mock` |
-| `public/data/ward_demographics.json` | Layer 5: 1 province + 54 ward demographic records | `mock` (schema-matched) |
+| `public/data/pois.geojson` | Layer 4: 6 POI categories (`retail`, `logistics`, `fnb`, `education`, `healthcare`, `tourism_service`) | `official` (47 OSM) + `mock` (180) |
+| `public/data/ward_demographics.json` | Layer 5: 1 province aggregate (GSO 2025 `official`) + 40 ward records (`mock`) | `official` (province) + `mock` (wards) |
 | `public/data/companies.geojson` | Layer 6: Companies across 7 industries & 4 employee bands | `mock` |
 | `public/data/search_index.json` | Local Fuse.js index covering `province`, `ward`, `company`, `poi`, `road` | Derived |
 
 ### Mock Data Generator & Real-Data Drop-In Workflow
 - Generate or switch active province mock datasets deterministically (100% idempotent, validates Point-in-Polygon containment):
   ```bash
-  # Re-generate Quang Ninh (22)
-  node scripts/generate-province-mock.mjs --province=22
+  # Re-generate Thành phố Huế (46)
+  node scripts/generate-province-mock.mjs --province=46
 
   # Switch to another province and update src/config/province.ts
   node scripts/generate-province-mock.mjs --province=<code> --write-config
@@ -155,7 +155,7 @@ uet-tmdt/
 pnpm run dev
 
 # Regenerate single-province 6-layer mock datasets (idempotent)
-node scripts/generate-province-mock.mjs --province=22
+node scripts/generate-province-mock.mjs --province=46
 
 # Run TypeScript check, ESLint, unit tests, and production build
 pnpm exec tsc --noEmit
