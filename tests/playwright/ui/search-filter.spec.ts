@@ -9,13 +9,13 @@ test.describe('Local SearchBar & MarketResearchFilterPanel', () => {
     const dashboard = new DashboardPage(page);
     await gotoApp('/');
 
-    // Search for Ha Long ward
-    await dashboard.searchEntity('Phường Hạ Long');
+    // Search for Phu Xuan ward in Hue
+    await dashboard.searchEntity('Phường Phú Xuân');
     await expect(dashboard.searchListbox).toBeVisible({ timeout: 10_000 });
     await expect(dashboard.searchListbox.getByRole('option').first()).toBeVisible();
-    await dashboard.selectSearchOption(/^Phường Hạ Long/i);
+    await dashboard.selectSearchOption(/^Phường Phú Xuân/i);
     await expect(dashboard.detailDrawer).toBeVisible({ timeout: 10_000 });
-    await expect(dashboard.detailDrawer).toContainText(/Hạ Long|Ha Long/i);
+    await expect(dashboard.detailDrawer).toContainText(/Phú Xuân|Phu Xuan/i);
   });
 
   test('opens MarketResearchFilterPanel, filters layer counts, and resets cleanly', async ({
@@ -27,7 +27,7 @@ test.describe('Local SearchBar & MarketResearchFilterPanel', () => {
 
     // Wait for initial layer counts to populate
     await expect(dashboard.layerControlPanel).toContainText('300', { timeout: 10_000 });
-    await expect(dashboard.layerControlPanel).toContainText('220', { timeout: 10_000 });
+    await expect(dashboard.layerControlPanel).toContainText('227', { timeout: 10_000 });
 
     await dashboard.filterToggleButton.click();
     await expect(dashboard.filterPanel).toBeVisible();
@@ -36,11 +36,11 @@ test.describe('Local SearchBar & MarketResearchFilterPanel', () => {
     await dashboard.filterPanel.getByRole('button', { name: /Chính thức|Official/i }).click();
     await page.waitForTimeout(300);
 
-    // Filtered official POIs (40) should now show instead of 220
-    await expect(dashboard.layerControlPanel).toContainText('40', { timeout: 5_000 });
+    // Filtered official POIs (47) should now show instead of 227
+    await expect(dashboard.layerControlPanel).toContainText('47', { timeout: 5_000 });
 
     // Reset filters
     await dashboard.filterPanel.getByRole('button', { name: /Đặt lại|Reset/i }).click();
-    await expect(dashboard.layerControlPanel).toContainText('220', { timeout: 5_000 });
+    await expect(dashboard.layerControlPanel).toContainText('227', { timeout: 5_000 });
   });
 });

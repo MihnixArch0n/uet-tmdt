@@ -46,25 +46,24 @@ describe('public/data/ — 7 static 6-layer datasets', () => {
     );
   }
 
-  it('province.geojson contains active province code "22" with valid polygon geometry', () => {
+  it(`province.geojson contains active province code "${ACTIVE_PROVINCE.code}" with valid polygon geometry`, () => {
     assert.equal(province.type, 'FeatureCollection');
     assert.equal(province.features.length, 1);
     const feat = province.features[0];
     assert.equal(feat.properties.code, ACTIVE_PROVINCE.code);
-    assert.equal(feat.properties.code, '22');
-    assert.equal(feat.properties.wardCount, 54);
+    assert.equal(feat.properties.wardCount, ACTIVE_PROVINCE.wardCount);
     assert.ok(feat.properties.areaKm2 > 0);
     assert.ok(
       feat.geometry.type === 'Polygon' || feat.geometry.type === 'MultiPolygon',
     );
   });
 
-  it('wards.geojson contains exactly 54 unique wards matching province code', () => {
+  it(`wards.geojson contains exactly ${ACTIVE_PROVINCE.wardCount} unique wards matching province code`, () => {
     assert.equal(wards.type, 'FeatureCollection');
-    assert.equal(wards.features.length, 54);
+    assert.equal(wards.features.length, ACTIVE_PROVINCE.wardCount);
     const codes = new Set<string>();
     for (const wf of wards.features) {
-      assert.equal(wf.properties.provinceCode, '22');
+      assert.equal(wf.properties.provinceCode, ACTIVE_PROVINCE.code);
       assert.ok(wf.properties.code.length > 0);
       assert.ok(!codes.has(wf.properties.code), `Duplicate ward code ${wf.properties.code}`);
       codes.add(wf.properties.code);
@@ -76,16 +75,18 @@ describe('public/data/ — 7 static 6-layer datasets', () => {
     }
   });
 
-  it('ward_demographics.json matches 1 province + 54 wards 1:1 with sound sum & density', () => {
-    assert.equal(wardDemographics.length, 55);
+  it(`ward_demographics.json matches 1 province + ${ACTIVE_PROVINCE.wardCount} wards 1:1 with sound sum & density`, () => {
+    assert.equal(wardDemographics.length, ACTIVE_PROVINCE.wardCount + 1);
     const provinceRows = wardDemographics.filter((r) => r.level === 'province');
     const wardRows = wardDemographics.filter((r) => r.level === 'ward');
     assert.equal(provinceRows.length, 1);
-    assert.equal(wardRows.length, 54);
-    assert.equal(provinceRows[0].code, '22');
+    assert.equal(wardRows.length, ACTIVE_PROVINCE.wardCount);
+    assert.equal(provinceRows[0].code, ACTIVE_PROVINCE.code);
+    assert.equal(provinceRows[0].dataSource, 'official');
 
     let wardPopSum = 0;
     for (const row of wardRows) {
+      assert.equal(row.dataSource, 'mock');
       assert.ok(wardByCode.has(row.code), `Demographics ward ${row.code} missing in wards.geojson`);
       assert.ok(typeof row.population === 'number' && row.population > 0);
       assert.ok(typeof row.density === 'number' && row.density > 0);

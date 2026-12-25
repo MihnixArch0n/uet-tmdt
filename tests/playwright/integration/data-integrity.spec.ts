@@ -49,15 +49,15 @@ test.describe('Static 6-layer data integrity (HTTP 200 & schema)', () => {
     expect(province.features).toHaveLength(1);
     expect(province.features[0].properties.code).toBe(ACTIVE_PROVINCE.code);
 
-    // Layer 2: 54 wards
-    expect(wards.features).toHaveLength(54);
+    // Layer 2: active province wards
+    expect(wards.features).toHaveLength(ACTIVE_PROVINCE.wardCount);
     const wardCodes = new Set(wards.features.map((w) => w.properties.code));
-    expect(wardCodes.size).toBe(54);
+    expect(wardCodes.size).toBe(ACTIVE_PROVINCE.wardCount);
 
-    // Layer 5: 1 province + 54 wards demographics
-    expect(demos).toHaveLength(55);
+    // Layer 5: 1 province (official GSO 2025) + ward demographics
+    expect(demos).toHaveLength(ACTIVE_PROVINCE.wardCount + 1);
     const wardDemos = demos.filter((d) => d.level === 'ward');
-    expect(wardDemos).toHaveLength(54);
+    expect(wardDemos).toHaveLength(ACTIVE_PROVINCE.wardCount);
     for (const d of wardDemos) {
       expect(wardCodes.has(d.code)).toBe(true);
       expect(typeof d.population).toBe('number');

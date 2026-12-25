@@ -18,9 +18,9 @@ test.describe('E2E AI Strategic Consultant (6-layer mock mode)', () => {
     // Open AI Consultant dialog from Navbar
     await siteAi.openAiFromNavbar();
     await expect(siteAi.aiDialog).toBeVisible({ timeout: 10_000 });
-    await expect(siteAi.aiDialog).toContainText(/Quảng Ninh/i);
+    await expect(siteAi.aiDialog).toContainText(/Huế/i);
     await expect(siteAi.aiDialog).toContainText(/300/); // 300 companies
-    await expect(siteAi.aiDialog).toContainText(/220/); // 220 POIs
+    await expect(siteAi.aiDialog).toContainText(/227/); // 227 POIs
 
     // Generate Vietnamese report in mock mode
     await siteAi.generateReport();
