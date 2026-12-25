@@ -215,7 +215,7 @@ export const translations: Record<Language, TranslationDictionary> = {
         },
         wardBoundaries: {
           label: 'Ranh giới phường/xã',
-          description: '54 đơn vị hành chính cấp xã (Phường, Xã, Đặc khu)',
+          description: '40 đơn vị hành chính cấp xã (21 Phường, 19 Xã)',
         },
         roads: {
           label: 'Mạng lưới giao thông',
@@ -223,7 +223,7 @@ export const translations: Record<Language, TranslationDictionary> = {
         },
         pois: {
           label: 'Điểm tiện ích & Logistics (POI)',
-          description: '40 điểm OSM chính thức + 180 điểm mẫu theo 6 nhóm ngành',
+          description: '47 điểm OSM chính thức + 180 điểm mẫu theo 6 nhóm ngành',
         },
         wardPopulation: {
           label: 'Mật độ & dân số phường/xã',
@@ -441,7 +441,7 @@ export const translations: Record<Language, TranslationDictionary> = {
         },
         wardBoundaries: {
           label: 'Ward Boundaries',
-          description: '54 official wards, communes, and special zones',
+          description: '40 official wards and communes (21 Wards, 19 Communes)',
         },
         roads: {
           label: 'Road Network',
@@ -449,7 +449,7 @@ export const translations: Record<Language, TranslationDictionary> = {
         },
         pois: {
           label: 'POIs & Logistics',
-          description: '40 official OSM POIs + 180 mock POIs across 6 categories',
+          description: '47 official OSM POIs + 180 mock POIs across 6 categories',
         },
         wardPopulation: {
           label: 'Ward Population',

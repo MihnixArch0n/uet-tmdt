@@ -17,8 +17,8 @@ export const POPULATION_MISSING_DATA_COLOR = '#cbd5e1';
 
 /**
  * Single source of truth for Layer 5 (Ward Population) choropleth & MapLegend ramps.
- * Calibrated for single-province ward scale (Quảng Ninh 54 wards: density ~26..9,149 ppl/km²,
- * population ~6,215..60,850 people).
+ * Calibrated for single-province ward scale (Thành phố Huế 40 wards: density ~25..7,304 ppl/km²,
+ * population ~6,136..68,570 people).
  */
 export const POPULATION_DENSITY_STOPS: readonly PopulationColorStop[] = [
   { value: 0, color: '#f8fafc', label: '0' },

@@ -65,7 +65,7 @@ export const MIN_POPULATION_THRESHOLD = 5_000;
 export const SITE_EVALUATION_RADIUS_KM = 3;
 
 /**
- * Min-Max normalization bounds calibrated for single-province ward scale (e.g., Quảng Ninh).
+ * Min-Max normalization bounds calibrated for single-province ward scale (e.g., Thành phố Huế).
  */
 export const SITE_SCORING_BOUNDS = {
   population: { min: 5_000, max: 120_000 },
