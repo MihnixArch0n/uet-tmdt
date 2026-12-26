@@ -32,7 +32,7 @@ export class SiteAiPage {
     this.siteToggleButton = this.header.getByRole('button', {
       name: /Phân tích 3 vòng đồng tâm|Đánh giá vị trí|3-Concentric-Ring Analysis|Site Scoring/i,
     });
-    this.sitePanel = this.header.locator('div.rounded-2xl').filter({
+    this.sitePanel = page.getByTestId('right-workspace-dock').filter({
       hasText: /0–3 km/,
     });
     this.siteScoreBadge = this.sitePanel.locator('span', { hasText: /\/100$/ }).first();
