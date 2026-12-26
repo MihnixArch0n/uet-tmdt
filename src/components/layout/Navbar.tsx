@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect } from 'react';
-import { Compass, Map, Moon, Sparkles, SunMedium } from 'lucide-react';
+import { Compass, Map, Moon, Route, Sparkles, SunMedium } from 'lucide-react';
 import { ACTIVE_PROVINCE } from '@/config/province';
 import { useMapStore } from '@/store/useMapStore';
 import { useTranslation } from '@/lib/i18n/useTranslation';
@@ -17,6 +17,8 @@ export function Navbar() {
   const resetProvinceView = useMapStore((s) => s.resetProvinceView);
   const hydratePreferences = useMapStore((s) => s.hydratePreferences);
   const selectedEntityType = useMapStore((s) => s.selectedEntity?.type ?? null);
+  const isRoutingOpen = useMapStore((s) => s.isRoutingOpen);
+  const dispatchRoutingCommand = useMapStore((s) => s.dispatchRoutingCommand);
 
   const { t, language, setLanguage } = useTranslation();
 
@@ -89,6 +91,28 @@ export function Navbar() {
 
         {/* Site Selection 3-ring tool */}
         <SiteSelectionTool />
+
+        {/* WeRouting Panel Toggle */}
+        <button
+          type="button"
+          data-testid="routing-toggle-btn"
+          onClick={() => dispatchRoutingCommand({ type: 'toggle' })}
+          aria-pressed={isRoutingOpen}
+          aria-label={t.routing.toggle}
+          title={isRoutingOpen ? t.routing.closeTitle : t.routing.openTitle}
+          className={`h-9 px-2.5 xl:px-3 whitespace-nowrap shrink-0 flex items-center justify-center gap-1.5 rounded-xl border text-sm font-medium transition-all cursor-pointer ${
+            isRoutingOpen
+              ? 'bg-sky-600 text-white border-sky-700 shadow-md'
+              : 'bg-white dark:bg-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-700/80 border-zinc-200 dark:border-zinc-700 text-zinc-700 dark:text-zinc-200 shadow-sm'
+          }`}
+        >
+          <Route
+            className={`w-4 h-4 shrink-0 ${
+              isRoutingOpen ? 'text-white' : 'text-sky-500'
+            }`}
+          />
+          <span className="hidden xl:inline">{t.routing.toggle}</span>
+        </button>
 
         {/* Multi-criteria 6-layer filter panel */}
         <MarketResearchFilterPanel />

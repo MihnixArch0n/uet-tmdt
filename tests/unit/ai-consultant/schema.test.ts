@@ -327,4 +327,103 @@ describe('validateAnalyzeRequest (6-layer single-province)', () => {
       { type: 'text', text: 'Báo cáo chiến lược' },
     ]);
   });
+
+  it('accepts optional resolvedAddress, resolvedRegionName, and comparisonSites and rejects invalid comparisonSites', () => {
+    const siteA = {
+      center: [107.5909, 16.4637] as [number, number],
+      radiusKm: 3,
+      estimatedPopulation: 92000,
+      competitorCount: 4,
+      logisticsHubCount: 3,
+      companyCount: 28,
+      roadLengthKm: 31.2,
+      roadSegmentsCount: 22,
+      businessDensity: 0.99,
+      suitabilityScore: 78,
+      isExclusionTriggered: false,
+      resolvedAddress: '15 Lê Lợi, Vĩnh Ninh, Huế',
+      resolvedRegionName: 'Phường Vĩnh Ninh',
+    };
+    const siteB = {
+      center: [107.6123, 16.4512] as [number, number],
+      radiusKm: 3,
+      estimatedPopulation: 64000,
+      competitorCount: 6,
+      logisticsHubCount: 1,
+      companyCount: 15,
+      roadLengthKm: 19.8,
+      roadSegmentsCount: 14,
+      businessDensity: 0.53,
+      suitabilityScore: 58,
+      isExclusionTriggered: false,
+      resolvedAddress: '88 Hùng Vương, Phú Hội, Huế',
+      resolvedRegionName: 'Phường Phú Hội',
+    };
+
+    const valid = validateAnalyzeRequest({
+      language: 'vi',
+      scenario: 'o2o_showroom',
+      regionContext: baseRegionContext,
+      siteEvaluation: siteA,
+      comparisonSites: { siteA, siteB },
+      messages: [makeMessage('user', 'Compare Site A and Site B', 0)],
+    });
+    assert.equal(valid.ok, true);
+    if (valid.ok) {
+      assert.equal(
+        valid.data.siteEvaluation?.resolvedAddress,
+        '15 Lê Lợi, Vĩnh Ninh, Huế',
+      );
+      assert.equal(
+        valid.data.siteEvaluation?.resolvedRegionName,
+        'Phường Vĩnh Ninh',
+      );
+      assert.equal(
+        valid.data.comparisonSites?.siteB.resolvedAddress,
+        '88 Hùng Vương, Phú Hội, Huế',
+      );
+    }
+
+    const absent = validateAnalyzeRequest({
+      language: 'en',
+      scenario: 'o2o_showroom',
+      regionContext: baseRegionContext,
+      siteEvaluation: null,
+      messages: [makeMessage('user', 'Analyze', 0)],
+    });
+    assert.equal(absent.ok, true);
+    if (absent.ok) {
+      assert.equal(absent.data.comparisonSites, null);
+    }
+
+    const invalidMissingB = validateAnalyzeRequest({
+      language: 'en',
+      scenario: 'o2o_showroom',
+      regionContext: baseRegionContext,
+      siteEvaluation: siteA,
+      comparisonSites: { siteA },
+      messages: [makeMessage('user', 'Compare', 0)],
+    });
+    assert.equal(invalidMissingB.ok, false);
+    if (!invalidMissingB.ok) assert.equal(invalidMissingB.code, 'VALIDATION_ERROR');
+
+    const invalidScore = validateAnalyzeRequest({
+      language: 'en',
+      scenario: 'o2o_showroom',
+      regionContext: baseRegionContext,
+      siteEvaluation: siteA,
+      comparisonSites: { siteA, siteB: { ...siteB, suitabilityScore: 150 } },
+      messages: [makeMessage('user', 'Compare', 0)],
+    });
+    assert.equal(invalidScore.ok, false);
+
+    const tooLongAddress = validateAnalyzeRequest({
+      language: 'en',
+      scenario: 'o2o_showroom',
+      regionContext: baseRegionContext,
+      siteEvaluation: { ...siteA, resolvedAddress: 'x'.repeat(301) },
+      messages: [makeMessage('user', 'Analyze', 0)],
+    });
+    assert.equal(tooLongAddress.ok, false);
+  });
 });

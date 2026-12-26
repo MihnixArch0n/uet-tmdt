@@ -56,6 +56,11 @@ export function useAiConsultation() {
   const selectedEntity = useMapStore((s) => s.selectedEntity);
   const siteAnalysisResult = useMapStore((s) => s.siteAnalysisResult);
   const detailedSiteResult = useSiteScoringStore((s) => s.detailedResult);
+  const siteA = useSiteScoringStore((s) => s.siteA);
+  const siteB = useSiteScoringStore((s) => s.siteB);
+  const addressA = useSiteScoringStore((s) => s.addressA);
+  const addressB = useSiteScoringStore((s) => s.addressB);
+  const isCompareMode = useSiteScoringStore((s) => s.isCompareMode);
   const { language } = useTranslation();
   const copy = AI_DIALOG_COPY[language];
 
@@ -77,12 +82,18 @@ export function useAiConsultation() {
     regionContext,
     siteEvaluationContext,
     siteEvaluationPayload,
+    comparisonSitesPayload,
     handleToggleSiteAttachment,
   } = useConsultationDatasets({
     isAiModalOpen,
     selectedEntity,
     siteAnalysisResult,
     detailedSiteResult,
+    siteA,
+    siteB,
+    addressA,
+    addressB,
+    isCompareMode,
     language,
   });
 
@@ -108,8 +119,9 @@ export function useAiConsultation() {
         scenario,
         language,
         siteEvaluation: siteEvaluationContext,
+        comparisonSites: comparisonSitesPayload,
       }),
-    [regionContext.code, scenario, language, siteEvaluationContext],
+    [regionContext.code, scenario, language, siteEvaluationContext, comparisonSitesPayload],
   );
 
   const activeSession = sessionMap[sessionKey];
@@ -134,6 +146,7 @@ export function useAiConsultation() {
     scenario,
     regionContext,
     siteEvaluationPayload,
+    comparisonSitesPayload,
     sessionKey,
   });
   useEffect(() => {
@@ -142,9 +155,17 @@ export function useAiConsultation() {
       scenario,
       regionContext,
       siteEvaluationPayload,
+      comparisonSitesPayload,
       sessionKey,
     };
-  }, [language, scenario, regionContext, siteEvaluationPayload, sessionKey]);
+  }, [
+    language,
+    scenario,
+    regionContext,
+    siteEvaluationPayload,
+    comparisonSitesPayload,
+    sessionKey,
+  ]);
 
   const setMessagesRef = useRef<(messages: ConsultantUIMessage[]) => void>(() => {});
 
@@ -166,6 +187,7 @@ export function useAiConsultation() {
           scenario: ctx.scenario,
           regionContext: ctx.regionContext,
           siteEvaluation: ctx.siteEvaluationPayload,
+          comparisonSites: ctx.comparisonSitesPayload,
         });
 
       setMessagesRef.current([]);
@@ -520,6 +542,9 @@ export function useAiConsultation() {
           scenario,
           regionContext,
           siteEvaluation: siteEvaluationPayload,
+          ...(comparisonSitesPayload
+            ? { comparisonSites: comparisonSitesPayload }
+            : {}),
         },
       },
     );
@@ -537,6 +562,7 @@ export function useAiConsultation() {
     regionContext,
     scenario,
     siteEvaluationPayload,
+    comparisonSitesPayload,
     sendMessage,
   ]);
 
@@ -611,6 +637,9 @@ export function useAiConsultation() {
             scenario,
             regionContext,
             siteEvaluation: siteEvaluationPayload,
+            ...(comparisonSitesPayload
+              ? { comparisonSites: comparisonSitesPayload }
+              : {}),
           },
         },
       );
@@ -629,6 +658,7 @@ export function useAiConsultation() {
       scenario,
       regionContext,
       siteEvaluationPayload,
+      comparisonSitesPayload,
       activeSession?.lastFailedFollowUp,
     ],
   );
@@ -664,6 +694,7 @@ export function useAiConsultation() {
     setScenario,
     regionContext,
     siteEvaluationContext,
+    comparisonSitesPayload,
     activeSession,
     messages,
     isGenerating,

@@ -1,5 +1,8 @@
 import type { TextStreamPart, ToolSet } from 'ai';
-import { buildFallbackReport } from '@/lib/ai/fallback';
+import {
+  buildFallbackReport,
+  buildSiteComparisonMarkdown,
+} from '@/lib/ai/fallback';
 import {
   formatMetricOrMissing,
   getScenarioLabel,
@@ -14,6 +17,7 @@ import type {
   ConsultantMessageMetadata,
   ConsultantUIMessage,
   ConsultationRegionContext,
+  SiteComparisonPayload,
   SiteEvaluationPayload,
 } from '@/types/ai-consultant';
 import { ALL_COMPANY_INDUSTRIES } from '@/types/market';
@@ -55,14 +59,24 @@ export function buildMockReasoning(params: {
   scenario: BusinessScenario;
   regionContext: ConsultationRegionContext;
   siteEvaluation: SiteEvaluationPayload | null;
+  comparisonSites?: SiteComparisonPayload | null;
 }): string {
-  const { mode, language, scenario, regionContext, siteEvaluation } = params;
+  const {
+    mode,
+    language,
+    scenario,
+    regionContext,
+    siteEvaluation,
+    comparisonSites,
+  } = params;
   const label = getScenarioLabel(scenario, language, 'short');
   const pop = formatMetricOrMissing(regionContext.demographics.population, language);
 
   if (language === 'vi') {
-    const siteNote = siteEvaluation
-      ? `Đối chiếu điểm 3 vòng ${siteEvaluation.radiusKm}km (${siteEvaluation.suitabilityScore}/100, ${siteEvaluation.companyCount} DN, ${siteEvaluation.roadLengthKm.toFixed(1)} km đường).`
+    const siteNote = comparisonSites
+      ? `So sánh Vị trí A (${comparisonSites.siteA.suitabilityScore}/100${comparisonSites.siteA.resolvedAddress ? `, ${comparisonSites.siteA.resolvedAddress}` : ''}) vs Vị trí B (${comparisonSites.siteB.suitabilityScore}/100${comparisonSites.siteB.resolvedAddress ? `, ${comparisonSites.siteB.resolvedAddress}` : ''}).`
+      : siteEvaluation
+      ? `Đối chiếu điểm 3 vòng ${siteEvaluation.radiusKm}km (${siteEvaluation.suitabilityScore}/100, ${siteEvaluation.companyCount} DN, ${siteEvaluation.roadLengthKm.toFixed(1)} km đường${siteEvaluation.resolvedAddress ? `, ${siteEvaluation.resolvedAddress}` : ''}).`
       : 'Chưa đính kèm ghim đánh giá vị trí 3 vòng đồng tâm.';
 
     return [
@@ -73,8 +87,10 @@ export function buildMockReasoning(params: {
     ].join('\n');
   }
 
-  const siteNote = siteEvaluation
-    ? `Cross-checking ${siteEvaluation.radiusKm}km 3-ring score (${siteEvaluation.suitabilityScore}/100, ${siteEvaluation.companyCount} firms, ${siteEvaluation.roadLengthKm.toFixed(1)} km roads).`
+  const siteNote = comparisonSites
+    ? `Comparing Site A (${comparisonSites.siteA.suitabilityScore}/100${comparisonSites.siteA.resolvedAddress ? `, ${comparisonSites.siteA.resolvedAddress}` : ''}) vs Site B (${comparisonSites.siteB.suitabilityScore}/100${comparisonSites.siteB.resolvedAddress ? `, ${comparisonSites.siteB.resolvedAddress}` : ''}).`
+    : siteEvaluation
+    ? `Cross-checking ${siteEvaluation.radiusKm}km 3-ring score (${siteEvaluation.suitabilityScore}/100, ${siteEvaluation.companyCount} firms, ${siteEvaluation.roadLengthKm.toFixed(1)} km roads${siteEvaluation.resolvedAddress ? `, ${siteEvaluation.resolvedAddress}` : ''}).`
     : 'No 3-ring site evaluation pin attached.';
 
   return [
@@ -90,6 +106,7 @@ export function buildMockReportText(params: {
   scenario: BusinessScenario;
   regionContext: ConsultationRegionContext;
   siteEvaluation: SiteEvaluationPayload | null;
+  comparisonSites?: SiteComparisonPayload | null;
 }): string {
   const { language, regionContext } = params;
   const baseReport = buildFallbackReport(params);
@@ -107,9 +124,17 @@ export function buildMockFollowUpText(params: {
   scenario: BusinessScenario;
   regionContext: ConsultationRegionContext;
   siteEvaluation: SiteEvaluationPayload | null;
+  comparisonSites?: SiteComparisonPayload | null;
   messages: ConsultantUIMessage[];
 }): string {
-  const { language, scenario, regionContext, siteEvaluation, messages } = params;
+  const {
+    language,
+    scenario,
+    regionContext,
+    siteEvaluation,
+    comparisonSites,
+    messages,
+  } = params;
   const latestUserMsg = [...messages].reverse().find((m) => m.role === 'user');
   const question = latestUserMsg ? extractMessageText(latestUserMsg).trim() : '';
 
@@ -123,10 +148,18 @@ export function buildMockFollowUpText(params: {
     ? `${getCompanyIndustryLabel(topInd.ind, language)} (${topInd.count})`
     : '-';
 
+  const addressNote = siteEvaluation?.resolvedAddress
+    ? ` — ${siteEvaluation.resolvedAddress}`
+    : '';
+
   if (language === 'vi') {
     const siteLine = siteEvaluation
-      ? `- **Tham chiếu vị trí (${siteEvaluation.radiusKm}km)**: Điểm **${siteEvaluation.suitabilityScore}/100**, dân số tiếp cận **${siteEvaluation.estimatedPopulation.toLocaleString('en-US')}**, **${siteEvaluation.companyCount}** doanh nghiệp, **${siteEvaluation.roadLengthKm.toFixed(1)} km** đường, **${siteEvaluation.logisticsHubCount}** logistics, **${siteEvaluation.competitorCount}** bán lẻ.`
+      ? `- **Tham chiếu vị trí (${siteEvaluation.radiusKm}km${addressNote})**: Điểm **${siteEvaluation.suitabilityScore}/100**, dân số tiếp cận **${siteEvaluation.estimatedPopulation.toLocaleString('en-US')}**, **${siteEvaluation.companyCount}** doanh nghiệp, **${siteEvaluation.roadLengthKm.toFixed(1)} km** đường, **${siteEvaluation.logisticsHubCount}** logistics, **${siteEvaluation.competitorCount}** bán lẻ.`
       : `- **Tham chiếu vị trí**: Chưa đính kèm ghim đánh giá.`;
+
+    const compareSection = comparisonSites
+      ? `\n\n${buildSiteComparisonMarkdown(comparisonSites, 'vi')}`
+      : '';
 
     return [
       `Dựa trên 6 lớp dữ liệu của **${regionContext.name}** cho kịch bản **${label}**${question ? ` (*"${question}"*)` : ''}:`,
@@ -136,12 +169,16 @@ export function buildMockFollowUpText(params: {
       `- **Hạ tầng đường**: **${regionContext.roadSummary.totalLengthKm.toFixed(1)} km** (${regionContext.roadSummary.totalSegments} đoạn, gồm ${regionContext.roadSummary.byClass.arterial ?? 0} trục chính).`,
       siteLine,
       `- **Khuyến nghị Mock AI**: Ưu tiên thử nghiệm quy mô tinh gọn quanh tuyến trục chính có mật độ doanh nghiệp và hộ dân cao, kết hợp khảo sát thực địa chi phí mặt bằng & lưu lượng thực tế.`,
-    ].join('\n');
+    ].join('\n') + compareSection;
   }
 
   const siteLine = siteEvaluation
-    ? `- **Site Reference (${siteEvaluation.radiusKm}km)**: Score **${siteEvaluation.suitabilityScore}/100**, reachable pop **${siteEvaluation.estimatedPopulation.toLocaleString('en-US')}**, **${siteEvaluation.companyCount}** firms, **${siteEvaluation.roadLengthKm.toFixed(1)} km** roads, **${siteEvaluation.logisticsHubCount}** logistics, **${siteEvaluation.competitorCount}** retail.`
+    ? `- **Site Reference (${siteEvaluation.radiusKm}km${addressNote})**: Score **${siteEvaluation.suitabilityScore}/100**, reachable pop **${siteEvaluation.estimatedPopulation.toLocaleString('en-US')}**, **${siteEvaluation.companyCount}** firms, **${siteEvaluation.roadLengthKm.toFixed(1)} km** roads, **${siteEvaluation.logisticsHubCount}** logistics, **${siteEvaluation.competitorCount}** retail.`
     : `- **Site Reference**: No candidate pin attached.`;
+
+  const compareSection = comparisonSites
+    ? `\n\n${buildSiteComparisonMarkdown(comparisonSites, 'en')}`
+    : '';
 
   return [
     `Based on **${regionContext.name}**'s 6-layer data for **${label}**${question ? ` (*"${question}"*)` : ''}:`,
@@ -151,7 +188,7 @@ export function buildMockFollowUpText(params: {
     `- **Road Network**: **${regionContext.roadSummary.totalLengthKm.toFixed(1)} km** (${regionContext.roadSummary.totalSegments} segments, ${regionContext.roadSummary.byClass.arterial ?? 0} arterial).`,
     siteLine,
     `- **Mock AI Recommendation**: Pilot a lean footprint along high-density arterial corridors and validate local lease economics and traffic flow before full expansion.`,
-  ].join('\n');
+  ].join('\n') + compareSection;
 }
 
 function splitIntoChunks(text: string, targetChunkCount: number): string[] {
@@ -187,6 +224,7 @@ export function createMockConsultantStream(params: {
   scenario: BusinessScenario;
   regionContext: ConsultationRegionContext;
   siteEvaluation: SiteEvaluationPayload | null;
+  comparisonSites?: SiteComparisonPayload | null;
   messages: ConsultantUIMessage[];
   abortSignal?: AbortSignal;
   chunkDelayMs?: number;
@@ -197,6 +235,7 @@ export function createMockConsultantStream(params: {
     scenario,
     regionContext,
     siteEvaluation,
+    comparisonSites,
     messages,
     abortSignal,
     chunkDelayMs = DEFAULT_CHUNK_DELAY_MS,
@@ -208,6 +247,7 @@ export function createMockConsultantStream(params: {
     scenario,
     regionContext,
     siteEvaluation,
+    comparisonSites,
   });
 
   const bodyText =
@@ -217,12 +257,14 @@ export function createMockConsultantStream(params: {
           scenario,
           regionContext,
           siteEvaluation,
+          comparisonSites,
         })
       : buildMockFollowUpText({
           language,
           scenario,
           regionContext,
           siteEvaluation,
+          comparisonSites,
           messages,
         });
 

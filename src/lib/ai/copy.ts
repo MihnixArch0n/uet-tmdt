@@ -33,6 +33,11 @@ export interface AiDialogCopy {
   siteRoadLabel: string;
   siteLogisticsLabel: string;
   siteCompetitorsLabel: string;
+  siteAddressLabel: string;
+  compareSectionTitle: string;
+  compareBadge: string;
+  compareSiteALabel: string;
+  compareSiteBLabel: string;
   scenarioSectionTitle: string;
   scenarios: Record<
     BusinessScenario,
@@ -104,6 +109,11 @@ export const AI_DIALOG_COPY: Record<Language, AiDialogCopy> = {
     siteRoadLabel: 'Đường tiếp cận',
     siteLogisticsLabel: 'Logistics',
     siteCompetitorsLabel: 'Bán lẻ cạnh tranh',
+    siteAddressLabel: 'Địa chỉ',
+    compareSectionTitle: 'So sánh ứng viên: Vị trí A vs Vị trí B',
+    compareBadge: 'Chế độ so sánh',
+    compareSiteALabel: 'Vị trí A',
+    compareSiteBLabel: 'Vị trí B',
     scenarioSectionTitle: 'Chọn kịch bản kinh doanh mục tiêu',
     scenarios: {
       o2o_showroom: {
@@ -223,6 +233,11 @@ export const AI_DIALOG_COPY: Record<Language, AiDialogCopy> = {
     siteRoadLabel: 'Road access',
     siteLogisticsLabel: 'Logistics',
     siteCompetitorsLabel: 'Retail comp.',
+    siteAddressLabel: 'Address',
+    compareSectionTitle: 'Candidate Comparison: Site A vs Site B',
+    compareBadge: 'Compare Mode',
+    compareSiteALabel: 'Site A',
+    compareSiteBLabel: 'Site B',
     scenarioSectionTitle: 'Select target business scenario',
     scenarios: {
       o2o_showroom: {

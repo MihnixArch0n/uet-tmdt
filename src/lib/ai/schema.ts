@@ -6,6 +6,7 @@ import type {
   ConsultantUIMessage,
   ConsultationRegionContext,
   MockOutcome,
+  SiteComparisonPayload,
   SiteEvaluationPayload,
 } from '@/types/ai-consultant';
 import type { Language } from '@/lib/i18n/translations';
@@ -132,6 +133,13 @@ export const siteEvaluationSchema = z.object({
   businessDensity: z.number().finite().nonnegative(),
   suitabilityScore: z.number().finite().min(0).max(100),
   isExclusionTriggered: z.boolean(),
+  resolvedAddress: z.string().trim().max(300).nullable().optional(),
+  resolvedRegionName: z.string().trim().max(160).nullable().optional(),
+});
+
+export const comparisonSitesSchema = z.object({
+  siteA: siteEvaluationSchema,
+  siteB: siteEvaluationSchema,
 });
 
 const uiMessagePartSchema = z.object({
@@ -164,6 +172,7 @@ export const analyzeRequestSchema = z.object({
   scenario: businessScenarioSchema,
   regionContext: regionContextSchema,
   siteEvaluation: siteEvaluationSchema.nullable().optional(),
+  comparisonSites: comparisonSitesSchema.nullable().optional(),
   messages: z.array(uiMessageInputSchema).min(1).max(MAX_TOTAL_MESSAGES),
 });
 
@@ -174,6 +183,7 @@ export interface ValidatedAnalyzeRequest {
   scenario: BusinessScenario;
   regionContext: ConsultationRegionContext;
   siteEvaluation: SiteEvaluationPayload | null;
+  comparisonSites?: SiteComparisonPayload | null;
   messages: ConsultantUIMessage[];
 }
 
@@ -237,6 +247,7 @@ export function validateAnalyzeRequest(raw: unknown): AnalyzeValidationResult {
     scenario,
     regionContext,
     siteEvaluation,
+    comparisonSites,
     messages,
   } = parsed.data;
   const userMessages = messages.filter((msg) => msg.role === 'user');
@@ -318,6 +329,7 @@ export function validateAnalyzeRequest(raw: unknown): AnalyzeValidationResult {
       scenario,
       regionContext,
       siteEvaluation: siteEvaluation ?? null,
+      comparisonSites: comparisonSites ?? null,
       messages: normalizedMessages,
     },
   };

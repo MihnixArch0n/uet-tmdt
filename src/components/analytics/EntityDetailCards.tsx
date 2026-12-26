@@ -25,6 +25,7 @@ import type {
 import { useMapStore } from '@/store/useMapStore';
 import { useSiteScoringStore } from '@/store/useSiteScoringStore';
 import { evaluateSiteAtCoordinates } from '@/lib/siteEvaluation';
+import { reverseGeocodeCoordinates } from '@/lib/wemap/reverseGeocode';
 import { useTranslation } from '@/lib/i18n/useTranslation';
 import {
   COMPANY_INDUSTRY_COLORS,
@@ -86,21 +87,43 @@ function EntityActionBar({
   coords,
   wardCode,
   wardName,
+  entityName,
   onJumpToWard,
 }: {
   coords: [number, number];
   wardCode: string;
   wardName: string;
+  entityName?: string;
   onJumpToWard: (code: string) => void;
 }) {
   const [isEvaluating, setIsEvaluating] = useState(false);
   const [evalError, setEvalError] = useState<string | null>(null);
   const flyTo = useMapStore((s) => s.flyTo);
+  const dispatchRoutingCommand = useMapStore((s) => s.dispatchRoutingCommand);
   const { t, language } = useTranslation();
+
+  const handleRouteHere = () => {
+    const { siteA, addressA } = useSiteScoringStore.getState();
+    const origin = siteA
+      ? {
+          coords: siteA.center,
+          label: addressA.text || siteA.resolvedRegionName || 'Site A',
+        }
+      : undefined;
+    dispatchRoutingCommand({
+      type: 'route',
+      ...(origin ? { origin } : {}),
+      destination: {
+        coords,
+        label: entityName || wardName,
+      },
+    });
+  };
 
   const handleEvaluate3km = async () => {
     setIsEvaluating(true);
     setEvalError(null);
+    const reversePromise = reverseGeocodeCoordinates(coords, { language });
     try {
       const weights = useSiteScoringStore.getState().weights;
       const result = await evaluateSiteAtCoordinates(coords, {
@@ -109,24 +132,21 @@ function EntityActionBar({
       });
       if (!result) return;
 
-      useSiteScoringStore.getState().setDetailedResult(result);
+      const scoring = useSiteScoringStore.getState();
+      scoring.setSiteForSlot('A', result);
+      scoring.setSlotAddress('A', 'loading', null);
 
-      const raw = result as unknown as Record<string, unknown>;
-      const num = (v: unknown, fallback = 0) =>
-        typeof v === 'number' && Number.isFinite(v) ? v : fallback;
-
-      useMapStore.getState().setSiteAnalysisResult({
-        center: coords,
-        radiusKm: 3,
-        totalScore: num(raw.suitabilityScore ?? raw.totalScore),
-        reachablePopulation3km: num(raw.estimatedPopulation ?? raw.reachablePopulation3km),
-        businessDensity: num(raw.businessDensity),
-        roadLengthKm: num(raw.roadLengthKm),
-        poiCount: num(raw.poiCount ?? raw.logisticsHubCount),
-        companyCount: num(raw.companyCount),
-        competitionCount: num(raw.competitorCount ?? raw.competitionCount),
-        excludedReason:
-          raw.isExclusionTriggered === true ? 'population_below_threshold' : undefined,
+      void reversePromise.then((rev) => {
+        const current = useSiteScoringStore.getState().siteA;
+        if (
+          current &&
+          current.center[0] === coords[0] &&
+          current.center[1] === coords[1]
+        ) {
+          useSiteScoringStore
+            .getState()
+            .setSlotAddress('A', rev.status, rev.address);
+        }
       });
 
       flyTo(coords, 13.5, { pitch: 0 });
@@ -183,14 +203,26 @@ function EntityActionBar({
           </span>
         </button>
 
-        <button
-          type="button"
-          onClick={() => flyTo(coords, 15.5)}
-          className="w-full h-9 px-3 rounded-xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-700 text-zinc-700 dark:text-zinc-200 text-xs font-medium flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-        >
-          <Navigation className="w-3.5 h-3.5 text-indigo-500" />
-          <span>{t.drawer.actions.zoomToEntity}</span>
-        </button>
+        <div className="grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            data-testid="route-to-entity-btn"
+            onClick={handleRouteHere}
+            className="w-full h-9 px-3 rounded-xl border border-sky-200 dark:border-sky-800/70 bg-sky-50 dark:bg-sky-950/40 hover:bg-sky-100 dark:hover:bg-sky-950/70 text-sky-700 dark:text-sky-300 text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+          >
+            <Route className="w-3.5 h-3.5 text-sky-500 shrink-0" />
+            <span className="truncate">{t.drawer.actions.routeHere}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => flyTo(coords, 15.5)}
+            className="w-full h-9 px-3 rounded-xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-700 text-zinc-700 dark:text-zinc-200 text-xs font-medium flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+          >
+            <Navigation className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
+            <span className="truncate">{t.drawer.actions.zoomToEntity}</span>
+          </button>
+        </div>
       </div>
 
       {evalError && (
@@ -321,6 +353,7 @@ export function CompanyDetailCard({
         coords={coordinates}
         wardCode={properties.wardCode}
         wardName={properties.wardName}
+        entityName={properties.name}
         onJumpToWard={onJumpToWard}
       />
     </div>
@@ -382,6 +415,7 @@ export function PoiDetailCard({
         coords={coordinates}
         wardCode={properties.wardCode}
         wardName={properties.wardName}
+        entityName={properties.name}
         onJumpToWard={onJumpToWard}
       />
     </div>
@@ -442,6 +476,7 @@ export function RoadDetailCard({
         coords={center}
         wardCode={properties.wardCode}
         wardName={properties.wardName}
+        entityName={properties.name}
         onJumpToWard={onJumpToWard}
       />
     </div>

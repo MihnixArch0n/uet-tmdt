@@ -28,6 +28,20 @@ export interface CameraCommand {
   duration?: number;
 }
 
+export interface RoutingEndpoint {
+  coords: [number, number];
+  label?: string;
+}
+
+export type RoutingCommand =
+  | { id: number; type: 'open' | 'close' | 'toggle' }
+  | {
+      id: number;
+      type: 'route';
+      origin?: RoutingEndpoint;
+      destination?: RoutingEndpoint;
+    };
+
 export interface SiteAnalysisSummary {
   center: [number, number];
   radiusKm: number;
@@ -96,12 +110,28 @@ export interface MapStoreState {
   setSiteAnalysisResult: (result: SiteAnalysisSummary | null) => void;
   isAiModalOpen: boolean;
   setAiModalOpen: (open: boolean) => void;
+
+  // WeRouting Panel & Command Channel
+  isRoutingOpen: boolean;
+  setRoutingOpen: (open: boolean) => void;
+  routingCommand: RoutingCommand | null;
+  dispatchRoutingCommand: (
+    cmd:
+      | { type: 'open' | 'close' | 'toggle' }
+      | {
+          type: 'route';
+          origin?: RoutingEndpoint;
+          destination?: RoutingEndpoint;
+        },
+  ) => void;
+  clearRoutingCommand: () => void;
 }
 
 const THEME_STORAGE_KEY = 'app_theme';
 const LANG_STORAGE_KEY = 'app_lang';
 
 let cameraSeq = 1;
+let routingSeq = 1;
 
 function applyThemeClass(theme: ThemeMode): void {
   if (typeof document === 'undefined') return;
@@ -247,4 +277,25 @@ export const useMapStore = create<MapStoreState>((set) => ({
   setSiteAnalysisResult: (siteAnalysisResult) => set({ siteAnalysisResult }),
   isAiModalOpen: false,
   setAiModalOpen: (isAiModalOpen) => set({ isAiModalOpen }),
+
+  // WeRouting Panel & Command Channel
+  isRoutingOpen: false,
+  setRoutingOpen: (isRoutingOpen) => set({ isRoutingOpen }),
+  routingCommand: null,
+  dispatchRoutingCommand: (cmd) =>
+    set({
+      routingCommand:
+        cmd.type === 'route'
+          ? {
+              id: routingSeq++,
+              type: 'route',
+              origin: cmd.origin,
+              destination: cmd.destination,
+            }
+          : {
+              id: routingSeq++,
+              type: cmd.type,
+            },
+    }),
+  clearRoutingCommand: () => set({ routingCommand: null }),
 }));

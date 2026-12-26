@@ -1,3 +1,49 @@
+import type { PoiCategory } from '@/types/market';
+
+export type SiteSlot = 'A' | 'B';
+
+export type ReverseGeocodeStatus = 'idle' | 'loading' | 'resolved' | 'fallback';
+
+export interface SiteAddressState {
+  status: ReverseGeocodeStatus;
+  text: string | null;
+}
+
+export interface NearestPoiMatch {
+  id: string;
+  name: string;
+  category: PoiCategory;
+  coordinates: [number, number];
+  distanceKm: number;
+  address?: string;
+}
+
+export type SiteComparisonMetricKey =
+  | 'suitabilityScore'
+  | 'estimatedPopulation'
+  | 'companyCount'
+  | 'businessDensity'
+  | 'roadLengthKm'
+  | 'logisticsHubCount'
+  | 'competitorCount';
+
+export interface SiteComparisonMetricDelta {
+  key: SiteComparisonMetricKey;
+  valueA: number;
+  valueB: number;
+  delta: number;
+  winner: 'A' | 'B' | 'tie';
+  lowerIsBetter?: boolean;
+}
+
+export interface SiteComparisonSummary {
+  metrics: SiteComparisonMetricDelta[];
+  scoreDelta: number;
+  overallWinner: 'A' | 'B' | 'tie';
+  excludedA: boolean;
+  excludedB: boolean;
+}
+
 export type SitePresetId =
   | 'default'
   | 'o2o_showroom'
@@ -59,6 +105,8 @@ export interface ConcentricSiteAnalysisResult {
   normalized: NormalizedSiteFactors;
   weights: SiteWeights;
   recommendations: string[];
+  nearestLogistics?: NearestPoiMatch | null;
+  nearestCompetitor?: NearestPoiMatch | null;
 }
 
 export const MIN_POPULATION_THRESHOLD = 5_000;

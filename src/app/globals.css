@@ -171,3 +171,162 @@
   border-left-color: var(--map-popup-bg) !important;
   margin-left: -1px;
 }
+
+/* WeMap GL JS WeGeoCoder & WeRouting stacking order (above map/controls, below Navbar z-30) */
+.mapboxgl-ctrl-top-left {
+  z-index: 15;
+}
+
+.we-routing-wrapper {
+  z-index: 25;
+}
+
+.we-geocoder-result-container,
+.we-geocoder-detail-container {
+  z-index: 26;
+}
+
+.we-geocoder-contextmenu {
+  z-index: 28;
+}
+
+.we-routing-suggestions {
+  z-index: 27;
+}
+
+/* Dark mode contrast for WeGeoCoder */
+.dark .we-geocoder-input,
+.dark .we-geocoder-result-container,
+.dark .we-geocoder-detail-container,
+.dark .we-geocoder-contextmenu {
+  background-color: #18181b;
+  color: #f4f4f5;
+  border-color: #27272a;
+}
+
+.dark .we-geocoder-input input {
+  color: #f4f4f5;
+}
+
+.dark .we-geocoder-input input::placeholder {
+  color: #a1a1aa;
+}
+
+.dark .we-geocoder-result-item {
+  border-bottom-color: #27272a;
+}
+
+.dark .we-geocoder-result-item:hover,
+.dark .we-geocoder-contextmenu-item:hover {
+  background-color: #27272a;
+}
+
+.dark .we-geocoder-result-text,
+.dark .we-geocoder-detail-content p,
+.dark .we-geocoder-contextmenu-item {
+  color: #e4e4e7;
+}
+
+.dark .we-geocoder-result-text strong,
+.dark .we-geocoder-detail-content h2 {
+  color: #fafafa;
+}
+
+.dark .we-geocoder-x {
+  background-color: rgba(24, 24, 27, 0.9);
+  filter: invert(0.9);
+}
+
+.dark .we-geocoder-search-icon,
+.dark .we-geocoder-navigation,
+.dark .we-geocoder-clear,
+.dark .we-geocoder-result-pin {
+  filter: invert(0.85);
+}
+
+/* Dark mode contrast for WeRouting */
+.dark .we-routing-container,
+.dark .we-routing-vehicle-selector,
+.dark .we-routing-container .maps-container,
+.dark .we-routing-suggestions,
+.dark .we-route-list,
+.dark .we-routing-instruct-header-fixed {
+  background-color: #18181b;
+  color: #f4f4f5;
+  border-color: #27272a;
+}
+
+.dark .we-routing-toggle-btn {
+  background-color: #18181b;
+  border-color: #3f3f46;
+}
+
+.dark .we-routing-container .input-wrapper input {
+  background-color: #09090b;
+  color: #f4f4f5;
+  border-color: #3f3f46;
+}
+
+.dark .we-routing-container .input-wrapper input:focus,
+.dark .we-routing-container .input-wrapper input[data-state="selected"] {
+  border-color: #3b82f6;
+}
+
+.dark .we-routing-container .input-wrapper input::placeholder {
+  color: #71717a;
+}
+
+.dark .we-routing-vehicle-selector .vehicle-btn:hover,
+.dark .we-routing-container .we-routing-add-btn:hover,
+.dark .we-routing-container .we-routing-delete-wp-btn:hover,
+.dark .we-routing-container .swap-btn:hover,
+.dark .we-route-item:hover {
+  background-color: #27272a;
+}
+
+.dark .we-routing-vehicle-selector .vehicle-btn.active {
+  background-color: rgba(59, 130, 246, 0.2);
+  border-color: #3b82f6;
+}
+
+.dark .we-routing-container .we-routing-add-btn,
+.dark .we-routing-container .swap-btn svg,
+.dark .we-route-item__name,
+.dark .we-route-instruct-origin__name,
+.dark .we-route-instruct-step__text,
+.dark .we-route-instruct-destination__name,
+.dark .we-routing-instruct-header-title-fixed {
+  color: #f4f4f5;
+}
+
+.dark .we-route-item,
+.dark .we-route-instruct-origin,
+.dark .we-route-instruct-step {
+  border-bottom-color: #27272a;
+}
+
+.dark .we-route-item__distance,
+.dark .we-route-instruct-origin__address,
+.dark .we-route-instruct-step__distance,
+.dark .we-route-instruct-destination__address,
+.dark .we-routing-instruct-header-distance {
+  color: #a1a1aa;
+}
+
+.dark .we-route-item__duration,
+.dark .we-routing-instruct-header-duration {
+  color: #4ade80;
+}
+
+.dark .we-routing-close,
+.dark .we-routing-instruct-back-btn-fixed {
+  filter: invert(0.9);
+}
+
+.dark .we-routing-suggestions .we-geocoder-result-item {
+  border-bottom-color: #27272a;
+}
+
+.dark .we-routing-suggestions .we-geocoder-result-item:hover {
+  background-color: #27272a;
+}
