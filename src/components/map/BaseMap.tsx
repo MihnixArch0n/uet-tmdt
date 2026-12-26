@@ -21,8 +21,11 @@ import {
   hasWeMapToken,
   resolveMapStyle,
 } from '@/lib/wemap/config';
+import { reverseGeocodeCoordinates } from '@/lib/wemap/reverseGeocode';
+import { createRoutingProvider } from '@/lib/wemap/routing';
 import { useMapStore } from '@/store/useMapStore';
 import { useSiteScoringStore } from '@/store/useSiteScoringStore';
+import type { SiteSlot } from '@/types/site-selection';
 import { CompanyLayer } from '../layers/CompanyLayer';
 import { PoiLayer } from '../layers/PoiLayer';
 import { ProvinceBoundaryLayer } from '../layers/ProvinceBoundaryLayer';
@@ -34,15 +37,105 @@ import { LayerControl } from './LayerControl';
 import { MapLegend } from './MapLegend';
 import { isMapAlive, WeMapProvider } from './WeMapContext';
 
+const ROUTING_SOURCE_ID = 'wemap-routing';
+const ROUTING_LAYER_ID = 'wemap-route-line';
+const ROUTING_ALT_LAYER_ID = 'wemap-route-line-alt';
+
+type WeRoutingInstance = InstanceType<typeof wemapgl.WeRouting>;
+type WeRoutingGeocoderOption = NonNullable<
+  ConstructorParameters<typeof wemapgl.WeRouting>[0]['geocoder']
+>;
+
+function restoreWeRoutingLayers(map: wemapgl.Map, routing: WeRoutingInstance | null): void {
+  if (!routing || !isMapAlive(map)) return;
+  const routes = routing._routes;
+  if (!Array.isArray(routes) || routes.length === 0) return;
+
+  const selectedIndex = routing._selectedRouteIndex ?? 0;
+  const features = routes
+    .filter((r) => Boolean(r && r.geometry))
+    .map((r, index) => ({
+      type: 'Feature' as const,
+      geometry: r.geometry as GeoJSON.Geometry,
+      properties: {
+        routeIndex: index,
+        selected: index === selectedIndex,
+      },
+    }));
+
+  if (features.length === 0) return;
+
+  const geojson: GeoJSON.FeatureCollection = {
+    type: 'FeatureCollection',
+    features,
+  };
+
+  try {
+    const existingSource = map.getSource(ROUTING_SOURCE_ID) as wemapgl.GeoJSONSource | undefined;
+    if (existingSource && typeof existingSource.setData === 'function') {
+      existingSource.setData(geojson);
+    } else {
+      map.addSource(ROUTING_SOURCE_ID, {
+        type: 'geojson',
+        data: geojson,
+      });
+    }
+
+    if (!map.getLayer(ROUTING_ALT_LAYER_ID)) {
+      map.addLayer({
+        id: ROUTING_ALT_LAYER_ID,
+        type: 'line',
+        source: ROUTING_SOURCE_ID,
+        filter: ['==', ['get', 'selected'], false],
+        layout: {
+          'line-join': 'round',
+          'line-cap': 'round',
+        },
+        paint: {
+          'line-color': '#8ab4f8',
+          'line-width': 6,
+          'line-opacity': 0.85,
+        },
+      });
+    }
+
+    if (!map.getLayer(ROUTING_LAYER_ID)) {
+      map.addLayer({
+        id: ROUTING_LAYER_ID,
+        type: 'line',
+        source: ROUTING_SOURCE_ID,
+        filter: ['==', ['get', 'selected'], true],
+        layout: {
+          'line-join': 'round',
+          'line-cap': 'round',
+        },
+        paint: {
+          'line-color': '#007cbf',
+          'line-width': 6,
+          'line-opacity': 0.85,
+        },
+      });
+    }
+  } catch {
+    // Ignore transient errors during style transitions
+  }
+}
+
 export default function BaseMap() {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<wemapgl.Map | null>(null);
+  const routingRef = useRef<WeRoutingInstance | null>(null);
   const isMountedRef = useRef(true);
-  const clickSeqRef = useRef(0);
+  const clickSeqRef = useRef<{ A: number; B: number }>({ A: 0, B: 0 });
+  const reverseAbortRef = useRef<{
+    A: AbortController | null;
+    B: AbortController | null;
+  }>({ A: null, B: null });
   const didMountThemeRef = useRef(false);
   const lastThemeRef = useRef<string | null>(null);
   const prev3dActiveRef = useRef(false);
   const lastCameraCmdIdRef = useRef<number | null>(null);
+  const lastRoutingCmdIdRef = useRef<number | null>(null);
 
   const [mapInstance, setMapInstance] = useState<wemapgl.Map | null>(null);
   const [isLoaded, setIsLoaded] = useState(false);
@@ -62,8 +155,13 @@ export default function BaseMap() {
   const populationRenderMode = useMapStore((s) => s.populationRenderMode);
   const cameraCommand = useMapStore((s) => s.cameraCommand);
   const clearCameraCommand = useMapStore((s) => s.clearCameraCommand);
+  const routingCommand = useMapStore((s) => s.routingCommand);
+  const clearRoutingCommand = useMapStore((s) => s.clearRoutingCommand);
   const isSiteSelectionActive = useMapStore((s) => s.isSiteSelectionActive);
   const setSiteSelectionActive = useMapStore((s) => s.setSiteSelectionActive);
+  const isCompareMode = useSiteScoringStore((s) => s.isCompareMode);
+  const activeCompareSlot = useSiteScoringStore((s) => s.activeCompareSlot);
+  const setActiveCompareSlot = useSiteScoringStore((s) => s.setActiveCompareSlot);
 
   const { t } = useTranslation();
 
@@ -113,6 +211,39 @@ export default function BaseMap() {
     });
     map.addControl(geocoder, 'top-left');
 
+    // Guard WeGeoCoder map-click handler so Site Selection clicks do not trigger reverse-geocode popups
+    const originalOnMapClick = (
+      geocoder as unknown as { _onMapClick?: (e: wemapgl.MapMouseEvent) => void }
+    )._onMapClick;
+    const guardedGeocoderClick = (e: wemapgl.MapMouseEvent) => {
+      if (useMapStore.getState().isSiteSelectionActive) return;
+      originalOnMapClick?.(e);
+    };
+    if (originalOnMapClick) {
+      map.off('click', originalOnMapClick);
+      map.on('click', guardedGeocoderClick);
+    }
+
+    const routing = new wemapgl.WeRouting({
+      position: 'top-left',
+      units: 'metric',
+      profile: 'driving',
+      alternatives: true,
+      language: initialLang,
+      provider: createRoutingProvider(initialLang),
+      geoCodingProvider: createGeocoderProvider(initialLang),
+      geocoder: geocoder as unknown as WeRoutingGeocoderOption,
+      ...(useWeMap ? { apiKey: token } : {}),
+    });
+    map.addControl(routing, 'top-left');
+    routingRef.current = routing;
+    useMapStore.getState().setRoutingOpen(false);
+
+    const handleRoutingShow = () => useMapStore.getState().setRoutingOpen(true);
+    const handleRoutingHide = () => useMapStore.getState().setRoutingOpen(false);
+    routing.on('show', handleRoutingShow);
+    routing.on('hide', handleRoutingHide);
+
     const styleSelector = new wemapgl.WeStyleSelector({
       selectedId: initialStyle.id,
       styleList: getAvailableStyles(useWeMap),
@@ -129,13 +260,22 @@ export default function BaseMap() {
     });
     map.addControl(styleSelector, 'bottom-right');
 
+    map.addControl(
+      new wemapgl.GeolocateControl({
+        positionOptions: { enableHighAccuracy: true },
+        trackUserLocation: false,
+        showUserLocation: true,
+      }),
+      'bottom-right',
+    );
     map.addControl(new wemapgl.NavigationControl({ visualizePitch: true }), 'bottom-right');
     map.addControl(new wemapgl.FullscreenControl(), 'bottom-right');
     map.addControl(new wemapgl.ScaleControl({ unit: 'metric' }), 'bottom-left');
 
-    // Re-hydrate all 6 layers + SiteBufferLayer on every style switch
+    // Re-hydrate all 6 layers + SiteBufferLayer + WeRouting route layers on every style switch
     const handleStyleLoad = () => {
       if (!isMountedRef.current) return;
+      restoreWeRoutingLayers(map, routingRef.current);
       setStyleVersion((v) => v + 1);
     };
 
@@ -150,27 +290,98 @@ export default function BaseMap() {
       });
     };
 
+    const reverseAborts = reverseAbortRef.current;
+
     const handleSiteClick = (e: wemapgl.MapMouseEvent) => {
       if (!useMapStore.getState().isSiteSelectionActive) return;
 
       const { lng, lat } = e.lngLat;
       if (!Number.isFinite(lng) || !Number.isFinite(lat)) return;
 
-      const requestId = ++clickSeqRef.current;
+      const scoring = useSiteScoringStore.getState();
+      const targetSlot: SiteSlot = scoring.isCompareMode
+        ? scoring.activeCompareSlot
+        : 'A';
+      const requestId = ++clickSeqRef.current[targetSlot];
+      const locale = useMapStore.getState().language;
+
+      reverseAborts[targetSlot]?.abort();
+      const controller = new AbortController();
+      reverseAborts[targetSlot] = controller;
+
+      // Track race between scoring and reverse geocoding so neither overwrites the other
+      let resolvedReverse: {
+        status: 'resolved' | 'fallback';
+        address: string | null;
+      } | null = null;
+
+      scoring.setSlotAddress(targetSlot, 'loading', null);
+
       void evaluateSiteAtCoordinates([lng, lat], {
-        weights: useSiteScoringStore.getState().weights,
-        locale: useMapStore.getState().language,
+        weights: scoring.weights,
+        locale,
         shouldCancel: () =>
           !isMountedRef.current ||
-          requestId !== clickSeqRef.current ||
+          requestId !== clickSeqRef.current[targetSlot] ||
           !useMapStore.getState().isSiteSelectionActive,
       })
         .then((result) => {
           if (!result) return;
-          useSiteScoringStore.getState().setDetailedResult(result);
+          if (!isMountedRef.current || requestId !== clickSeqRef.current[targetSlot]) {
+            return;
+          }
+          const latestScoring = useSiteScoringStore.getState();
+          latestScoring.setSiteForSlot(targetSlot, result);
+          if (resolvedReverse) {
+            latestScoring.setSlotAddress(
+              targetSlot,
+              resolvedReverse.status,
+              resolvedReverse.address,
+            );
+          } else {
+            latestScoring.setSlotAddress(targetSlot, 'loading', null);
+          }
+          if (
+            latestScoring.isCompareMode &&
+            targetSlot === 'A' &&
+            !latestScoring.siteB
+          ) {
+            latestScoring.setActiveCompareSlot('B');
+          }
         })
         .catch((err) => {
           console.error('Failed to evaluate candidate site:', err);
+        });
+
+      void reverseGeocodeCoordinates([lng, lat], {
+        language: locale,
+        signal: controller.signal,
+      })
+        .then((rev) => {
+          if (
+            controller.signal.aborted ||
+            !isMountedRef.current ||
+            requestId !== clickSeqRef.current[targetSlot]
+          ) {
+            return;
+          }
+          resolvedReverse = rev;
+          useSiteScoringStore
+            .getState()
+            .setSlotAddress(targetSlot, rev.status, rev.address);
+        })
+        .catch(() => {
+          if (
+            controller.signal.aborted ||
+            !isMountedRef.current ||
+            requestId !== clickSeqRef.current[targetSlot]
+          ) {
+            return;
+          }
+          resolvedReverse = { status: 'fallback', address: null };
+          useSiteScoringStore
+            .getState()
+            .setSlotAddress(targetSlot, 'fallback', null);
         });
     };
 
@@ -179,6 +390,16 @@ export default function BaseMap() {
     map.on('click', handleSiteClick);
 
     return () => {
+      reverseAborts.A?.abort();
+      reverseAborts.B?.abort();
+      reverseAborts.A = null;
+      reverseAborts.B = null;
+      routing.off('show', handleRoutingShow);
+      routing.off('hide', handleRoutingHide);
+      routingRef.current = null;
+      if (originalOnMapClick) {
+        map.off('click', guardedGeocoderClick);
+      }
       map.off('style.load', handleStyleLoad);
       map.off('load', handleLoad);
       map.off('click', handleSiteClick);
@@ -241,6 +462,40 @@ export default function BaseMap() {
 
     clearCameraCommand();
   }, [cameraCommand, isLoaded, clearCameraCommand]);
+
+  // Execute WeRouting commands from Zustand
+  useEffect(() => {
+    if (!routingCommand || routingCommand.id === lastRoutingCmdIdRef.current) return;
+    const routing = routingRef.current;
+    if (!routing || !isLoaded) return;
+
+    lastRoutingCmdIdRef.current = routingCommand.id;
+
+    if (routingCommand.type === 'open') {
+      routing.show();
+    } else if (routingCommand.type === 'close') {
+      routing.hide();
+    } else if (routingCommand.type === 'toggle') {
+      if (useMapStore.getState().isRoutingOpen) {
+        routing.hide();
+      } else {
+        routing.show();
+      }
+    } else if (routingCommand.type === 'route') {
+      routing.show();
+      if (routingCommand.origin) {
+        routing.setOrigin(routingCommand.origin.coords, routingCommand.origin.label);
+      }
+      if (routingCommand.destination) {
+        routing.setDestination(
+          routingCommand.destination.coords,
+          routingCommand.destination.label,
+        );
+      }
+    }
+
+    clearRoutingCommand();
+  }, [routingCommand, isLoaded, clearRoutingCommand]);
 
   // Smoothly pitch to 48° when Ward Population 3D mode is active, flatten to 0° when leaving
   useEffect(() => {
@@ -328,16 +583,62 @@ export default function BaseMap() {
 
       {/* Active Site Selection Banner */}
       {isSiteSelectionActive && (
-        <div className="absolute top-4 left-1/2 -translate-x-1/2 z-20 bg-amber-500 text-white px-4 py-2 rounded-full shadow-lg text-sm font-medium flex items-center gap-3">
-          <span>{t.site.activeHint}</span>
-          <button
-            type="button"
-            onClick={() => setSiteSelectionActive(false)}
-            className="bg-black/20 hover:bg-black/40 px-2.5 py-0.5 rounded-full text-xs cursor-pointer"
+        isCompareMode ? (
+          <div
+            data-testid="site-compare-banner"
+            className={`absolute top-4 left-1/2 -translate-x-1/2 z-20 text-white px-3 py-1.5 rounded-full shadow-lg text-xs sm:text-sm font-medium flex items-center gap-2 transition-colors ${
+              activeCompareSlot === 'A' ? 'bg-amber-600' : 'bg-violet-600'
+            }`}
           >
-            {language === 'vi' ? 'Đóng' : 'Close'}
-          </button>
-        </div>
+            <div className="flex items-center gap-1 bg-black/20 rounded-full p-0.5">
+              <button
+                type="button"
+                onClick={() => setActiveCompareSlot('A')}
+                data-testid="site-compare-slot-a-pill"
+                className={`px-2 py-0.5 rounded-full text-xs font-bold cursor-pointer transition-colors ${
+                  activeCompareSlot === 'A'
+                    ? 'bg-amber-400 text-zinc-950 shadow-sm'
+                    : 'text-white/80 hover:text-white'
+                }`}
+              >
+                A
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveCompareSlot('B')}
+                data-testid="site-compare-slot-b-pill"
+                className={`px-2 py-0.5 rounded-full text-xs font-bold cursor-pointer transition-colors ${
+                  activeCompareSlot === 'B'
+                    ? 'bg-violet-300 text-zinc-950 shadow-sm'
+                    : 'text-white/80 hover:text-white'
+                }`}
+              >
+                B
+              </button>
+            </div>
+            <span className="max-w-[260px] sm:max-w-none truncate">
+              {activeCompareSlot === 'A' ? t.site.compareHintA : t.site.compareHintB}
+            </span>
+            <button
+              type="button"
+              onClick={() => setSiteSelectionActive(false)}
+              className="bg-black/20 hover:bg-black/40 px-2.5 py-0.5 rounded-full text-xs cursor-pointer shrink-0"
+            >
+              {language === 'vi' ? 'Đóng' : 'Close'}
+            </button>
+          </div>
+        ) : (
+          <div className="absolute top-4 left-1/2 -translate-x-1/2 z-20 bg-amber-500 text-white px-4 py-2 rounded-full shadow-lg text-sm font-medium flex items-center gap-3">
+            <span>{t.site.activeHint}</span>
+            <button
+              type="button"
+              onClick={() => setSiteSelectionActive(false)}
+              className="bg-black/20 hover:bg-black/40 px-2.5 py-0.5 rounded-full text-xs cursor-pointer"
+            >
+              {language === 'vi' ? 'Đóng' : 'Close'}
+            </button>
+          </div>
+        )
       )}
     </div>
   );

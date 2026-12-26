@@ -63,11 +63,16 @@ export const CANONICAL_LAYER_ORDER = [
   'company-clusters',
   'company-cluster-count',
   'company-unclustered-circle',
-  // Overlay: 3-Concentric-Ring Site Buffer
+  // Overlay: 3-Concentric-Ring Site Buffer (Site A)
   'site-buffer-rings-fill',
   'site-buffer-rings-line',
   'site-buffer-pin-halo',
   'site-buffer-pin-core',
+  // Overlay: 3-Concentric-Ring Site Buffer (Site B)
+  'site-buffer-b-rings-fill',
+  'site-buffer-b-rings-line',
+  'site-buffer-b-pin-halo',
+  'site-buffer-b-pin-core',
 ] as const;
 
 export function isMapAlive(map: wemapgl.Map | null | undefined): map is wemapgl.Map {
