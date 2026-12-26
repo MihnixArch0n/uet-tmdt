@@ -10,6 +10,7 @@ import type {
   ConsultationDemographics,
   ConsultationRegionContext,
   SessionKey,
+  SiteComparisonPayload,
   SiteEvaluationPayload,
 } from '@/types/ai-consultant';
 import {
@@ -225,23 +226,32 @@ export function buildConsultationRegionContext(params: {
   };
 }
 
+function formatSiteFingerprint(site: SiteEvaluationPayload): string {
+  return `${site.center[0].toFixed(4)},${site.center[1].toFixed(4)}:${site.radiusKm}:${site.suitabilityScore}`;
+}
+
 /**
- * Generates deterministic session key for (region, scenario, language, siteEvaluation).
+ * Generates deterministic session key for (region, scenario, language, siteEvaluation, comparisonSites).
  */
 export function buildSessionKey(params: {
   regionCode: string | null | undefined;
   scenario: BusinessScenario;
   language: Language;
   siteEvaluation: (SiteEvaluationPayload & { attached?: boolean }) | null;
+  comparisonSites?: SiteComparisonPayload | null;
 }): SessionKey {
   const normalizedCode = params.regionCode?.trim() || ACTIVE_PROVINCE.code;
   const siteEval = params.siteEvaluation;
   const isAttached = Boolean(siteEval && siteEval.attached !== false);
 
+  if (params.comparisonSites) {
+    const fpA = formatSiteFingerprint(params.comparisonSites.siteA);
+    const fpB = formatSiteFingerprint(params.comparisonSites.siteB);
+    return `${normalizedCode}::${params.scenario}::${params.language}::compare(${fpA}|${fpB})`;
+  }
+
   const siteFingerprint =
-    isAttached && siteEval
-      ? `${siteEval.center[0].toFixed(4)},${siteEval.center[1].toFixed(4)}:${siteEval.radiusKm}:${siteEval.suitabilityScore}`
-      : 'none';
+    isAttached && siteEval ? formatSiteFingerprint(siteEval) : 'none';
 
   return `${normalizedCode}::${params.scenario}::${params.language}::${siteFingerprint}`;
 }

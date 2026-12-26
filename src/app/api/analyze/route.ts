@@ -33,6 +33,7 @@ import type {
   ConsultantUIMessage,
   ConsultationRegionContext,
   MockOutcome,
+  SiteComparisonPayload,
   SiteEvaluationPayload,
 } from '@/types/ai-consultant';
 import type { Language } from '@/lib/i18n/translations';
@@ -53,6 +54,7 @@ function buildFallbackJsonResponse(params: {
   scenario: BusinessScenario;
   regionContext: ConsultationRegionContext;
   siteEvaluation: SiteEvaluationPayload | null;
+  comparisonSites?: SiteComparisonPayload | null;
   retryAfterSeconds?: number;
   headers?: Record<string, string>;
 }) {
@@ -63,6 +65,7 @@ function buildFallbackJsonResponse(params: {
           scenario: params.scenario,
           regionContext: params.regionContext,
           siteEvaluation: params.siteEvaluation,
+          comparisonSites: params.comparisonSites,
         })
       : undefined;
 
@@ -146,6 +149,7 @@ export async function POST(req: Request) {
     scenario,
     regionContext,
     siteEvaluation,
+    comparisonSites,
     messages,
   } = validation.data;
 
@@ -155,6 +159,7 @@ export async function POST(req: Request) {
     scenario,
     regionContext,
     siteEvaluation,
+    comparisonSites: comparisonSites ?? null,
   };
 
   const aiMode = resolveAiMode(process.env.AI_MODE);
@@ -226,6 +231,7 @@ export async function POST(req: Request) {
       scenario,
       regionContext,
       siteEvaluation,
+      comparisonSites: comparisonSites ?? null,
       messages,
       abortSignal: req.signal,
     });
@@ -300,6 +306,7 @@ export async function POST(req: Request) {
       scenario,
       regionContext,
       siteEvaluation,
+      comparisonSites: comparisonSites ?? null,
     });
 
     const modelMessages = await convertToModelMessages(messages);

@@ -12,6 +12,7 @@ import type { SiteAnalysisSummary } from '@/store/useMapStore';
 import type {
   AiServerMode,
   ConsultationRegionContext,
+  SiteComparisonPayload,
   SiteEvaluationContext,
   SiteEvaluationPayload,
 } from '@/types/ai-consultant';
@@ -20,13 +21,42 @@ import type {
   SelectedEntity,
   WardBoundaryCollection,
 } from '@/types/market';
-import type { ConcentricSiteAnalysisResult } from '@/types/site-selection';
+import type {
+  ConcentricSiteAnalysisResult,
+  SiteAddressState,
+} from '@/types/site-selection';
+
+function toSiteEvaluationPayload(
+  result: ConcentricSiteAnalysisResult,
+  address?: SiteAddressState | null,
+): SiteEvaluationPayload {
+  return {
+    center: result.center,
+    radiusKm: result.radiusKm,
+    estimatedPopulation: result.estimatedPopulation,
+    competitorCount: result.competitorCount,
+    logisticsHubCount: result.logisticsHubCount,
+    companyCount: result.companyCount,
+    roadLengthKm: result.roadLengthKm,
+    roadSegmentsCount: result.roadSegmentsCount,
+    businessDensity: result.businessDensity,
+    suitabilityScore: result.suitabilityScore,
+    isExclusionTriggered: result.isExclusionTriggered,
+    resolvedAddress: address?.text ?? null,
+    resolvedRegionName: result.resolvedRegionName ?? null,
+  };
+}
 
 interface UseConsultationDatasetsParams {
   isAiModalOpen: boolean;
   selectedEntity: SelectedEntity | null;
   siteAnalysisResult: SiteAnalysisSummary | null;
   detailedSiteResult: ConcentricSiteAnalysisResult | null;
+  siteA?: ConcentricSiteAnalysisResult | null;
+  siteB?: ConcentricSiteAnalysisResult | null;
+  addressA?: SiteAddressState | null;
+  addressB?: SiteAddressState | null;
+  isCompareMode?: boolean;
   language: Language;
 }
 
@@ -35,6 +65,7 @@ interface UseConsultationDatasetsResult {
   regionContext: ConsultationRegionContext;
   siteEvaluationContext: SiteEvaluationContext | null;
   siteEvaluationPayload: SiteEvaluationPayload | null;
+  comparisonSitesPayload: SiteComparisonPayload | null;
   handleToggleSiteAttachment: (nextAttached: boolean) => void;
 }
 
@@ -47,6 +78,11 @@ export function useConsultationDatasets({
   selectedEntity,
   siteAnalysisResult,
   detailedSiteResult,
+  siteA = null,
+  siteB = null,
+  addressA = null,
+  addressB = null,
+  isCompareMode = false,
   language,
 }: UseConsultationDatasetsParams): UseConsultationDatasetsResult {
   const [datasets, setDatasets] = useState<AllMarketDatasets | null>(null);
@@ -129,14 +165,15 @@ export function useConsultationDatasets({
         ? manualOverride
         : isWithinSelectedRegion;
 
-    const logisticCount = detailedSiteResult
-      ? detailedSiteResult.logisticsHubCount
+    const effectiveSiteA = siteA ?? detailedSiteResult;
+    const logisticCount = effectiveSiteA
+      ? effectiveSiteA.logisticsHubCount
       : Math.max(0, siteAnalysisResult.poiCount - siteAnalysisResult.competitionCount);
-    const roadSegmentsCount = detailedSiteResult
-      ? detailedSiteResult.roadSegmentsCount
+    const roadSegmentsCount = effectiveSiteA
+      ? effectiveSiteA.roadSegmentsCount
       : 0;
-    const isExclusionTriggered = detailedSiteResult
-      ? detailedSiteResult.isExclusionTriggered
+    const isExclusionTriggered = effectiveSiteA
+      ? effectiveSiteA.isExclusionTriggered
       : Boolean(siteAnalysisResult.excludedReason) ||
         siteAnalysisResult.reachablePopulation3km < 5_000;
 
@@ -152,12 +189,16 @@ export function useConsultationDatasets({
       businessDensity: siteAnalysisResult.businessDensity,
       suitabilityScore: siteAnalysisResult.totalScore,
       isExclusionTriggered,
+      resolvedAddress: addressA?.text ?? null,
+      resolvedRegionName: effectiveSiteA?.resolvedRegionName ?? null,
       isWithinSelectedRegion,
       attached,
     };
   }, [
     siteAnalysisResult,
     detailedSiteResult,
+    siteA,
+    addressA,
     regionContext.level,
     regionContext.code,
     boundaryCols.province,
@@ -180,8 +221,34 @@ export function useConsultationDatasets({
       businessDensity: siteEvaluationContext.businessDensity,
       suitabilityScore: siteEvaluationContext.suitabilityScore,
       isExclusionTriggered: siteEvaluationContext.isExclusionTriggered,
+      resolvedAddress: siteEvaluationContext.resolvedAddress ?? null,
+      resolvedRegionName: siteEvaluationContext.resolvedRegionName ?? null,
     };
   }, [siteEvaluationContext]);
+
+  const comparisonSitesPayload: SiteComparisonPayload | null = useMemo(() => {
+    const effectiveSiteA = siteA ?? detailedSiteResult;
+    if (
+      !isCompareMode ||
+      !effectiveSiteA ||
+      !siteB ||
+      !siteEvaluationContext?.attached
+    ) {
+      return null;
+    }
+    return {
+      siteA: toSiteEvaluationPayload(effectiveSiteA, addressA),
+      siteB: toSiteEvaluationPayload(siteB, addressB),
+    };
+  }, [
+    isCompareMode,
+    siteA,
+    detailedSiteResult,
+    siteB,
+    addressA,
+    addressB,
+    siteEvaluationContext?.attached,
+  ]);
 
   const handleToggleSiteAttachment = useCallback(
     (nextAttached: boolean) => {
@@ -198,6 +265,7 @@ export function useConsultationDatasets({
     regionContext,
     siteEvaluationContext,
     siteEvaluationPayload,
+    comparisonSitesPayload,
     handleToggleSiteAttachment,
   };
 }

@@ -28,6 +28,7 @@ export function AiConsultantDialog() {
     setScenario,
     regionContext,
     siteEvaluationContext,
+    comparisonSitesPayload,
     activeSession,
     messages,
     isGenerating,
@@ -130,6 +131,7 @@ export function AiConsultantDialog() {
           <ContextSummaryCard
             regionContext={regionContext}
             siteEvaluation={siteEvaluationContext}
+            comparisonSites={comparisonSitesPayload}
             onToggleSiteAttachment={handleToggleSiteAttachment}
             disableSiteToggle={isGenerating}
           />

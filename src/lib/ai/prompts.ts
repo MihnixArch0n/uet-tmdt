@@ -10,6 +10,7 @@ import type {
   AnalyzeMode,
   BusinessScenario,
   ConsultationRegionContext,
+  SiteComparisonPayload,
   SiteEvaluationPayload,
 } from '@/types/ai-consultant';
 import {
@@ -23,10 +24,30 @@ function sanitizePromptField(value: string): string {
   return value.replace(/[\r\n\t\u0000-\u001F\u007F]+/g, ' ').replace(/\s{2,}/g, ' ').trim();
 }
 
+function serializeSiteEvaluationLines(site: SiteEvaluationPayload): string[] {
+  return [
+    `- Coordinates [lng, lat]: [${site.center[0].toFixed(4)}, ${site.center[1].toFixed(4)}]`,
+    ...(site.resolvedAddress
+      ? [`- Street Address: ${sanitizePromptField(site.resolvedAddress)}`]
+      : []),
+    ...(site.resolvedRegionName
+      ? [`- Ward/Area: ${sanitizePromptField(site.resolvedRegionName)}`]
+      : []),
+    `- Reachable Population (${site.radiusKm}km): ${site.estimatedPopulation.toLocaleString('en-US')}`,
+    `- Companies in Buffer: ${site.companyCount} (Density: ${site.businessDensity.toFixed(2)} firms/km2)`,
+    `- Road Access in Buffer: ${site.roadLengthKm.toFixed(2)} km across ${site.roadSegmentsCount} segments`,
+    `- Logistics POIs in Buffer: ${site.logisticsHubCount}`,
+    `- Retail Competitors in Buffer: ${site.competitorCount}`,
+    `- Composite Suitability Score: ${site.suitabilityScore}/100`,
+    `- Exclusion Threshold (< 5,000 reachable population / Score = 0): ${site.isExclusionTriggered ? 'TRIGGERED (EXCLUSION)' : 'NOT TRIGGERED'}`,
+  ];
+}
+
 function serializeContextBlock(
   region: ConsultationRegionContext,
   siteEvaluation: SiteEvaluationPayload | null,
   language: Language,
+  comparisonSites?: SiteComparisonPayload | null,
 ): string {
   const noData = noDataLabel(language);
   const demo = region.demographics;
@@ -109,20 +130,24 @@ function serializeContextBlock(
     lines.push(
       ``,
       `[3-CONCENTRIC-RING SITE EVALUATION (0-${siteEvaluation.radiusKm}km)]`,
-      `- Coordinates [lng, lat]: [${siteEvaluation.center[0].toFixed(4)}, ${siteEvaluation.center[1].toFixed(4)}]`,
-      `- Reachable Population (3km): ${siteEvaluation.estimatedPopulation.toLocaleString('en-US')}`,
-      `- Companies in Buffer: ${siteEvaluation.companyCount} (Density: ${siteEvaluation.businessDensity.toFixed(2)} firms/km2)`,
-      `- Road Access in Buffer: ${siteEvaluation.roadLengthKm.toFixed(2)} km across ${siteEvaluation.roadSegmentsCount} segments`,
-      `- Logistics POIs in Buffer: ${siteEvaluation.logisticsHubCount}`,
-      `- Retail Competitors in Buffer: ${siteEvaluation.competitorCount}`,
-      `- Composite Suitability Score: ${siteEvaluation.suitabilityScore}/100`,
-      `- Exclusion Threshold (< 5,000 reachable population / Score = 0): ${siteEvaluation.isExclusionTriggered ? 'TRIGGERED (EXCLUSION)' : 'NOT TRIGGERED'}`,
+      ...serializeSiteEvaluationLines(siteEvaluation),
     );
   } else {
     lines.push(
       ``,
       `[3-CONCENTRIC-RING SITE EVALUATION]`,
       `- Status: Not attached for this consultation`,
+    );
+  }
+
+  if (comparisonSites) {
+    lines.push(
+      ``,
+      `[CANDIDATE SITE COMPARISON — SITE A vs SITE B]`,
+      `### Site A`,
+      ...serializeSiteEvaluationLines(comparisonSites.siteA),
+      `### Site B`,
+      ...serializeSiteEvaluationLines(comparisonSites.siteB),
     );
   }
 
@@ -154,10 +179,23 @@ export function buildConsultantInstructions(params: {
   scenario: BusinessScenario;
   regionContext: ConsultationRegionContext;
   siteEvaluation: SiteEvaluationPayload | null;
+  comparisonSites?: SiteComparisonPayload | null;
 }): string {
-  const { mode, language, scenario, regionContext, siteEvaluation } = params;
+  const {
+    mode,
+    language,
+    scenario,
+    regionContext,
+    siteEvaluation,
+    comparisonSites,
+  } = params;
   const noData = noDataLabel(language);
-  const contextBlock = serializeContextBlock(regionContext, siteEvaluation, language);
+  const contextBlock = serializeContextBlock(
+    regionContext,
+    siteEvaluation,
+    language,
+    comparisonSites,
+  );
   const scenarioDirective = getScenarioDirective(scenario, language);
 
   const coreRules =
@@ -179,7 +217,16 @@ export function buildConsultantInstructions(params: {
           `4. Output language: 100% concise, professional English formatted with Markdown headings and bullet points.`,
         ];
 
-  const siteRule = siteEvaluation?.isExclusionTriggered
+  const siteRule = comparisonSites
+    ? comparisonSites.siteA.isExclusionTriggered &&
+      comparisonSites.siteB.isExclusionTriggered
+      ? language === 'vi'
+        ? `YÊU CẦU SO SÁNH VỊ TRÍ A vs B: Cả Vị trí A và Vị trí B đều kích hoạt NGƯỠNG LOẠI TRỪ (< 5.000 dân tiếp cận, điểm = 0/100). BẮT BUỘC so sánh trực tiếp cả 2 địa chỉ/tọa độ qua toàn bộ tiêu chí (dân số, doanh nghiệp, mật độ, đường giao thông, logistics, cạnh tranh bán lẻ), giải thích rõ lý do cả hai bị loại trừ và đề xuất dời ghim sang khu vực đông dân hơn.`
+        : `SITE A vs B COMPARISON DIRECTIVE: BOTH Site A and Site B triggered the EXCLUSION THRESHOLD (< 5,000 reachable population, score = 0/100). Directly compare both candidates across every factor (address, ward, population, companies, business density, roads, logistics, retail competitors), explain why both are excluded, and recommend shifting pins toward denser wards.`
+      : language === 'vi'
+      ? `YÊU CẦU SO SÁNH VỊ TRÍ A vs B: BẮT BUỘC so sánh trực tiếp Vị trí A và Vị trí B trên toàn bộ tiêu chí (địa chỉ, phường/xã, dân số tiếp cận, doanh nghiệp, mật độ DN, chiều dài & số đoạn đường, logistics, đối thủ bán lẻ, điểm phù hợp, trạng thái loại trừ) và đưa ra khuyến nghị rõ ràng chọn MỘT vị trí thắng cuộc (hoặc phân tích đánh đổi nếu hòa điểm).`
+      : `SITE A vs B COMPARISON DIRECTIVE: Directly compare Site A vs Site B across all factors (street address, ward, reachable population, companies, business density, road length & segments, logistics POIs, retail competitors, composite score, and exclusion status) and recommend a clear winner (or explain key trade-offs if tied).`
+    : siteEvaluation?.isExclusionTriggered
     ? language === 'vi'
       ? `LƯU Ý ĐẶC BIỆT: Điểm vị trí 3 vòng đồng tâm = ${siteEvaluation.suitabilityScore}/100 do kích hoạt NGƯỠNG LOẠI TRỪ (dân số tiếp cận trong ${siteEvaluation.radiusKm}km dưới 5.000 người). BẮT BUỘC giải thích ngưỡng loại trừ và khuyến nghị dời ghim sang khu vực đông dân/nhiều doanh nghiệp hơn.`
       : `CRITICAL SITE NOTE: The 3-concentric-ring score is ${siteEvaluation.suitabilityScore}/100 because the EXCLUSION THRESHOLD was triggered (reachable population within ${siteEvaluation.radiusKm}km < 5,000). Explicitly explain this exclusion and recommend surveying denser urban wards.`

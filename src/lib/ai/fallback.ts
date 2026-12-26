@@ -12,6 +12,7 @@ import {
 import type {
   BusinessScenario,
   ConsultationRegionContext,
+  SiteComparisonPayload,
   SiteEvaluationPayload,
 } from '@/types/ai-consultant';
 import {
@@ -23,6 +24,106 @@ import {
 const fmt = formatMetricOrMissing;
 const noData = noDataLabel;
 
+function formatSiteAddressLabel(site: SiteEvaluationPayload, language: Language): string {
+  const parts: string[] = [];
+  if (site.resolvedAddress) parts.push(site.resolvedAddress);
+  if (site.resolvedRegionName) parts.push(site.resolvedRegionName);
+  if (parts.length > 0) return parts.join(' — ');
+  return `[${site.center[0].toFixed(4)}, ${site.center[1].toFixed(4)}]`;
+}
+
+export function resolveSiteComparisonWinner(
+  comparisonSites: SiteComparisonPayload,
+): 'A' | 'B' | 'tie' {
+  const { siteA, siteB } = comparisonSites;
+  if (siteA.isExclusionTriggered && siteB.isExclusionTriggered) return 'tie';
+  if (siteA.isExclusionTriggered) return 'B';
+  if (siteB.isExclusionTriggered) return 'A';
+  if (siteA.suitabilityScore > siteB.suitabilityScore) return 'A';
+  if (siteB.suitabilityScore > siteA.suitabilityScore) return 'B';
+  return 'tie';
+}
+
+export function buildSiteComparisonMarkdown(
+  comparisonSites: SiteComparisonPayload,
+  language: Language,
+): string {
+  const { siteA, siteB } = comparisonSites;
+  const winner = resolveSiteComparisonWinner(comparisonSites);
+  const labelA = formatSiteAddressLabel(siteA, language);
+  const labelB = formatSiteAddressLabel(siteB, language);
+  const scoreDiff = Math.abs(siteA.suitabilityScore - siteB.suitabilityScore);
+
+  const scoreCell = (site: SiteEvaluationPayload) =>
+    site.isExclusionTriggered
+      ? language === 'vi'
+        ? `**0/100** (Loại trừ < 5.000 dân)`
+        : `**0/100** (Excluded < 5,000 pop)`
+      : `**${site.suitabilityScore}/100**`;
+
+  if (language === 'vi') {
+    let recommendation: string;
+    if (siteA.isExclusionTriggered && siteB.isExclusionTriggered) {
+      recommendation = `**Kết luận so sánh**: Cả **Vị trí A** và **Vị trí B** đều bị **loại trừ** do dân số tiếp cận dưới 5.000 người (điểm 0/100). Khuyến nghị khảo sát và dời ghim sang các phường trung tâm có mật độ dân cư và doanh nghiệp cao hơn.`;
+    } else if (winner === 'A') {
+      recommendation = siteB.isExclusionTriggered
+        ? `**Khuyến nghị ưu tiên: Vị trí A (${labelA})** — đạt **${siteA.suitabilityScore}/100**, trong khi Vị trí B bị loại trừ (< 5.000 dân tiếp cận).`
+        : `**Khuyến nghị ưu tiên: Vị trí A (${labelA})** — vượt Vị trí B **+${scoreDiff}** điểm (**${siteA.suitabilityScore}** vs **${siteB.suitabilityScore}/100**), dân số **~${siteA.estimatedPopulation.toLocaleString('en-US')}** và **${siteA.companyCount}** doanh nghiệp trong bán kính ${siteA.radiusKm}km.`;
+    } else if (winner === 'B') {
+      recommendation = siteA.isExclusionTriggered
+        ? `**Khuyến nghị ưu tiên: Vị trí B (${labelB})** — đạt **${siteB.suitabilityScore}/100**, trong khi Vị trí A bị loại trừ (< 5.000 dân tiếp cận).`
+        : `**Khuyến nghị ưu tiên: Vị trí B (${labelB})** — vượt Vị trí A **+${scoreDiff}** điểm (**${siteB.suitabilityScore}** vs **${siteA.suitabilityScore}/100**), dân số **~${siteB.estimatedPopulation.toLocaleString('en-US')}** và **${siteB.companyCount}** doanh nghiệp trong bán kính ${siteB.radiusKm}km.`;
+    } else {
+      recommendation = `**Kết luận so sánh**: Vị trí A và Vị trí B **hòa điểm** (**${siteA.suitabilityScore}/100**). Cân nhắc lựa chọn theo mức cạnh tranh bán lẻ (**${siteA.competitorCount}** vs **${siteB.competitorCount}**), hạ tầng đường (**${siteA.roadLengthKm.toFixed(1)}** vs **${siteB.roadLengthKm.toFixed(1)} km**) và chi phí thuê thực tế.`;
+    }
+
+    return [
+      `### So sánh ứng viên: Vị trí A vs Vị trí B`,
+      `| Tiêu chí | Vị trí A | Vị trí B |`,
+      `| :--- | :--- | :--- |`,
+      `| Địa chỉ / Khu vực | ${labelA} | ${labelB} |`,
+      `| Điểm phù hợp | ${scoreCell(siteA)} | ${scoreCell(siteB)} |`,
+      `| Dân số tiếp cận (${siteA.radiusKm}km) | ~${siteA.estimatedPopulation.toLocaleString('en-US')} | ~${siteB.estimatedPopulation.toLocaleString('en-US')} |`,
+      `| Doanh nghiệp (Mật độ) | ${siteA.companyCount} (${siteA.businessDensity.toFixed(2)} DN/km²) | ${siteB.companyCount} (${siteB.businessDensity.toFixed(2)} DN/km²) |`,
+      `| Mạng lưới đường | ${siteA.roadLengthKm.toFixed(2)} km (${siteA.roadSegmentsCount} đoạn) | ${siteB.roadLengthKm.toFixed(2)} km (${siteB.roadSegmentsCount} đoạn) |`,
+      `| Điểm Logistics | ${siteA.logisticsHubCount} | ${siteB.logisticsHubCount} |`,
+      `| Bán lẻ cạnh tranh | ${siteA.competitorCount} | ${siteB.competitorCount} |`,
+      ``,
+      recommendation,
+    ].join('\n');
+  }
+
+  let recommendation: string;
+  if (siteA.isExclusionTriggered && siteB.isExclusionTriggered) {
+    recommendation = `**Comparison Verdict**: BOTH **Site A** and **Site B** are **excluded** because reachable population is below 5,000 (score 0/100). Shift candidate pins toward denser urban wards.`;
+  } else if (winner === 'A') {
+    recommendation = siteB.isExclusionTriggered
+      ? `**Recommended Winner: Site A (${labelA})** — scores **${siteA.suitabilityScore}/100**, whereas Site B is excluded (< 5,000 reachable pop).`
+      : `**Recommended Winner: Site A (${labelA})** — leads Site B by **+${scoreDiff}** points (**${siteA.suitabilityScore}** vs **${siteB.suitabilityScore}/100**), with **~${siteA.estimatedPopulation.toLocaleString('en-US')}** reachable pop and **${siteA.companyCount}** companies inside ${siteA.radiusKm}km.`;
+  } else if (winner === 'B') {
+    recommendation = siteA.isExclusionTriggered
+      ? `**Recommended Winner: Site B (${labelB})** — scores **${siteB.suitabilityScore}/100**, whereas Site A is excluded (< 5,000 reachable pop).`
+      : `**Recommended Winner: Site B (${labelB})** — leads Site A by **+${scoreDiff}** points (**${siteB.suitabilityScore}** vs **${siteA.suitabilityScore}/100**), with **~${siteB.estimatedPopulation.toLocaleString('en-US')}** reachable pop and **${siteB.companyCount}** companies inside ${siteB.radiusKm}km.`;
+  } else {
+    recommendation = `**Comparison Verdict**: Site A and Site B are **tied** at **${siteA.suitabilityScore}/100**. Break the tie using retail saturation (**${siteA.competitorCount}** vs **${siteB.competitorCount}**), road access (**${siteA.roadLengthKm.toFixed(1)}** vs **${siteB.roadLengthKm.toFixed(1)} km**), and field lease quotes.`;
+  }
+
+  return [
+    `### Candidate Comparison: Site A vs Site B`,
+    `| Metric | Site A | Site B |`,
+    `| :--- | :--- | :--- |`,
+    `| Address / Area | ${labelA} | ${labelB} |`,
+    `| Suitability Score | ${scoreCell(siteA)} | ${scoreCell(siteB)} |`,
+    `| Reachable Pop (${siteA.radiusKm}km) | ~${siteA.estimatedPopulation.toLocaleString('en-US')} | ~${siteB.estimatedPopulation.toLocaleString('en-US')} |`,
+    `| Companies (Density) | ${siteA.companyCount} (${siteA.businessDensity.toFixed(2)}/km²) | ${siteB.companyCount} (${siteB.businessDensity.toFixed(2)}/km²) |`,
+    `| Road Access | ${siteA.roadLengthKm.toFixed(2)} km (${siteA.roadSegmentsCount} segments) | ${siteB.roadLengthKm.toFixed(2)} km (${siteB.roadSegmentsCount} segments) |`,
+    `| Logistics POIs | ${siteA.logisticsHubCount} | ${siteB.logisticsHubCount} |`,
+    `| Retail Competitors | ${siteA.competitorCount} | ${siteB.competitorCount} |`,
+    ``,
+    recommendation,
+  ].join('\n');
+}
+
 /**
  * Deterministic structured Markdown strategic report grounded in all 6 active GIS layers.
  * Used by server (429/503) and client (offline/timeout) fallback paths.
@@ -32,8 +133,9 @@ export function buildFallbackReport(params: {
   scenario: BusinessScenario;
   regionContext: ConsultationRegionContext;
   siteEvaluation: SiteEvaluationPayload | null;
+  comparisonSites?: SiteComparisonPayload | null;
 }): string {
-  const { language, scenario, regionContext, siteEvaluation } = params;
+  const { language, scenario, regionContext, siteEvaluation, comparisonSites } = params;
   const demo = regionContext.demographics;
   const companies = regionContext.companySummary;
   const pois = regionContext.poiSummary;
@@ -71,17 +173,31 @@ export function buildFallbackReport(params: {
     (cls) => `${getRoadClassLabel(cls, language)}: **${roads.byClass[cls] ?? 0}**`,
   ).join(' · ');
 
+  const siteAddressSuffix = siteEvaluation?.resolvedAddress
+    ? language === 'vi'
+      ? ` — Địa chỉ: **${siteEvaluation.resolvedAddress}**${siteEvaluation.resolvedRegionName ? ` (${siteEvaluation.resolvedRegionName})` : ''}`
+      : ` — Address: **${siteEvaluation.resolvedAddress}**${siteEvaluation.resolvedRegionName ? ` (${siteEvaluation.resolvedRegionName})` : ''}`
+    : siteEvaluation?.resolvedRegionName
+    ? language === 'vi'
+      ? ` — Khu vực: **${siteEvaluation.resolvedRegionName}**`
+      : ` — Area: **${siteEvaluation.resolvedRegionName}**`
+    : '';
+
   const siteLine = siteEvaluation
     ? language === 'vi'
       ? siteEvaluation.isExclusionTriggered
-        ? `- **Điểm vị trí 3 vòng (${siteEvaluation.radiusKm}km)**: **0/100** (**Kích hoạt ngưỡng loại trừ**). Dân số tiếp cận **${siteEvaluation.estimatedPopulation.toLocaleString('en-US')}** (< 5.000 người), **${siteEvaluation.companyCount}** doanh nghiệp, **${siteEvaluation.roadLengthKm.toFixed(2)} km** đường (${siteEvaluation.roadSegmentsCount} đoạn), **${siteEvaluation.logisticsHubCount}** logistics, **${siteEvaluation.competitorCount}** bán lẻ. Khuyến nghị dời ghim sang khu vực đông dân hơn.`
-        : `- **Điểm vị trí 3 vòng (${siteEvaluation.radiusKm}km)**: **${siteEvaluation.suitabilityScore}/100**, dân số tiếp cận **~${siteEvaluation.estimatedPopulation.toLocaleString('en-US')}**, **${siteEvaluation.companyCount}** doanh nghiệp (${siteEvaluation.businessDensity.toFixed(2)} DN/km²), **${siteEvaluation.roadLengthKm.toFixed(2)} km** đường (${siteEvaluation.roadSegmentsCount} đoạn), **${siteEvaluation.logisticsHubCount}** logistics, **${siteEvaluation.competitorCount}** bán lẻ.`
+        ? `- **Điểm vị trí 3 vòng (${siteEvaluation.radiusKm}km)${siteAddressSuffix}**: **0/100** (**Kích hoạt ngưỡng loại trừ**). Dân số tiếp cận **${siteEvaluation.estimatedPopulation.toLocaleString('en-US')}** (< 5.000 người), **${siteEvaluation.companyCount}** doanh nghiệp, **${siteEvaluation.roadLengthKm.toFixed(2)} km** đường (${siteEvaluation.roadSegmentsCount} đoạn), **${siteEvaluation.logisticsHubCount}** logistics, **${siteEvaluation.competitorCount}** bán lẻ. Khuyến nghị dời ghim sang khu vực đông dân hơn.`
+        : `- **Điểm vị trí 3 vòng (${siteEvaluation.radiusKm}km)${siteAddressSuffix}**: **${siteEvaluation.suitabilityScore}/100**, dân số tiếp cận **~${siteEvaluation.estimatedPopulation.toLocaleString('en-US')}**, **${siteEvaluation.companyCount}** doanh nghiệp (${siteEvaluation.businessDensity.toFixed(2)} DN/km²), **${siteEvaluation.roadLengthKm.toFixed(2)} km** đường (${siteEvaluation.roadSegmentsCount} đoạn), **${siteEvaluation.logisticsHubCount}** logistics, **${siteEvaluation.competitorCount}** bán lẻ.`
       : siteEvaluation.isExclusionTriggered
-      ? `- **3-Ring Site Evaluation (${siteEvaluation.radiusKm}km)**: **0/100** (**Exclusion Threshold Triggered**). Reachable population is **${siteEvaluation.estimatedPopulation.toLocaleString('en-US')}** (< 5,000), with **${siteEvaluation.companyCount}** companies, **${siteEvaluation.roadLengthKm.toFixed(2)} km** roads (${siteEvaluation.roadSegmentsCount} segments), **${siteEvaluation.logisticsHubCount}** logistics, and **${siteEvaluation.competitorCount}** retail competitors. Shift candidate pin toward denser urban wards.`
-      : `- **3-Ring Site Evaluation (${siteEvaluation.radiusKm}km)**: **${siteEvaluation.suitabilityScore}/100**, reachable population **~${siteEvaluation.estimatedPopulation.toLocaleString('en-US')}**, **${siteEvaluation.companyCount}** companies (${siteEvaluation.businessDensity.toFixed(2)}/km²), **${siteEvaluation.roadLengthKm.toFixed(2)} km** roads (${siteEvaluation.roadSegmentsCount} segments), **${siteEvaluation.logisticsHubCount}** logistics, **${siteEvaluation.competitorCount}** retail.`
+      ? `- **3-Ring Site Evaluation (${siteEvaluation.radiusKm}km)${siteAddressSuffix}**: **0/100** (**Exclusion Threshold Triggered**). Reachable population is **${siteEvaluation.estimatedPopulation.toLocaleString('en-US')}** (< 5,000), with **${siteEvaluation.companyCount}** companies, **${siteEvaluation.roadLengthKm.toFixed(2)} km** roads (${siteEvaluation.roadSegmentsCount} segments), **${siteEvaluation.logisticsHubCount}** logistics, and **${siteEvaluation.competitorCount}** retail competitors. Shift candidate pin toward denser urban wards.`
+      : `- **3-Ring Site Evaluation (${siteEvaluation.radiusKm}km)${siteAddressSuffix}**: **${siteEvaluation.suitabilityScore}/100**, reachable population **~${siteEvaluation.estimatedPopulation.toLocaleString('en-US')}**, **${siteEvaluation.companyCount}** companies (${siteEvaluation.businessDensity.toFixed(2)}/km²), **${siteEvaluation.roadLengthKm.toFixed(2)} km** roads (${siteEvaluation.roadSegmentsCount} segments), **${siteEvaluation.logisticsHubCount}** logistics, **${siteEvaluation.competitorCount}** retail.`
     : language === 'vi'
     ? `- Điểm vị trí 3 vòng đồng tâm: ${noData(language)} (chưa đính kèm ghim đánh giá).`
     : `- 3-Ring Site Evaluation: ${noData(language)} (no candidate pin attached).`;
+
+  const comparisonBlock = comparisonSites
+    ? `\n\n${buildSiteComparisonMarkdown(comparisonSites, language)}`
+    : '';
 
   const actionLines = (() => {
     if (scenario === 'o2o_showroom') {
@@ -141,7 +257,7 @@ export function buildFallbackReport(params: {
       ``,
       `## 4. Hạ tầng giao thông, Cạnh tranh & Điểm vị trí`,
       `- **Mạng lưới đường**: **${roads.totalLengthKm.toFixed(1)} km** trên **${roads.totalSegments}** đoạn (${roadSummaryLine}).`,
-      siteLine,
+      `${siteLine}${comparisonBlock}`,
       ``,
       `## 5. Khuyến nghị hành động & Danh mục khảo sát thực địa`,
       ...actionLines,
@@ -165,7 +281,7 @@ export function buildFallbackReport(params: {
     ``,
     `## 4. Road Access, Competition & Site Score`,
     `- **Road Network**: **${roads.totalLengthKm.toFixed(1)} km** across **${roads.totalSegments}** segments (${roadSummaryLine}).`,
-    siteLine,
+    `${siteLine}${comparisonBlock}`,
     ``,
     `## 5. Actionable Recommendations & Field-Verification Checklist`,
     ...actionLines,
