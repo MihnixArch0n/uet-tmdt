@@ -145,7 +145,19 @@ export interface TranslationDictionary {
       filterByWard: string;
       zoomToEntity: string;
       askAi: string;
+      routeHere: string;
     };
+  };
+  routing: {
+    toggle: string;
+    openTitle: string;
+    closeTitle: string;
+    routeHere: string;
+    routeAtoB: string;
+    routeToLogistics: string;
+    routeToCompetitor: string;
+    noOriginHint: string;
+    offlineNotice: string;
   };
   site: {
     toggle: string;
@@ -166,6 +178,33 @@ export interface TranslationDictionary {
       ring2: string;
       ring3: string;
     };
+    reverseGeocodeLoading: string;
+    reverseGeocodeFallback: string;
+    addressLabel: string;
+    nearestLogistics: string;
+    nearestCompetitor: string;
+    compareStart: string;
+    compareExit: string;
+    compareTitle: string;
+    compareTabOverview: string;
+    compareTabA: string;
+    compareTabB: string;
+    compareSlotA: string;
+    compareSlotB: string;
+    compareWaitingB: string;
+    compareRepick: string;
+    compareFocus: string;
+    compareSwap: string;
+    compareFitBoth: string;
+    compareWinnerA: string;
+    compareWinnerB: string;
+    compareWinnerTie: string;
+    compareDeltaLabel: string;
+    compareMetricLabel: string;
+    compareExcludedBadge: string;
+    compareHintA: string;
+    compareHintB: string;
+    compareAnalyzeAi: string;
   };
   ai: {
     buttonLabel: string;
@@ -351,7 +390,19 @@ export const translations: Record<Language, TranslationDictionary> = {
         filterByWard: 'Lọc dữ liệu trong phường/xã này',
         zoomToEntity: 'Phóng tới vị trí',
         askAi: 'Phân tích bằng AI',
+        routeHere: 'Chỉ đường tới đây',
       },
+    },
+    routing: {
+      toggle: 'Chỉ đường',
+      openTitle: 'Mở bảng chỉ đường',
+      closeTitle: 'Đóng bảng chỉ đường',
+      routeHere: 'Chỉ đường tới đây',
+      routeAtoB: 'Chỉ đường A → B',
+      routeToLogistics: 'Tới Logistics gần nhất',
+      routeToCompetitor: 'Tới đối thủ gần nhất',
+      noOriginHint: 'Chưa có điểm xuất phát — hãy chọn điểm đi hoặc định vị GPS của bạn.',
+      offlineNotice: 'Đang dùng định tuyến OSRM công cộng (chế độ không token, 0 lỗi 401).',
     },
     site: {
       toggle: 'Đánh giá vị trí',
@@ -372,6 +423,33 @@ export const translations: Record<Language, TranslationDictionary> = {
         ring2: 'Vòng 2 (1–2 km)',
         ring3: 'Vòng 3 (2–3 km)',
       },
+      reverseGeocodeLoading: 'Đang tra cứu địa chỉ...',
+      reverseGeocodeFallback: 'Không lấy được địa chỉ chi tiết — hiển thị tọa độ',
+      addressLabel: 'Địa chỉ',
+      nearestLogistics: 'Logistics gần nhất',
+      nearestCompetitor: 'Đối thủ gần nhất',
+      compareStart: 'So sánh với vị trí B',
+      compareExit: 'Thoát so sánh',
+      compareTitle: 'So sánh vị trí A vs B',
+      compareTabOverview: 'Tổng quan',
+      compareTabA: 'Vị trí A',
+      compareTabB: 'Vị trí B',
+      compareSlotA: 'Vị trí A',
+      compareSlotB: 'Vị trí B',
+      compareWaitingB: 'Nhấp lên bản đồ để chọn Vị trí B',
+      compareRepick: 'Chọn lại',
+      compareFocus: 'Xem',
+      compareSwap: 'Đổi A ↔ B',
+      compareFitBoth: 'Xem cả 2',
+      compareWinnerA: 'Vị trí A trội hơn',
+      compareWinnerB: 'Vị trí B trội hơn',
+      compareWinnerTie: 'Cân bằng',
+      compareDeltaLabel: 'Chênh lệch (A−B)',
+      compareMetricLabel: 'Chỉ số',
+      compareExcludedBadge: 'Loại trừ',
+      compareHintA: 'Nhấp bản đồ để chọn hoặc thay đổi Vị trí A',
+      compareHintB: 'Nhấp bản đồ để chọn hoặc thay đổi Vị trí B',
+      compareAnalyzeAi: 'So sánh bằng AI',
     },
     ai: {
       buttonLabel: 'Tư vấn AI',
@@ -587,7 +665,19 @@ export const translations: Record<Language, TranslationDictionary> = {
         filterByWard: 'Filter by this ward',
         zoomToEntity: 'Zoom to location',
         askAi: 'Ask AI Consultant',
+        routeHere: 'Route here',
       },
+    },
+    routing: {
+      toggle: 'Routing',
+      openTitle: 'Open routing panel',
+      closeTitle: 'Close routing panel',
+      routeHere: 'Route here',
+      routeAtoB: 'Route A → B',
+      routeToLogistics: 'Nearest logistics',
+      routeToCompetitor: 'Nearest competitor',
+      noOriginHint: 'No origin set yet — pick a start point or locate yourself.',
+      offlineNotice: 'Using public OSRM routing fallback (tokenless mode, zero 401 errors).',
     },
     site: {
       toggle: 'Site Scoring',
@@ -608,6 +698,33 @@ export const translations: Record<Language, TranslationDictionary> = {
         ring2: 'Ring 2 (1–2 km)',
         ring3: 'Ring 3 (2–3 km)',
       },
+      reverseGeocodeLoading: 'Resolving address...',
+      reverseGeocodeFallback: 'Detailed address unavailable — showing coordinates',
+      addressLabel: 'Address',
+      nearestLogistics: 'Nearest logistics',
+      nearestCompetitor: 'Nearest competitor',
+      compareStart: 'Compare with Site B',
+      compareExit: 'Exit compare',
+      compareTitle: 'Compare Site A vs B',
+      compareTabOverview: 'Overview',
+      compareTabA: 'Site A',
+      compareTabB: 'Site B',
+      compareSlotA: 'Site A',
+      compareSlotB: 'Site B',
+      compareWaitingB: 'Click the map to place Site B',
+      compareRepick: 'Re-pick',
+      compareFocus: 'Focus',
+      compareSwap: 'Swap A ↔ B',
+      compareFitBoth: 'Fit both',
+      compareWinnerA: 'Site A leads',
+      compareWinnerB: 'Site B leads',
+      compareWinnerTie: 'Tie',
+      compareDeltaLabel: 'Delta (A−B)',
+      compareMetricLabel: 'Metric',
+      compareExcludedBadge: 'Excluded',
+      compareHintA: 'Click map to place or update Site A',
+      compareHintB: 'Click map to place or update Site B',
+      compareAnalyzeAi: 'Compare with AI',
     },
     ai: {
       buttonLabel: 'AI Consultant',

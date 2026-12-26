@@ -1,22 +1,48 @@
 import { create } from 'zustand';
+import { recomputeConcentricSiteScore } from '@/lib/spatial';
 import { useMapStore, type SiteAnalysisSummary } from '@/store/useMapStore';
 import {
   DEFAULT_SITE_WEIGHTS,
   SITE_WEIGHT_PRESETS,
   type ConcentricSiteAnalysisResult,
+  type ReverseGeocodeStatus,
+  type SiteAddressState,
   type SitePresetId,
+  type SiteSlot,
   type SiteWeights,
 } from '@/types/site-selection';
+
+const IDLE_ADDRESS: SiteAddressState = { status: 'idle', text: null };
 
 interface SiteScoringStore {
   weights: SiteWeights;
   preset: SitePresetId;
   detailedResult: ConcentricSiteAnalysisResult | null;
+  siteA: ConcentricSiteAnalysisResult | null;
+  siteB: ConcentricSiteAnalysisResult | null;
+  addressA: SiteAddressState;
+  addressB: SiteAddressState;
+  isCompareMode: boolean;
+  activeCompareSlot: SiteSlot;
   setWeights: (partial: Partial<SiteWeights>) => void;
   applyPreset: (preset: Exclude<SitePresetId, 'custom'>) => void;
   setPreset: (preset: Exclude<SitePresetId, 'custom'>) => void;
   resetWeights: () => void;
   setDetailedResult: (result: ConcentricSiteAnalysisResult | null) => void;
+  setSiteForSlot: (
+    slot: SiteSlot,
+    result: ConcentricSiteAnalysisResult | null,
+  ) => void;
+  setSlotAddress: (
+    slot: SiteSlot,
+    status: ReverseGeocodeStatus,
+    text: string | null,
+  ) => void;
+  startCompareMode: () => void;
+  exitCompareMode: () => void;
+  setActiveCompareSlot: (slot: SiteSlot) => void;
+  swapSites: () => void;
+  recomputeAllSites: (weights: Partial<SiteWeights>, locale?: 'vi' | 'en') => void;
   clearSiteAnalysis: () => void;
 }
 
@@ -38,6 +64,14 @@ function clampSiteWeights(
     }
   }
   return next;
+}
+
+function isSameCenter(
+  prev: ConcentricSiteAnalysisResult | null,
+  next: ConcentricSiteAnalysisResult | null,
+): boolean {
+  if (!prev || !next) return false;
+  return prev.center[0] === next.center[0] && prev.center[1] === next.center[1];
 }
 
 function toSiteAnalysisSummary(
@@ -63,6 +97,12 @@ export const useSiteScoringStore = create<SiteScoringStore>((set) => ({
   weights: { ...DEFAULT_SITE_WEIGHTS },
   preset: 'default',
   detailedResult: null,
+  siteA: null,
+  siteB: null,
+  addressA: { ...IDLE_ADDRESS },
+  addressB: { ...IDLE_ADDRESS },
+  isCompareMode: false,
+  activeCompareSlot: 'A',
 
   setWeights: (partial) =>
     set((state) => ({
@@ -92,11 +132,111 @@ export const useSiteScoringStore = create<SiteScoringStore>((set) => ({
     useMapStore
       .getState()
       .setSiteAnalysisResult(result ? toSiteAnalysisSummary(result) : null);
-    set({ detailedResult: result });
+    set((state) => ({
+      detailedResult: result,
+      siteA: result,
+      addressA: isSameCenter(state.siteA, result)
+        ? state.addressA
+        : { ...IDLE_ADDRESS },
+    }));
   },
+
+  setSiteForSlot: (slot, result) => {
+    if (slot === 'A') {
+      useMapStore
+        .getState()
+        .setSiteAnalysisResult(result ? toSiteAnalysisSummary(result) : null);
+      set((state) => ({
+        siteA: result,
+        detailedResult: result,
+        addressA: isSameCenter(state.siteA, result)
+          ? state.addressA
+          : { ...IDLE_ADDRESS },
+      }));
+      return;
+    }
+
+    set((state) => ({
+      siteB: result,
+      addressB: isSameCenter(state.siteB, result)
+        ? state.addressB
+        : { ...IDLE_ADDRESS },
+    }));
+  },
+
+  setSlotAddress: (slot, status, text) =>
+    set(
+      slot === 'A'
+        ? { addressA: { status, text } }
+        : { addressB: { status, text } },
+    ),
+
+  startCompareMode: () =>
+    set((state) => ({
+      isCompareMode: true,
+      activeCompareSlot: state.siteA ? 'B' : 'A',
+    })),
+
+  exitCompareMode: () =>
+    set({
+      isCompareMode: false,
+      activeCompareSlot: 'A',
+    }),
+
+  setActiveCompareSlot: (activeCompareSlot) => set({ activeCompareSlot }),
+
+  swapSites: () =>
+    set((state) => {
+      const nextSiteA = state.siteB;
+      const nextSiteB = state.siteA;
+      useMapStore
+        .getState()
+        .setSiteAnalysisResult(
+          nextSiteA ? toSiteAnalysisSummary(nextSiteA) : null,
+        );
+      return {
+        siteA: nextSiteA,
+        siteB: nextSiteB,
+        detailedResult: nextSiteA,
+        addressA: state.addressB,
+        addressB: state.addressA,
+      };
+    }),
+
+  recomputeAllSites: (weights, locale) =>
+    set((state) => {
+      const resolvedLocale = locale ?? useMapStore.getState().language;
+      const nextWeights = clampSiteWeights(state.weights, weights);
+      const nextSiteA = state.siteA
+        ? recomputeConcentricSiteScore(state.siteA, nextWeights, resolvedLocale)
+        : null;
+      const nextSiteB = state.siteB
+        ? recomputeConcentricSiteScore(state.siteB, nextWeights, resolvedLocale)
+        : null;
+
+      useMapStore
+        .getState()
+        .setSiteAnalysisResult(
+          nextSiteA ? toSiteAnalysisSummary(nextSiteA) : null,
+        );
+
+      return {
+        siteA: nextSiteA,
+        siteB: nextSiteB,
+        detailedResult: nextSiteA,
+      };
+    }),
 
   clearSiteAnalysis: () => {
     useMapStore.getState().setSiteAnalysisResult(null);
-    set({ detailedResult: null });
+    set({
+      detailedResult: null,
+      siteA: null,
+      siteB: null,
+      addressA: { ...IDLE_ADDRESS },
+      addressB: { ...IDLE_ADDRESS },
+      isCompareMode: false,
+      activeCompareSlot: 'A',
+    });
   },
 }));

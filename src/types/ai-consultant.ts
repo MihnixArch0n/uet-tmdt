@@ -105,6 +105,13 @@ export interface SiteEvaluationPayload {
   businessDensity: number;
   suitabilityScore: number;
   isExclusionTriggered: boolean;
+  resolvedAddress?: string | null;
+  resolvedRegionName?: string | null;
+}
+
+export interface SiteComparisonPayload {
+  siteA: SiteEvaluationPayload;
+  siteB: SiteEvaluationPayload;
 }
 
 /**
