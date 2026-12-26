@@ -1,6 +1,159 @@
 import wemapgl from 'wemap-gl-js';
 import type { LanguageCode, ThemeMode } from '@/store/useMapStore';
 
+export type GeocoderProvider = ReturnType<typeof wemapgl.weGeoCoderProvider>;
+export type GeocoderFeature = NonNullable<
+  Awaited<ReturnType<GeocoderProvider['reverse']>>
+>;
+
+export const PUBLIC_NOMINATIM_BASE_URL = 'https://nominatim.openstreetmap.org';
+
+interface NominatimRawItem {
+  place_id?: string | number;
+  name?: string;
+  display_name?: string;
+  lat?: string | number;
+  lon?: string | number;
+  boundingbox?: [string | number, string | number, string | number, string | number];
+  type?: string;
+  error?: string;
+  address?: Record<string, string | undefined>;
+  [key: string]: unknown;
+}
+
+function parseNominatimBbox(
+  boundingbox?: NominatimRawItem['boundingbox'],
+): [number, number, number, number] | undefined {
+  if (!Array.isArray(boundingbox) || boundingbox.length < 4) return undefined;
+  const latMin = Number(boundingbox[0]);
+  const latMax = Number(boundingbox[1]);
+  const lonMin = Number(boundingbox[2]);
+  const lonMax = Number(boundingbox[3]);
+  if (
+    !Number.isFinite(latMin) ||
+    !Number.isFinite(latMax) ||
+    !Number.isFinite(lonMin) ||
+    !Number.isFinite(lonMax)
+  ) {
+    return undefined;
+  }
+  return [lonMin, latMin, lonMax, latMax];
+}
+
+function mapNominatimItemToFeature(
+  item: NominatimRawItem,
+  preferNameForPlaceName: boolean,
+): GeocoderFeature | null {
+  if (!item || item.error) return null;
+  const lon = Number(item.lon);
+  const lat = Number(item.lat);
+  if (!Number.isFinite(lon) || !Number.isFinite(lat)) return null;
+
+  const displayName = typeof item.display_name === 'string' ? item.display_name : '';
+  const name = typeof item.name === 'string' ? item.name : '';
+  const placeName = preferNameForPlaceName
+    ? name || displayName
+    : displayName || name;
+
+  return {
+    id: String(item.place_id ?? `${lon.toFixed(5)},${lat.toFixed(5)}`),
+    place_name: placeName,
+    address: displayName || undefined,
+    center: [lon, lat],
+    bbox: parseNominatimBbox(item.boundingbox),
+    place_type: item.type ? [String(item.type)] : [],
+    engine: 'nominatim',
+    properties: item,
+  };
+}
+
+/**
+ * Custom public OpenStreetMap Nominatim GeocoderProvider for tokenless mode.
+ * Avoids `wemapgl.nominatim()`'s default authenticated `apis.wemap.asia` URL
+ * and properly forwards `AbortSignal` to `fetch`.
+ */
+export function createPublicNominatimProvider(
+  language: LanguageCode,
+  options?: {
+    apiUrl?: string;
+    fetchImpl?: typeof fetch;
+  },
+): GeocoderProvider {
+  const baseUrl = (options?.apiUrl ?? PUBLIC_NOMINATIM_BASE_URL).replace(/\/+$/, '');
+  const fetchFn = options?.fetchImpl ?? fetch;
+
+  return {
+    async search(query, searchOpts, signal) {
+      const limit = searchOpts?.limit ?? 6;
+      const acceptLanguage = searchOpts?.language || language;
+      const countries = searchOpts?.countries || 'vn';
+      const url = new URL(`${baseUrl}/search`);
+      url.searchParams.set('q', query);
+      url.searchParams.set('format', 'jsonv2');
+      url.searchParams.set('limit', String(limit));
+      url.searchParams.set('countrycodes', countries);
+      url.searchParams.set('accept-language', acceptLanguage);
+      url.searchParams.set('addressdetails', '1');
+      if (searchOpts?.viewbox) {
+        url.searchParams.set('viewbox', searchOpts.viewbox);
+      }
+      if (searchOpts?.bounded !== undefined) {
+        url.searchParams.set('bounded', String(searchOpts.bounded));
+      }
+      if (searchOpts?.params) {
+        for (const [key, val] of Object.entries(searchOpts.params)) {
+          url.searchParams.set(key, String(val));
+        }
+      }
+
+      const res = await fetchFn(url.toString(), {
+        headers: { Accept: 'application/json' },
+        ...(signal ? { signal } : {}),
+      });
+      if (!res.ok) {
+        throw new Error(`Nominatim search failed with HTTP ${res.status}`);
+      }
+
+      const data = (await res.json()) as unknown;
+      if (!Array.isArray(data)) return [];
+      const features: GeocoderFeature[] = [];
+      for (const raw of data) {
+        const mapped = mapNominatimItemToFeature(raw as NominatimRawItem, false);
+        if (mapped) features.push(mapped);
+      }
+      return features;
+    },
+
+    async reverse(coords, searchOpts, signal) {
+      const acceptLanguage = searchOpts?.language || language;
+      const url = new URL(`${baseUrl}/reverse`);
+      url.searchParams.set('format', 'jsonv2');
+      url.searchParams.set('lat', String(coords[1]));
+      url.searchParams.set('lon', String(coords[0]));
+      url.searchParams.set('zoom', '18');
+      url.searchParams.set('addressdetails', '1');
+      url.searchParams.set('accept-language', acceptLanguage);
+      if (searchOpts?.params) {
+        for (const [key, val] of Object.entries(searchOpts.params)) {
+          url.searchParams.set(key, String(val));
+        }
+      }
+
+      const res = await fetchFn(url.toString(), {
+        headers: { Accept: 'application/json' },
+        ...(signal ? { signal } : {}),
+      });
+      if (!res.ok) {
+        throw new Error(`Nominatim reverse geocode failed with HTTP ${res.status}`);
+      }
+
+      const item = (await res.json()) as NominatimRawItem | null;
+      if (!item || item.error) return null;
+      return mapNominatimItemToFeature(item, true);
+    },
+  };
+}
+
 export interface WeMapStyleItem {
   id: string;
   name: string;
@@ -126,7 +279,7 @@ export function resolveMapStyle(
   return FALLBACK_STYLE_OPTIONS.find((s) => s.id === id) ?? FALLBACK_STYLE_OPTIONS[0];
 }
 
-export function createGeocoderProvider(language: LanguageCode) {
+export function createGeocoderProvider(language: LanguageCode): GeocoderProvider {
   const token = getWeMapAccessToken();
   if (token) {
     return wemapgl.weGeoCoderProvider({
@@ -134,12 +287,7 @@ export function createGeocoderProvider(language: LanguageCode) {
       apiKey: token,
     });
   }
-  return wemapgl.nominatim({
-    params: {
-      countrycodes: 'vn',
-      'accept-language': language,
-    },
-  });
+  return createPublicNominatimProvider(language);
 }
 
 export function escapeHtml(value: string | number | null | undefined): string {
