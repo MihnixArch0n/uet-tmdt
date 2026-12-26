@@ -132,44 +132,268 @@
   }
 }
 
-/* Unified MapLibre GL Popup chrome reset + Dark/Light themed tip */
-.gis-map-popup.maplibregl-popup .maplibregl-popup-content {
+/* Unified MapLibre / Mapbox GL Popup chrome reset + Dark/Light themed tip */
+.gis-map-popup.maplibregl-popup .maplibregl-popup-content,
+.gis-map-popup.mapboxgl-popup .mapboxgl-popup-content {
   background: transparent !important;
   padding: 0 !important;
   border-radius: 0 !important;
   box-shadow: none !important;
 }
 
-.gis-map-popup-hover.maplibregl-popup .maplibregl-popup-content {
+.gis-map-popup-hover.maplibregl-popup .maplibregl-popup-content,
+.gis-map-popup-hover.mapboxgl-popup .mapboxgl-popup-content {
   pointer-events: none !important;
 }
 
-.gis-map-popup.maplibregl-popup .maplibregl-popup-tip {
+.gis-map-popup.maplibregl-popup .maplibregl-popup-tip,
+.gis-map-popup.mapboxgl-popup .mapboxgl-popup-tip {
   border-width: 7px !important;
 }
 
 .gis-map-popup.maplibregl-popup-anchor-top .maplibregl-popup-tip,
 .gis-map-popup.maplibregl-popup-anchor-top-left .maplibregl-popup-tip,
-.gis-map-popup.maplibregl-popup-anchor-top-right .maplibregl-popup-tip {
+.gis-map-popup.maplibregl-popup-anchor-top-right .maplibregl-popup-tip,
+.gis-map-popup.mapboxgl-popup-anchor-top .mapboxgl-popup-tip,
+.gis-map-popup.mapboxgl-popup-anchor-top-left .mapboxgl-popup-tip,
+.gis-map-popup.mapboxgl-popup-anchor-top-right .mapboxgl-popup-tip {
   border-bottom-color: var(--map-popup-bg) !important;
   margin-bottom: -1px;
 }
 
 .gis-map-popup.maplibregl-popup-anchor-bottom .maplibregl-popup-tip,
 .gis-map-popup.maplibregl-popup-anchor-bottom-left .maplibregl-popup-tip,
-.gis-map-popup.maplibregl-popup-anchor-bottom-right .maplibregl-popup-tip {
+.gis-map-popup.maplibregl-popup-anchor-bottom-right .maplibregl-popup-tip,
+.gis-map-popup.mapboxgl-popup-anchor-bottom .mapboxgl-popup-tip,
+.gis-map-popup.mapboxgl-popup-anchor-bottom-left .mapboxgl-popup-tip,
+.gis-map-popup.mapboxgl-popup-anchor-bottom-right .mapboxgl-popup-tip {
   border-top-color: var(--map-popup-bg) !important;
   margin-top: -1px;
 }
 
-.gis-map-popup.maplibregl-popup-anchor-left .maplibregl-popup-tip {
+.gis-map-popup.maplibregl-popup-anchor-left .maplibregl-popup-tip,
+.gis-map-popup.mapboxgl-popup-anchor-left .mapboxgl-popup-tip {
   border-right-color: var(--map-popup-bg) !important;
   margin-right: -1px;
 }
 
-.gis-map-popup.maplibregl-popup-anchor-right .maplibregl-popup-tip {
+.gis-map-popup.maplibregl-popup-anchor-right .maplibregl-popup-tip,
+.gis-map-popup.mapboxgl-popup-anchor-right .mapboxgl-popup-tip {
   border-left-color: var(--map-popup-bg) !important;
   margin-left: -1px;
+}
+
+.gis-map-popup.maplibregl-popup .maplibregl-popup-close-button,
+.gis-map-popup.mapboxgl-popup .mapboxgl-popup-close-button {
+  color: #64748b;
+  font-size: 16px;
+  line-height: 1;
+  padding: 4px 6px;
+  top: 4px;
+  right: 4px;
+  border-radius: 6px;
+  z-index: 2;
+}
+
+.gis-map-popup.maplibregl-popup .maplibregl-popup-close-button:hover,
+.gis-map-popup.mapboxgl-popup .mapboxgl-popup-close-button:hover {
+  background: rgba(15, 23, 42, 0.08);
+  color: #0f172a;
+}
+
+.dark .mapboxgl-popup-content,
+.dark .maplibregl-popup-content {
+  background-color: #18181b;
+  color: #f4f4f5;
+  border: 1px solid #27272a;
+}
+
+.dark .mapboxgl-popup-close-button,
+.dark .maplibregl-popup-close-button {
+  color: #a1a1aa;
+}
+
+.dark .mapboxgl-popup-close-button:hover,
+.dark .maplibregl-popup-close-button:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: #fafafa;
+}
+
+.dark .mapboxgl-popup-anchor-top .mapboxgl-popup-tip,
+.dark .mapboxgl-popup-anchor-top-left .mapboxgl-popup-tip,
+.dark .mapboxgl-popup-anchor-top-right .mapboxgl-popup-tip {
+  border-bottom-color: #18181b;
+}
+
+.dark .mapboxgl-popup-anchor-bottom .mapboxgl-popup-tip,
+.dark .mapboxgl-popup-anchor-bottom-left .mapboxgl-popup-tip,
+.dark .mapboxgl-popup-anchor-bottom-right .mapboxgl-popup-tip {
+  border-top-color: #18181b;
+}
+
+.dark .mapboxgl-popup-anchor-left .mapboxgl-popup-tip {
+  border-right-color: #18181b;
+}
+
+.dark .mapboxgl-popup-anchor-right .mapboxgl-popup-tip {
+  border-left-color: #18181b;
+}
+
+/* Shared Light/Dark popup card contract (used by all data layer popups) */
+.gis-popup-card {
+  background: var(--map-popup-bg);
+  color: #0f172a;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  padding: 10px 12px;
+  min-width: 196px;
+  max-width: 280px;
+  box-shadow: 0 10px 25px -5px rgba(15, 23, 42, 0.18), 0 4px 10px -4px rgba(15, 23, 42, 0.1);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.dark .gis-popup-card {
+  color: #f4f4f5;
+  border-color: #27272a;
+  box-shadow: 0 12px 28px -6px rgba(0, 0, 0, 0.55), 0 4px 12px -4px rgba(0, 0, 0, 0.4);
+}
+
+.gis-popup-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.gis-popup-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 6px;
+}
+
+.gis-popup-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 10px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 9999px;
+  background: #f1f5f9;
+  color: #334155;
+  border: 1px solid #e2e8f0;
+  white-space: nowrap;
+}
+
+.dark .gis-popup-pill {
+  background: #27272a;
+  color: #e4e4e7;
+  border-color: #3f3f46;
+}
+
+.gis-popup-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: #0f172a;
+  line-height: 1.3;
+  word-break: break-word;
+}
+
+.dark .gis-popup-title {
+  color: #fafafa;
+}
+
+.gis-popup-sub {
+  font-size: 11px;
+  color: #475569;
+  margin-top: 2px;
+  line-height: 1.35;
+}
+
+.dark .gis-popup-sub {
+  color: #a1a1aa;
+}
+
+.gis-popup-muted {
+  font-size: 10.5px;
+  color: #64748b;
+}
+
+.dark .gis-popup-muted {
+  color: #71717a;
+}
+
+.gis-popup-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 11.5px;
+  color: #334155;
+  padding: 2px 0;
+}
+
+.dark .gis-popup-row {
+  color: #d4d4d8;
+}
+
+.gis-popup-cta {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid #e2e8f0;
+  font-size: 11px;
+  font-weight: 600;
+  color: #2563eb;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.dark .gis-popup-cta {
+  border-top-color: #27272a;
+  color: #60a5fa;
+}
+
+/* Desktop DetailDrawer offset for bottom-right map controls */
+.mapboxgl-ctrl-bottom-right {
+  transition: right 200ms ease;
+}
+
+@media (min-width: 1024px) {
+  [data-drawer-open="true"] .mapboxgl-ctrl-bottom-right {
+    right: 444px !important;
+  }
+}
+
+/* WeStyleSelector stacking above MapLegend + mobile clamp */
+.mapboxgl-ctrl-bottom-right:has(.we-style-selector-modal:not(.we-style-selector-hidden)) {
+  z-index: 35 !important;
+}
+
+@media (max-width: 640px) {
+  .we-routing-wrapper,
+  .we-routing-container {
+    width: 100vw !important;
+    max-width: 100vw !important;
+  }
+
+  .we-routing-wrapper.collapsed {
+    transform: translateX(-100%) !important;
+  }
+
+  .we-style-selector-modal {
+    width: calc(100vw - 1.5rem) !important;
+    max-width: 340px !important;
+    right: 0 !important;
+    left: auto !important;
+    bottom: calc(100% + 8px) !important;
+  }
 }
 
 /* WeMap GL JS WeGeoCoder & WeRouting stacking order (above map/controls, below Navbar z-30) */
@@ -284,9 +508,39 @@
   background-color: #27272a;
 }
 
+.dark .we-routing-vehicle-selector .vehicle-btn:not(.active) {
+  filter: brightness(0) invert(0.85);
+}
+
 .dark .we-routing-vehicle-selector .vehicle-btn.active {
   background-color: rgba(59, 130, 246, 0.2);
   border-color: #3b82f6;
+}
+
+.dark .wemap-route-alternate,
+.dark .we-route-item,
+.dark .we-route-instruct-list,
+.dark .we-route-instruct-origin,
+.dark .we-route-instruct-destination {
+  background-color: #18181b;
+  color: #f4f4f5;
+  border-color: #27272a;
+}
+
+.dark .we-route-item.active {
+  background-color: rgba(59, 130, 246, 0.16);
+  border-left-color: #3b82f6;
+}
+
+.dark .we-route-item__btn {
+  background-color: #27272a;
+  color: #93c5fd;
+  border-color: #3f3f46;
+}
+
+.dark .we-route-item__btn:hover {
+  background-color: #3f3f46;
+  color: #bfdbfe;
 }
 
 .dark .we-routing-container .we-routing-add-btn,
@@ -329,4 +583,68 @@
 
 .dark .we-routing-suggestions .we-geocoder-result-item:hover {
   background-color: #27272a;
+}
+
+/* Dark mode contrast for WeStyleSelector & standard Mapbox controls */
+.dark .we-style-selector-modal {
+  background-color: #18181b;
+  color: #f4f4f5;
+  box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.55), 0 0 0 1px #27272a;
+}
+
+.dark .we-style-selector-header {
+  border-bottom-color: #27272a;
+}
+
+.dark .we-style-selector-title {
+  color: #f4f4f5;
+}
+
+.dark .we-style-selector-close {
+  color: #a1a1aa;
+}
+
+.dark .we-style-selector-close:hover {
+  background-color: #27272a;
+  color: #fafafa;
+}
+
+.dark .we-style-selector-item {
+  color: #e4e4e7;
+}
+
+.dark .we-style-selector-item:hover .we-style-selector-item-thumb-wrapper {
+  border-color: #52525b;
+}
+
+.dark .we-style-selector-item-label {
+  color: #e4e4e7;
+}
+
+.dark .mapboxgl-ctrl-group {
+  background-color: #18181b;
+  box-shadow: 0 0 0 1px #27272a;
+}
+
+.dark .mapboxgl-ctrl-group button {
+  background-color: transparent;
+  color: #e4e4e7;
+}
+
+.dark .mapboxgl-ctrl-group button + button {
+  border-top-color: #27272a;
+}
+
+.dark .mapboxgl-ctrl-group button:hover {
+  background-color: #27272a;
+}
+
+.dark .mapboxgl-ctrl-group button .mapboxgl-ctrl-icon {
+  filter: invert(0.9);
+}
+
+.dark .mapboxgl-ctrl-scale {
+  background-color: rgba(24, 24, 27, 0.85);
+  color: #e4e4e7;
+  border-color: #a1a1aa;
 }

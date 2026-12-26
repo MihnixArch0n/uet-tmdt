@@ -21,6 +21,10 @@ import {
   hasWeMapToken,
   resolveMapStyle,
 } from '@/lib/wemap/config';
+import {
+  attachWeMapControlLocalizer,
+  localizeWeMapControls,
+} from '@/lib/wemap/localizeControls';
 import { reverseGeocodeCoordinates } from '@/lib/wemap/reverseGeocode';
 import { createRoutingProvider } from '@/lib/wemap/routing';
 import { useMapStore } from '@/store/useMapStore';
@@ -35,16 +39,54 @@ import { WardBoundaryLayer } from '../layers/WardBoundaryLayer';
 import { WardPopulationLayer } from '../layers/WardPopulationLayer';
 import { LayerControl } from './LayerControl';
 import { MapLegend } from './MapLegend';
-import { isMapAlive, WeMapProvider } from './WeMapContext';
+import { useLayerCountsSync } from './useLayerCountsSync';
+import { isMapAlive, safeAddLayer, WeMapProvider } from './WeMapContext';
 
 const ROUTING_SOURCE_ID = 'wemap-routing';
 const ROUTING_LAYER_ID = 'wemap-route-line';
 const ROUTING_ALT_LAYER_ID = 'wemap-route-line-alt';
 
+const INTERACTIVE_DATA_LAYERS = [
+  'company-clusters',
+  'company-unclustered-circle',
+  'poi-clusters',
+  'poi-unclustered-circle',
+  'roads-arterial',
+  'roads-street',
+  'roads-alley',
+  'ward-population-fill',
+  'ward-population-extrusion',
+  'ward-boundaries-fill',
+  'wemap-route-line',
+  'wemap-route-line-alt',
+] as const;
+
 type WeRoutingInstance = InstanceType<typeof wemapgl.WeRouting>;
+type WeStyleSelectorInstance = InstanceType<typeof wemapgl.WeStyleSelector>;
 type WeRoutingGeocoderOption = NonNullable<
   ConstructorParameters<typeof wemapgl.WeRouting>[0]['geocoder']
 >;
+
+interface RoutingPointState {
+  state: string;
+  query: string;
+  coordinates?: [number, number];
+}
+
+interface WeRoutingInternals {
+  _points?: RoutingPointState[];
+  _from?: RoutingPointState;
+  _fromInput?: HTMLInputElement | null;
+  _ui?: {
+    _syncInput?: (el: HTMLInputElement, point: RoutingPointState) => void;
+  };
+  _renderer?: {
+    _map?: wemapgl.Map;
+    _drawRoute?: (routes: unknown) => void;
+    _updateMarker?: (field: 'from' | 'to', point: RoutingPointState) => void;
+    _onMouseMove?: (e: wemapgl.MapMouseEvent) => void;
+  };
+}
 
 function restoreWeRoutingLayers(map: wemapgl.Map, routing: WeRoutingInstance | null): void {
   if (!routing || !isMapAlive(map)) return;
@@ -82,7 +124,7 @@ function restoreWeRoutingLayers(map: wemapgl.Map, routing: WeRoutingInstance | n
     }
 
     if (!map.getLayer(ROUTING_ALT_LAYER_ID)) {
-      map.addLayer({
+      safeAddLayer(map, {
         id: ROUTING_ALT_LAYER_ID,
         type: 'line',
         source: ROUTING_SOURCE_ID,
@@ -100,7 +142,7 @@ function restoreWeRoutingLayers(map: wemapgl.Map, routing: WeRoutingInstance | n
     }
 
     if (!map.getLayer(ROUTING_LAYER_ID)) {
-      map.addLayer({
+      safeAddLayer(map, {
         id: ROUTING_LAYER_ID,
         type: 'line',
         source: ROUTING_SOURCE_ID,
@@ -126,6 +168,7 @@ export default function BaseMap() {
   const mapRef = useRef<wemapgl.Map | null>(null);
   const geocoderRef = useRef<InstanceType<typeof wemapgl.WeGeocoder> | null>(null);
   const routingRef = useRef<WeRoutingInstance | null>(null);
+  const styleSelectorRef = useRef<WeStyleSelectorInstance | null>(null);
   const isMountedRef = useRef(true);
   const clickSeqRef = useRef<{ A: number; B: number }>({ A: 0, B: 0 });
   const reverseAbortRef = useRef<{
@@ -163,6 +206,8 @@ export default function BaseMap() {
   const clearRoutingCommand = useMapStore((s) => s.clearRoutingCommand);
   const isSiteSelectionActive = useMapStore((s) => s.isSiteSelectionActive);
   const setSiteSelectionActive = useMapStore((s) => s.setSiteSelectionActive);
+  const hasSelectedEntity = useMapStore((s) => s.selectedEntity !== null);
+  const isRoutingOpen = useMapStore((s) => s.isRoutingOpen);
   const isCompareMode = useSiteScoringStore((s) => s.isCompareMode);
   const activeCompareSlot = useSiteScoringStore((s) => s.activeCompareSlot);
   const setActiveCompareSlot = useSiteScoringStore((s) => s.setActiveCompareSlot);
@@ -170,6 +215,9 @@ export default function BaseMap() {
   const hasSiteB = useSiteScoringStore((s) => s.siteB !== null);
 
   const { t } = useTranslation();
+
+  // Keep LayerControl badge counts synced across filter changes even when layers are off
+  useLayerCountsSync();
 
   // Track mount lifecycle
   useEffect(() => {
@@ -218,12 +266,31 @@ export default function BaseMap() {
     map.addControl(geocoder, 'top-left');
     geocoderRef.current = geocoder;
 
-    // Guard WeGeoCoder map-click handler so Site Selection clicks do not trigger reverse-geocode popups
+    // Guard WeGeoCoder map-click handler so Site Selection & interactive data layer clicks never fire a competing place card
     const originalOnMapClick = (
       geocoder as unknown as { _onMapClick?: (e: wemapgl.MapMouseEvent) => void }
     )._onMapClick;
     const guardedGeocoderClick = (e: wemapgl.MapMouseEvent) => {
       if (useMapStore.getState().isSiteSelectionActive) return;
+      if (isMapAlive(map)) {
+        const activeLayers = INTERACTIVE_DATA_LAYERS.filter((layerId) => {
+          try {
+            return Boolean(map.getLayer(layerId));
+          } catch {
+            return false;
+          }
+        });
+        if (activeLayers.length > 0) {
+          try {
+            const hits = map.queryRenderedFeatures(e.point, {
+              layers: activeLayers,
+            });
+            if (hits && hits.length > 0) return;
+          } catch {
+            // Fall through if style is transitioning
+          }
+        }
+      }
       originalOnMapClick?.(e);
     };
     if (originalOnMapClick) {
@@ -246,13 +313,71 @@ export default function BaseMap() {
     routingRef.current = routing;
     useMapStore.getState().setRoutingOpen(false);
 
+    // Patch WeRouting internals: responsive fitBounds padding & crosshair guard during Site Selection
+    const routingInternals = routing as unknown as WeRoutingInternals;
+    const routingRenderer = routingInternals._renderer;
+    const originalDrawRoute = routingRenderer?._drawRoute?.bind(routingRenderer);
+    if (routingRenderer && originalDrawRoute) {
+      routingRenderer._drawRoute = (routes: unknown) => {
+        const targetMap = routingRenderer._map ?? map;
+        const originalFitBounds = targetMap.fitBounds.bind(targetMap);
+        targetMap.fitBounds = ((bounds, options) => {
+          const viewportWidth =
+            typeof window !== 'undefined' ? window.innerWidth : 1280;
+          const hasDrawer = useMapStore.getState().selectedEntity !== null;
+          const responsivePadding = {
+            top: 80,
+            bottom: 80,
+            left: viewportWidth >= 1024 ? 470 : 32,
+            right: hasDrawer && viewportWidth >= 1024 ? 450 : 48,
+          };
+          return originalFitBounds(bounds, {
+            ...(options ?? {}),
+            padding: responsivePadding,
+            maxZoom: 15.5,
+          });
+        }) as wemapgl.Map['fitBounds'];
+        try {
+          return originalDrawRoute(routes);
+        } finally {
+          targetMap.fitBounds = originalFitBounds;
+        }
+      };
+    }
+
+    const originalRoutingMouseMove = routingRenderer?._onMouseMove;
+    const guardedRoutingMouseMove = (e: wemapgl.MapMouseEvent) => {
+      if (useMapStore.getState().isSiteSelectionActive) return;
+      originalRoutingMouseMove?.(e);
+    };
+    if (routingRenderer && originalRoutingMouseMove) {
+      map.off('mousemove', originalRoutingMouseMove);
+      routingRenderer._onMouseMove = guardedRoutingMouseMove;
+      map.on('mousemove', guardedRoutingMouseMove);
+    }
+
     const handleRoutingShow = () => useMapStore.getState().setRoutingOpen(true);
     const handleRoutingHide = () => {
       useMapStore.getState().setRoutingOpen(false);
       setShowNoOriginHint(false);
     };
+    const handleRouteReady = () => {
+      setShowNoOriginHint(false);
+    };
     routing.on('show', handleRoutingShow);
     routing.on('hide', handleRoutingHide);
+    routing.on('route:ready', handleRouteReady);
+
+    const handleOriginInput = (e: Event) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        target.closest('.we-routing-container .input-fields .input-wrapper:first-child input')
+      ) {
+        setShowNoOriginHint(false);
+      }
+    };
+    container.addEventListener('input', handleOriginInput);
 
     const styleSelector = new wemapgl.WeStyleSelector({
       selectedId: initialStyle.id,
@@ -269,6 +394,13 @@ export default function BaseMap() {
       }
     });
     map.addControl(styleSelector, 'bottom-right');
+    styleSelectorRef.current = styleSelector;
+
+    // Localize hardcoded Vietnamese DOM inside WeRouting & WeStyleSelector
+    const detachLocalizer = attachWeMapControlLocalizer(
+      container,
+      () => useMapStore.getState().language,
+    );
 
     map.addControl(
       new wemapgl.GeolocateControl({
@@ -336,7 +468,31 @@ export default function BaseMap() {
           !useMapStore.getState().isSiteSelectionActive,
       })
         .then((result) => {
-          if (!result) return;
+          if (!result) {
+            if (isMountedRef.current && requestId === clickSeqRef.current[targetSlot]) {
+              const latestScoring = useSiteScoringStore.getState();
+              const currentSite =
+                targetSlot === 'A' ? latestScoring.siteA : latestScoring.siteB;
+              if (!currentSite) {
+                latestScoring.setSlotAddress(targetSlot, 'idle', null);
+              } else if (resolvedReverse) {
+                latestScoring.setSlotAddress(
+                  targetSlot,
+                  resolvedReverse.status,
+                  resolvedReverse.address,
+                  currentSite.center,
+                );
+              } else {
+                latestScoring.setSlotAddress(
+                  targetSlot,
+                  'fallback',
+                  null,
+                  currentSite.center,
+                );
+              }
+            }
+            return;
+          }
           if (!isMountedRef.current || requestId !== clickSeqRef.current[targetSlot]) {
             return;
           }
@@ -362,6 +518,28 @@ export default function BaseMap() {
         })
         .catch((err) => {
           console.error('Failed to evaluate candidate site:', err);
+          if (isMountedRef.current && requestId === clickSeqRef.current[targetSlot]) {
+            const latestScoring = useSiteScoringStore.getState();
+            const currentSite =
+              targetSlot === 'A' ? latestScoring.siteA : latestScoring.siteB;
+            if (!currentSite) {
+              latestScoring.setSlotAddress(targetSlot, 'idle', null);
+            } else if (resolvedReverse) {
+              latestScoring.setSlotAddress(
+                targetSlot,
+                resolvedReverse.status,
+                resolvedReverse.address,
+                currentSite.center,
+              );
+            } else {
+              latestScoring.setSlotAddress(
+                targetSlot,
+                'fallback',
+                null,
+                currentSite.center,
+              );
+            }
+          }
         });
 
       void reverseGeocodeCoordinates([lng, lat], {
@@ -405,10 +583,17 @@ export default function BaseMap() {
       reverseAborts.B?.abort();
       reverseAborts.A = null;
       reverseAborts.B = null;
+      detachLocalizer();
+      container.removeEventListener('input', handleOriginInput);
       routing.off('show', handleRoutingShow);
       routing.off('hide', handleRoutingHide);
+      routing.off('route:ready', handleRouteReady);
+      if (routingRenderer && originalRoutingMouseMove) {
+        map.off('mousemove', guardedRoutingMouseMove);
+      }
       routingRef.current = null;
       geocoderRef.current = null;
+      styleSelectorRef.current = null;
       if (originalOnMapClick) {
         map.off('click', guardedGeocoderClick);
       }
@@ -422,6 +607,13 @@ export default function BaseMap() {
     };
   }, []);
 
+  // Re-restore WeRouting route layers after any style switch completes
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !isLoaded || !isMapAlive(map)) return;
+    restoreWeRoutingLayers(map, routingRef.current);
+  }, [styleVersion, isLoaded]);
+
   // Switch basemap style smoothly when app theme actually changes (never on initial load)
   useEffect(() => {
     if (!didMountThemeRef.current) {
@@ -434,6 +626,14 @@ export default function BaseMap() {
     if (!map || !isLoaded || !isMapAlive(map)) return;
     lastThemeRef.current = theme;
     const nextStyle = resolveMapStyle(theme, hasWeMapToken());
+    const styleSelector = styleSelectorRef.current as unknown as {
+      _selectedId?: string;
+      renderStyles?: () => void;
+    } | null;
+    if (styleSelector) {
+      styleSelector._selectedId = nextStyle.id;
+      styleSelector.renderStyles?.();
+    }
     map.setStyle(
       nextStyle.url,
       { diff: false } as Parameters<wemapgl.Map['setStyle']>[1],
@@ -496,6 +696,8 @@ export default function BaseMap() {
         // Ignore transient errors if WeGeocoder internals differ
       }
     }
+
+    localizeWeMapControls(containerRef.current, language);
   }, [language, isLoaded]);
 
   // Abort any in-flight reverse-geocode request when its site slot is cleared
@@ -568,7 +770,36 @@ export default function BaseMap() {
       }
     } else if (routingCommand.type === 'route') {
       routing.show();
-      if (routingCommand.origin) {
+      if (routingCommand.origin && routingCommand.destination) {
+        // Populate origin directly without invoking `_tryRoute()` twice
+        const originLabel =
+          routingCommand.origin.label ||
+          `${routingCommand.origin.coords[0].toFixed(6)}, ${routingCommand.origin.coords[1].toFixed(6)}`;
+        const originPoint: RoutingPointState = {
+          state: 'selected',
+          query: originLabel,
+          coordinates: routingCommand.origin.coords,
+        };
+        const internals = routing as unknown as WeRoutingInternals;
+        if (Array.isArray(internals._points)) {
+          internals._points[0] = originPoint;
+        } else {
+          internals._from = originPoint;
+        }
+        const fromInput = internals._fromInput;
+        if (fromInput && internals._ui?._syncInput) {
+          internals._ui._syncInput(fromInput, originPoint);
+        }
+        internals._renderer?._updateMarker?.('from', originPoint);
+
+        queueMicrotask(() => {
+          if (isMountedRef.current) setShowNoOriginHint(false);
+        });
+        routing.setDestination(
+          routingCommand.destination.coords,
+          routingCommand.destination.label,
+        );
+      } else if (routingCommand.origin) {
         routing.setOrigin(routingCommand.origin.coords, routingCommand.origin.label);
         queueMicrotask(() => {
           if (isMountedRef.current) setShowNoOriginHint(false);
@@ -579,8 +810,6 @@ export default function BaseMap() {
             setShowNoOriginHint(true);
           }
         });
-      }
-      if (routingCommand.destination) {
         routing.setDestination(
           routingCommand.destination.coords,
           routingCommand.destination.label,
@@ -620,7 +849,10 @@ export default function BaseMap() {
   }, [isSiteSelectionActive, isLoaded]);
 
   return (
-    <div className="relative w-full h-full">
+    <div
+      className="relative w-full h-full"
+      data-drawer-open={hasSelectedEntity ? 'true' : undefined}
+    >
       <div ref={containerRef} className="w-full h-full" />
 
       <WeMapProvider
@@ -665,13 +897,21 @@ export default function BaseMap() {
         </div>
       )}
 
-      {/* Floating Layer Control (Top-Right) */}
-      <div className="absolute top-4 right-4 z-10">
+      {/* Floating Layer Control (Top-Right, shifts left when Desktop DetailDrawer is open) */}
+      <div
+        className={`absolute top-4 right-4 z-10 transition-all duration-200 ${
+          hasSelectedEntity ? 'lg:right-[444px]' : ''
+        }`}
+      >
         <LayerControl />
       </div>
 
-      {/* Dynamic Map Legend (Bottom-Left) */}
-      <div className="absolute bottom-10 left-4 z-10 transition-all">
+      {/* Dynamic Map Legend (Bottom-Left, clears ScaleControl and WeRouting) */}
+      <div
+        className={`absolute bottom-12 left-3 z-10 transition-all duration-200 ${
+          isRoutingOpen ? 'hidden xl:block xl:left-[466px]' : ''
+        }`}
+      >
         <MapLegend />
       </div>
 
@@ -700,9 +940,9 @@ export default function BaseMap() {
         isCompareMode ? (
           <div
             data-testid="site-compare-banner"
-            className={`absolute top-4 left-1/2 -translate-x-1/2 z-20 text-white px-3 py-1.5 rounded-full shadow-lg text-xs sm:text-sm font-medium flex items-center gap-2 transition-colors ${
-              activeCompareSlot === 'A' ? 'bg-amber-600' : 'bg-violet-600'
-            }`}
+            className={`absolute top-4 left-1/2 -translate-x-1/2 z-20 text-white px-3 py-1.5 rounded-full shadow-lg text-xs sm:text-sm font-medium flex items-center gap-2 transition-all duration-200 ${
+              isRoutingOpen ? 'lg:left-[calc(50%+225px)]' : ''
+            } ${activeCompareSlot === 'A' ? 'bg-amber-600' : 'bg-violet-600'}`}
           >
             <div className="flex items-center gap-1 bg-black/20 rounded-full p-0.5">
               <button
@@ -742,7 +982,11 @@ export default function BaseMap() {
             </button>
           </div>
         ) : (
-          <div className="absolute top-4 left-1/2 -translate-x-1/2 z-20 bg-amber-500 text-white px-4 py-2 rounded-full shadow-lg text-sm font-medium flex items-center gap-3">
+          <div
+            className={`absolute top-4 left-1/2 -translate-x-1/2 z-20 bg-amber-500 text-white px-4 py-2 rounded-full shadow-lg text-sm font-medium flex items-center gap-3 transition-all duration-200 ${
+              isRoutingOpen ? 'lg:left-[calc(50%+225px)]' : ''
+            }`}
+          >
             <span>{t.site.activeHint}</span>
             <button
               type="button"

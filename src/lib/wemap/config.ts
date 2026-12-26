@@ -176,17 +176,19 @@ function makeSvgThumb(
   label: string,
   labelColor: string,
 ): string {
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="64" viewBox="0 0 96 64">
-    <rect width="96" height="64" fill="${bg}"/>
-    <path d="M0 44 Q24 38 44 48 T96 42 L96 64 L0 64 Z" fill="${water}"/>
-    <rect x="6" y="8" width="22" height="18" rx="4" fill="${park}"/>
-    <rect x="64" y="10" width="24" height="16" rx="4" fill="${park}"/>
-    <path d="M0 24 L96 18" stroke="${roadSecondary}" stroke-width="2.5" fill="none"/>
-    <path d="M20 0 L38 64" stroke="${roadSecondary}" stroke-width="2" fill="none"/>
-    <path d="M0 36 L52 26 L96 32" stroke="${roadPrimary}" stroke-width="3.2" fill="none"/>
-    <path d="M58 0 L50 64" stroke="${roadPrimary}" stroke-width="2.4" fill="none"/>
-    <rect x="6" y="44" width="${Math.max(40, label.length * 6.5 + 10)}" height="14" rx="3" fill="${bg}" fill-opacity="0.88"/>
-    <text x="11" y="54" font-family="system-ui, sans-serif" font-size="9" font-weight="700" fill="${labelColor}">${label}</text>
+  const pillWidth = Math.min(72, Math.max(40, label.length * 6.5 + 14));
+  const pillX = (80 - pillWidth) / 2;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="80" height="80" viewBox="0 0 80 80">
+    <rect width="80" height="80" fill="${bg}"/>
+    <path d="M0 52 Q20 44 40 54 T80 48 L80 80 L0 80 Z" fill="${water}"/>
+    <rect x="6" y="8" width="20" height="18" rx="4" fill="${park}"/>
+    <rect x="52" y="10" width="22" height="16" rx="4" fill="${park}"/>
+    <path d="M0 28 L80 20" stroke="${roadSecondary}" stroke-width="2.5" fill="none"/>
+    <path d="M18 0 L34 80" stroke="${roadSecondary}" stroke-width="2" fill="none"/>
+    <path d="M0 42 L44 30 L80 38" stroke="${roadPrimary}" stroke-width="3.2" fill="none"/>
+    <path d="M52 0 L42 80" stroke="${roadPrimary}" stroke-width="2.4" fill="none"/>
+    <rect x="${pillX}" y="58" width="${pillWidth}" height="15" rx="4" fill="${bg}" fill-opacity="0.92"/>
+    <text x="40" y="69" text-anchor="middle" font-family="system-ui, sans-serif" font-size="9.5" font-weight="700" fill="${labelColor}">${label}</text>
   </svg>`;
   return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
 }

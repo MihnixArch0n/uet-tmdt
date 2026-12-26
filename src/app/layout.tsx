@@ -13,7 +13,7 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Bản Đồ Số TMĐT - E-Commerce Market Intelligence GIS",
+  title: "AtlasIQ — Phân tích Thị trường GIS Thành phố Huế",
   description: "Hệ thống phân tích thị trường & khách hàng thương mại điện tử dựa trên bản đồ số",
 };
 

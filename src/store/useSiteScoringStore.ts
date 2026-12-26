@@ -171,17 +171,25 @@ export const useSiteScoringStore = create<SiteScoringStore>((set, get) => ({
 
   setSlotAddress: (slot, status, text, expectedCenter) =>
     set((state) => {
+      let targetSlot: SiteSlot = slot;
       if (expectedCenter) {
-        const currentSite = slot === 'A' ? state.siteA : state.siteB;
-        if (
-          !currentSite ||
-          currentSite.center[0] !== expectedCenter[0] ||
-          currentSite.center[1] !== expectedCenter[1]
-        ) {
-          return state;
+        const matchesCenter = (site: ConcentricSiteAnalysisResult | null) =>
+          Boolean(
+            site &&
+              site.center[0] === expectedCenter[0] &&
+              site.center[1] === expectedCenter[1],
+          );
+        const primarySite = slot === 'A' ? state.siteA : state.siteB;
+        if (!matchesCenter(primarySite)) {
+          const otherSlot: SiteSlot = slot === 'A' ? 'B' : 'A';
+          const otherSite = otherSlot === 'A' ? state.siteA : state.siteB;
+          if (!matchesCenter(otherSite)) {
+            return state;
+          }
+          targetSlot = otherSlot;
         }
       }
-      return slot === 'A'
+      return targetSlot === 'A'
         ? { addressA: { status, text } }
         : { addressB: { status, text } };
     }),

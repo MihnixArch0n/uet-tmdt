@@ -73,7 +73,70 @@ export const CANONICAL_LAYER_ORDER = [
   'site-buffer-b-rings-line',
   'site-buffer-b-pin-halo',
   'site-buffer-b-pin-core',
+  // Overlay: WeRouting route lines
+  'wemap-route-line-alt',
+  'wemap-route-line',
 ] as const;
+
+const BOLD_FONT_RE = /bold|semibold|medium/i;
+const REGULAR_FONT_RE = /regular|book|normal/i;
+const NON_REGULAR_FONT_RE = /bold|semibold|medium|italic|oblique/i;
+
+function isStringArray(value: unknown): value is string[] {
+  return (
+    Array.isArray(value) &&
+    value.length > 0 &&
+    value.every((entry) => typeof entry === 'string' && entry.length > 0)
+  );
+}
+
+/**
+ * Resolves a glyph-safe `text-font` stack from the active basemap style so
+ * symbol layers never request missing fonts like `Arial Unicode MS Bold`
+ * (which return HTTP 400 on `apis.wemap.asia`).
+ */
+export function resolveMapTextFont(
+  map: wemapgl.Map,
+  weight: 'regular' | 'bold' = 'regular',
+): string[] {
+  const fallback = weight === 'bold' ? ['Open Sans Bold'] : ['Open Sans Regular'];
+  try {
+    const layers = map.getStyle()?.layers;
+    if (!Array.isArray(layers)) return fallback;
+
+    const candidates: string[][] = [];
+    for (const layer of layers) {
+      if (layer.type !== 'symbol') continue;
+      const textFont = (layer.layout as Record<string, unknown> | undefined)?.['text-font'];
+      if (isStringArray(textFont)) {
+        candidates.push(textFont);
+      }
+    }
+
+    if (candidates.length === 0) return fallback;
+
+    if (weight === 'bold') {
+      const boldMatch = candidates.find((stack) =>
+        stack.some((name) => BOLD_FONT_RE.test(name)),
+      );
+      if (boldMatch) return [...boldMatch];
+    } else {
+      const explicitRegular = candidates.find((stack) =>
+        stack.some((name) => REGULAR_FONT_RE.test(name)),
+      );
+      if (explicitRegular) return [...explicitRegular];
+
+      const nonBold = candidates.find((stack) =>
+        stack.every((name) => !NON_REGULAR_FONT_RE.test(name)),
+      );
+      if (nonBold) return [...nonBold];
+    }
+
+    return [...candidates[0]];
+  } catch {
+    return fallback;
+  }
+}
 
 export function isMapAlive(map: wemapgl.Map | null | undefined): map is wemapgl.Map {
   if (!map) return false;

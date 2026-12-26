@@ -33,6 +33,7 @@ function resetStore() {
     siteRadiusKm: 3,
     siteAnalysisResult: null,
     isAiModalOpen: false,
+    activeNavbarPopover: 'none',
   });
 }
 
@@ -198,5 +199,15 @@ describe('useMapStore — 6-layer independent visibility & state', () => {
     assert.equal(useMapStore.getState().layerCounts, ref1);
     useMapStore.getState().setLayerCount('pois', 220);
     assert.equal(useMapStore.getState().layerCounts.pois, 220);
+  });
+
+  it('tracks mutually exclusive activeNavbarPopover state', () => {
+    assert.equal(useMapStore.getState().activeNavbarPopover, 'none');
+    useMapStore.getState().setActiveNavbarPopover('filter');
+    assert.equal(useMapStore.getState().activeNavbarPopover, 'filter');
+    useMapStore.getState().setActiveNavbarPopover('site');
+    assert.equal(useMapStore.getState().activeNavbarPopover, 'site');
+    useMapStore.getState().setActiveNavbarPopover('none');
+    assert.equal(useMapStore.getState().activeNavbarPopover, 'none');
   });
 });

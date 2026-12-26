@@ -267,14 +267,30 @@ describe('useSiteScoringStore — dual-slot comparison & address state', () => {
       text: 'Addr A',
     });
 
-    // After swapSites, stale write targeting old centerA on slot A is ignored
+    // After swapSites, a late write targeting old centerA on slot A is redirected to slot B (which now holds centerA)
     useSiteScoringStore.getState().swapSites();
     useSiteScoringStore
       .getState()
-      .setSlotAddress('A', 'resolved', 'Stale Addr A', centerA);
+      .setSlotAddress('A', 'resolved', 'Late Addr A', centerA);
     assert.deepEqual(useSiteScoringStore.getState().addressA, {
       status: 'idle',
       text: null,
+    });
+    assert.deepEqual(useSiteScoringStore.getState().addressB, {
+      status: 'resolved',
+      text: 'Late Addr A',
+    });
+    // Write targeting an unknown center is ignored completely
+    useSiteScoringStore
+      .getState()
+      .setSlotAddress('A', 'resolved', 'Unknown Center', [100, 10]);
+    assert.deepEqual(useSiteScoringStore.getState().addressA, {
+      status: 'idle',
+      text: null,
+    });
+    assert.deepEqual(useSiteScoringStore.getState().addressB, {
+      status: 'resolved',
+      text: 'Late Addr A',
     });
     // Matching new center on slot A (centerB) applies
     useSiteScoringStore
