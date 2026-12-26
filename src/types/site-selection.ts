@@ -76,7 +76,7 @@ export interface RingBreakdown {
 
 export interface NormalizedSiteFactors {
   rawAdjustedPopulation: number;
-  rawAdjustedBusiness: number;
+  rawAdjustedBusiness: number; // decayed companies per km² across the 3km buffer
   rawAdjustedLogistics: number;
   rawAdjustedCompetition: number;
   dNorm: number; // [0, 100]
@@ -117,7 +117,7 @@ export const SITE_EVALUATION_RADIUS_KM = 3;
  */
 export const SITE_SCORING_BOUNDS = {
   population: { min: 5_000, max: 120_000 },
-  businessDensity: { min: 0, max: 15 },
+  businessDensity: { min: 0, max: 8 },
   logistics: { min: 0, max: 6 },
   competition: { min: 0, max: 8 },
 } as const;

@@ -795,6 +795,8 @@ export function analyzeSiteBuffer(
     rings[1].companyCount * rings[1].decayBusinessWeight +
     rings[2].companyCount * rings[2].decayBusinessWeight;
 
+  const decayedBusinessDensity = rawAdjustedBusiness / TOTAL_BUFFER_AREA_KM2;
+
   const rawAdjustedLogistics =
     rings[0].logisticsCount * rings[0].decayLogisticsWeight +
     rings[1].logisticsCount * rings[1].decayLogisticsWeight +
@@ -807,7 +809,7 @@ export function analyzeSiteBuffer(
 
   const normalized: NormalizedSiteFactors = {
     rawAdjustedPopulation: Number(rawAdjustedPopulation.toFixed(2)),
-    rawAdjustedBusiness: Number(rawAdjustedBusiness.toFixed(2)),
+    rawAdjustedBusiness: Number(decayedBusinessDensity.toFixed(4)),
     rawAdjustedLogistics: Number(rawAdjustedLogistics.toFixed(2)),
     rawAdjustedCompetition: Number(rawAdjustedCompetition.toFixed(2)),
     dNorm: Number(
@@ -819,7 +821,7 @@ export function analyzeSiteBuffer(
     ),
     bNorm: Number(
       minMaxNormalize(
-        rawAdjustedBusiness,
+        decayedBusinessDensity,
         SITE_SCORING_BOUNDS.businessDensity.min,
         SITE_SCORING_BOUNDS.businessDensity.max,
       ).toFixed(2),

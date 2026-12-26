@@ -296,49 +296,51 @@ export function SiteSlotDetailsCard({
           <span className="text-[11px] font-semibold text-zinc-600 dark:text-zinc-300 block">
             {copy.ringBreakdownTitle}
           </span>
-          <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 overflow-hidden text-[10px]">
-            <div className="grid grid-cols-6 bg-zinc-100/80 dark:bg-zinc-800/80 px-2 py-1.5 font-semibold text-zinc-600 dark:text-zinc-300">
-              <span>{copy.ringHeaders.ring}</span>
-              <span className="text-right">{copy.ringHeaders.population}</span>
-              <span className="text-right">{copy.ringHeaders.companies}</span>
-              <span className="text-right">{copy.ringHeaders.roads}</span>
-              <span className="text-right">{copy.ringHeaders.logistics}</span>
-              <span className="text-right">{copy.ringHeaders.retail}</span>
-            </div>
-            {result.rings.map((ring) => (
-              <div
-                key={ring.ring}
-                className="grid grid-cols-6 px-2 py-1.5 border-t border-zinc-100 dark:border-zinc-800/80 text-zinc-700 dark:text-zinc-300 items-center"
-              >
-                <span className="font-medium flex items-center gap-1 whitespace-nowrap">
-                  <span
-                    className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                      ring.ring === 1
-                        ? 'bg-emerald-500'
-                        : ring.ring === 2
-                          ? 'bg-amber-500'
-                          : 'bg-blue-500'
-                    }`}
-                  />
-                  {copy.ringShort[ring.ring]}
-                </span>
-                <span className="text-right tabular-nums">
-                  {ring.estimatedPopulation.toLocaleString(numberLocale)}
-                </span>
-                <span className="text-right tabular-nums font-medium text-indigo-600 dark:text-indigo-400">
-                  {ring.companyCount}
-                </span>
-                <span className="text-right tabular-nums font-medium text-sky-600 dark:text-sky-400">
-                  {ring.roadLengthKm.toFixed(1)}
-                </span>
-                <span className="text-right tabular-nums font-medium text-orange-600 dark:text-orange-400">
-                  {ring.logisticsCount}
-                </span>
-                <span className="text-right tabular-nums font-medium text-rose-600 dark:text-rose-400">
-                  {ring.competitorCount}
-                </span>
+          <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 overflow-x-auto text-[10px]">
+            <div className="min-w-[21rem]">
+              <div className="grid grid-cols-6 bg-zinc-100/80 dark:bg-zinc-800/80 px-2 py-1.5 font-semibold text-zinc-600 dark:text-zinc-300">
+                <span>{copy.ringHeaders.ring}</span>
+                <span className="text-right">{copy.ringHeaders.population}</span>
+                <span className="text-right">{copy.ringHeaders.companies}</span>
+                <span className="text-right">{copy.ringHeaders.roads}</span>
+                <span className="text-right">{copy.ringHeaders.logistics}</span>
+                <span className="text-right">{copy.ringHeaders.retail}</span>
               </div>
-            ))}
+              {result.rings.map((ring) => (
+                <div
+                  key={ring.ring}
+                  className="grid grid-cols-6 px-2 py-1.5 border-t border-zinc-100 dark:border-zinc-800/80 text-zinc-700 dark:text-zinc-300 items-center"
+                >
+                  <span className="font-medium flex items-center gap-1 whitespace-nowrap">
+                    <span
+                      className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                        ring.ring === 1
+                          ? 'bg-emerald-500'
+                          : ring.ring === 2
+                            ? 'bg-amber-500'
+                            : 'bg-blue-500'
+                      }`}
+                    />
+                    {copy.ringShort[ring.ring]}
+                  </span>
+                  <span className="text-right tabular-nums">
+                    {ring.estimatedPopulation.toLocaleString(numberLocale)}
+                  </span>
+                  <span className="text-right tabular-nums font-medium text-indigo-600 dark:text-indigo-400">
+                    {ring.companyCount}
+                  </span>
+                  <span className="text-right tabular-nums font-medium text-sky-600 dark:text-sky-400">
+                    {ring.roadLengthKm.toFixed(1)}
+                  </span>
+                  <span className="text-right tabular-nums font-medium text-orange-600 dark:text-orange-400">
+                    {ring.logisticsCount}
+                  </span>
+                  <span className="text-right tabular-nums font-medium text-rose-600 dark:text-rose-400">
+                    {ring.competitorCount}
+                  </span>
+                </div>
+              ))}
+            </div>
           </div>
         </div>
       )}

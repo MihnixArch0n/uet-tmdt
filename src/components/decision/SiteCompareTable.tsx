@@ -364,8 +364,8 @@ export function SiteCompareTable({
             )}
           </div>
 
-          <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 overflow-hidden text-[11px]">
-            <table className="w-full border-collapse">
+          <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 overflow-x-auto text-[11px]">
+            <table className="w-full min-w-[20rem] border-collapse">
               <thead>
                 <tr className="bg-zinc-100/90 dark:bg-zinc-800/90 text-[10px] font-semibold text-zinc-600 dark:text-zinc-300">
                   <th className="py-1.5 px-2 text-left font-semibold">

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   GitCompareArrows,
   RotateCcw,
@@ -49,6 +49,8 @@ export function SiteSelectionTool() {
   const setSiteSelectionActive = useMapStore((s) => s.setSiteSelectionActive);
   const siteAnalysisResult = useMapStore((s) => s.siteAnalysisResult);
   const setAiModalOpen = useMapStore((s) => s.setAiModalOpen);
+  const activeNavbarPopover = useMapStore((s) => s.activeNavbarPopover);
+  const setActiveNavbarPopover = useMapStore((s) => s.setActiveNavbarPopover);
   const flyTo = useMapStore((s) => s.flyTo);
   const fitBounds = useMapStore((s) => s.fitBounds);
   const dispatchRoutingCommand = useMapStore((s) => s.dispatchRoutingCommand);
@@ -70,13 +72,92 @@ export function SiteSelectionTool() {
   const clearSiteAnalysis = useSiteScoringStore((s) => s.clearSiteAnalysis);
 
   const [compareTab, setCompareTab] = useState<'overview' | 'A' | 'B'>('overview');
+  const containerRef = useRef<HTMLDivElement>(null);
 
   const { t, language } = useTranslation();
   const locale = language === 'en' ? 'en' : 'vi';
   const copy = t.site.panel;
 
-  const isPanelOpen = Boolean(siteAnalysisResult || isCompareMode);
+  const hasAnyResult = Boolean(siteAnalysisResult || isCompareMode);
+  const isPopoverOpen = activeNavbarPopover === 'site' && hasAnyResult;
   const activeResult = siteAnalysisResult ? detailedResult : null;
+
+  // Auto-open site popover when a site is newly evaluated or Compare mode is entered.
+  // Keyed on coordinates so recomputes (sliders / locale changes) do not reopen a dismissed popover.
+  const prevSiteAKeyRef = useRef<string | null>(
+    siteA ? `${siteA.center[0]},${siteA.center[1]}` : null,
+  );
+  const prevSiteBKeyRef = useRef<string | null>(
+    siteB ? `${siteB.center[0]},${siteB.center[1]}` : null,
+  );
+  const prevSummaryKeyRef = useRef<string | null>(
+    siteAnalysisResult
+      ? `${siteAnalysisResult.center[0]},${siteAnalysisResult.center[1]}`
+      : null,
+  );
+  const prevCompareModeRef = useRef<boolean>(isCompareMode);
+
+  useEffect(() => {
+    const nextAKey = siteA ? `${siteA.center[0]},${siteA.center[1]}` : null;
+    const nextBKey = siteB ? `${siteB.center[0]},${siteB.center[1]}` : null;
+    const nextSummaryKey = siteAnalysisResult
+      ? `${siteAnalysisResult.center[0]},${siteAnalysisResult.center[1]}`
+      : null;
+
+    const aChanged = nextAKey !== null && nextAKey !== prevSiteAKeyRef.current;
+    const bChanged = nextBKey !== null && nextBKey !== prevSiteBKeyRef.current;
+    const summaryChanged =
+      nextSummaryKey !== null && nextSummaryKey !== prevSummaryKeyRef.current;
+    const enteredCompare = isCompareMode && !prevCompareModeRef.current;
+
+    prevSiteAKeyRef.current = nextAKey;
+    prevSiteBKeyRef.current = nextBKey;
+    prevSummaryKeyRef.current = nextSummaryKey;
+    prevCompareModeRef.current = isCompareMode;
+
+    if (aChanged || bChanged || summaryChanged || enteredCompare) {
+      setActiveNavbarPopover('site');
+    }
+  }, [siteA, siteB, siteAnalysisResult, isCompareMode, setActiveNavbarPopover]);
+
+  // Re-localize recommendations immediately on VI <-> EN switch when any site exists
+  const prevLocaleRef = useRef<'vi' | 'en'>(locale);
+  useEffect(() => {
+    if (prevLocaleRef.current === locale) return;
+    prevLocaleRef.current = locale;
+    const { siteA: currentA, siteB: currentB, weights: currentWeights } =
+      useSiteScoringStore.getState();
+    if (currentA || currentB) {
+      recomputeAllSites(currentWeights, locale);
+    }
+  }, [locale, recomputeAllSites]);
+
+  // Dismiss popover on Escape (keeping siteA/siteB) or outside click when not actively picking on map
+  useEffect(() => {
+    if (!isPopoverOpen) return;
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (useMapStore.getState().isAiModalOpen) return;
+      setActiveNavbarPopover('none');
+    };
+
+    const handleClickOutside = (e: MouseEvent) => {
+      if (useMapStore.getState().isSiteSelectionActive) return;
+      const target = e.target as Element | null;
+      if (!target) return;
+      if (containerRef.current?.contains(target)) return;
+      if (target.closest?.('.we-routing-wrapper')) return;
+      setActiveNavbarPopover('none');
+    };
+
+    document.addEventListener('keydown', handleKeyDown);
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => {
+      document.removeEventListener('keydown', handleKeyDown);
+      document.removeEventListener('mousedown', handleClickOutside);
+    };
+  }, [isPopoverOpen, setActiveNavbarPopover]);
 
   const handlePresetClick = (presetId: Exclude<SitePresetId, 'custom'>) => {
     recomputeAllSites(SITE_WEIGHT_PRESETS[presetId], locale, presetId);
@@ -96,7 +177,30 @@ export function SiteSelectionTool() {
   const handleStartCompare = () => {
     startCompareMode();
     setCompareTab('overview');
+    setActiveNavbarPopover('site');
     setSiteSelectionActive(true);
+  };
+
+  const handleClearSiteAnalysis = () => {
+    clearSiteAnalysis();
+    if (activeNavbarPopover === 'site') {
+      setActiveNavbarPopover('none');
+    }
+  };
+
+  const handleToggleButtonClick = () => {
+    if (!isPopoverOpen && hasAnyResult) {
+      setActiveNavbarPopover('site');
+      return;
+    }
+    setSiteSelectionActive(!isSiteSelectionActive);
+  };
+
+  const handleOpenAiConsultant = () => {
+    setAiModalOpen(true);
+    if (typeof window !== 'undefined' && window.innerWidth < 1024) {
+      setActiveNavbarPopover('none');
+    }
   };
 
   const handleExitCompare = () => {
@@ -155,13 +259,13 @@ export function SiteSelectionTool() {
   };
 
   return (
-    <div className="relative shrink-0">
+    <div ref={containerRef} className="relative shrink-0">
       <button
         type="button"
         aria-pressed={isSiteSelectionActive}
         aria-label={t.site.title}
         title={t.site.activeHint}
-        onClick={() => setSiteSelectionActive(!isSiteSelectionActive)}
+        onClick={handleToggleButtonClick}
         className={`h-9 px-2.5 xl:px-3 whitespace-nowrap shrink-0 flex items-center justify-center gap-1.5 rounded-xl text-sm font-medium border transition-all cursor-pointer ${
           isSiteSelectionActive
             ? 'bg-amber-500 text-white border-amber-600 shadow-md'
@@ -176,11 +280,13 @@ export function SiteSelectionTool() {
         <span className="hidden xl:inline">{t.site.toggle}</span>
       </button>
 
-      {isPanelOpen && (
+      {isPopoverOpen && (
         <div
           data-testid={isCompareMode ? 'site-compare-panel' : undefined}
-          className={`absolute top-full right-0 mt-2 w-[calc(100vw-2rem)] ${
-            isCompareMode ? 'sm:w-[34rem]' : 'sm:w-[27rem]'
+          className={`fixed left-3 right-3 top-[4.5rem] lg:absolute lg:left-auto lg:right-0 lg:top-full lg:mt-2 w-auto max-w-[calc(100vw-1.5rem)] ${
+            isCompareMode
+              ? 'md:left-auto md:right-3 md:w-[34rem] lg:right-0'
+              : 'md:left-auto md:right-3 md:w-[27rem] lg:right-0'
           } max-h-[calc(100vh-5.5rem)] overflow-y-auto bg-white/95 dark:bg-zinc-900/95 backdrop-blur-md rounded-2xl shadow-2xl border border-zinc-200 dark:border-zinc-800 p-4 z-50 text-sm space-y-3 transition-all`}
         >
           {/* Header */}
@@ -211,7 +317,7 @@ export function SiteSelectionTool() {
               )}
               <button
                 type="button"
-                onClick={clearSiteAnalysis}
+                onClick={handleClearSiteAnalysis}
                 aria-label={t.site.clear}
                 title={t.site.clear}
                 className="text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200 p-1 rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer"
@@ -369,7 +475,7 @@ export function SiteSelectionTool() {
           {/* Analyze with AI Consultant CTA */}
           <button
             type="button"
-            onClick={() => setAiModalOpen(true)}
+            onClick={handleOpenAiConsultant}
             className="w-full py-2.5 px-3 bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 text-white rounded-xl font-semibold text-xs flex items-center justify-center gap-2 shadow-sm transition-all cursor-pointer"
           >
             <Sparkles className="w-3.5 h-3.5 text-amber-300" />
