@@ -46,41 +46,51 @@ test.describe('Static 6-layer data integrity (HTTP 200 & schema)', () => {
       MarketSearchEntry[],
     ];
 
-    // Layer 1: province
+    // Layer 1: province (official)
     expect(province.features).toHaveLength(1);
     expect(province.features[0].properties.code).toBe(ACTIVE_PROVINCE.code);
+    expect(province.features[0].properties.dataSource).toBe('official');
 
-    // Layer 2: active province wards
+    // Layer 2: active province wards (official)
     expect(wards.features).toHaveLength(ACTIVE_PROVINCE.wardCount);
     const wardCodes = new Set(wards.features.map((w) => w.properties.code));
     expect(wardCodes.size).toBe(ACTIVE_PROVINCE.wardCount);
+    for (const w of wards.features) {
+      expect(w.properties.dataSource).toBe('official');
+    }
 
-    // Layer 5: 1 province (official GSO 2025) + ward demographics
+    // Layer 5: 1 province + ward demographics (100% official)
     expect(demos).toHaveLength(ACTIVE_PROVINCE.wardCount + 1);
+    const provDemo = demos.find((d) => d.level === 'province');
+    expect(provDemo?.dataSource).toBe('official');
     const wardDemos = demos.filter((d) => d.level === 'ward');
     expect(wardDemos).toHaveLength(ACTIVE_PROVINCE.wardCount);
     for (const d of wardDemos) {
+      expect(d.dataSource).toBe('official');
       expect(wardCodes.has(d.code)).toBe(true);
       expect(typeof d.population).toBe('number');
       expect((d.population ?? 0) > 0).toBe(true);
     }
 
-    // Layer 3: roads
+    // Layer 3: roads (100% official)
     expect(roads.features.length).toBeGreaterThan(0);
     const seenRoadClasses = new Set(roads.features.map((r) => r.properties.roadClass));
     for (const cls of ALL_ROAD_CLASSES) {
       expect(seenRoadClasses.has(cls)).toBe(true);
     }
+    for (const rf of roads.features) {
+      expect(rf.properties.dataSource).toBe('official');
+    }
 
-    // Layer 4: POIs (6 categories, official + mock)
+    // Layer 4: POIs (6 categories, 100% official)
     expect(pois.features.length).toBeGreaterThan(0);
     const seenPoiCats = new Set(pois.features.map((p) => p.properties.category));
     for (const cat of ALL_POI_CATEGORIES) {
       expect(seenPoiCats.has(cat)).toBe(true);
     }
-    const seenPoiSources = new Set(pois.features.map((p) => p.properties.dataSource));
-    expect(seenPoiSources.has('official')).toBe(true);
-    expect(seenPoiSources.has('mock')).toBe(true);
+    for (const pf of pois.features) {
+      expect(pf.properties.dataSource).toBe('official');
+    }
 
     // Layer 6: official companies (unique taxCode, 7 industries, valid optional employeeBand, 100% inside ward)
     expect(companies.features.length).toBeGreaterThan(0);

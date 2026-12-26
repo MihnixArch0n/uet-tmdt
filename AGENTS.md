@@ -40,23 +40,27 @@ All data structures conform to `src/types/market.ts` and `src/types/boundaries.t
 | :--- | :--- | :--- |
 | `public/data/province.geojson` | Layer 1: Outer province boundary (`code: "46"`) | `official` |
 | `public/data/wards.geojson` | Layer 2: 40 wards/communes (21 Wards, 19 Communes, simplified) | `official` |
-| `public/data/roads.geojson` | Layer 3: Road network (`arterial`, `street`, `alley`) | `mock` |
-| `public/data/pois.geojson` | Layer 4: 6 POI categories (`retail`, `logistics`, `fnb`, `education`, `healthcare`, `tourism_service`) | `official` (47 OSM) + `mock` (180) |
-| `public/data/ward_demographics.json` | Layer 5: 1 province aggregate (GSO 2025 `official`) + 40 ward records (`mock`) | `official` (province) + `mock` (wards) |
-| `public/data/companies.geojson` | Layer 6: Official real Huế companies across 7 industries (unique `taxCode`, nullable `employeeBand`/`revenueBand`/`foundedYear`, enriched registry metadata) | `official` |
-| `public/data/search_index.json` | Local Fuse.js index covering `province`, `ward`, `company`, `poi`, `road` | Derived |
+| `public/data/roads.geojson` | Layer 3: 9,600 OSM road segments (`arterial`: 1,226, `street`: 2,407, `alley`: 5,967; 6,309.28 km across 40/40 wards) | `official` |
+| `public/data/pois.geojson` | Layer 4: 1,715 POIs across 6 categories (`fnb`, `tourism_service`, `logistics`, `retail`, `education`, `healthcare`; OSM + web-enriched) | `official` |
+| `public/data/ward_demographics.json` | Layer 5: 1 province aggregate + 40 ward records (NQ 1675/NQ-UBTVQH15 2025, pop `1,432,986`, area `4,947.14 km²` + GSO 2025 province gender/urbanization/income) | `official` |
+| `public/data/companies.geojson` | Layer 6: 500 official real Huế companies across 7 industries (unique `taxCode`, nullable `employeeBand`/`revenueBand`/`foundedYear`, enriched registry metadata) | `official` |
+| `public/data/search_index.json` | Local Fuse.js index covering `province`, `ward`, `company`, `poi`, `road` (deduplicated named roads, excluding generic unnamed segments) | Derived |
 
-### Mock Data Generator & Real-Data Drop-In Workflow
-- Generate or switch active province mock datasets deterministically (100% idempotent, validates Point-in-Polygon containment):
+### Official Real-Data ETL Scripts & Mock Generator Fallback
+- **Thành phố Huế (`code: "46"`) runs 6/6 official real data layers** (0 mock records):
+  - `scripts/build-layer3-roads.py` — Extracts, chains, simplifies, and classifies OSM road segments from Vietnam PBF into `roads.geojson` (archived at `web/data/layer3/roads_hue_official.geojson`).
+  - `scripts/build-layer4-pois.py` — Extracts OSM POIs (nodes + way/area centroids), merges verified web-enriched logistics/retail/pharmacy records with cached 5-tier geocoding, deduplicates spatially, and validates strict PiP into `pois.geojson` (archived at `web/data/layer4/pois_hue_official.geojson`).
+  - `scripts/build-layer5-demographics.mjs` — Reconciles official NQ 1675/NQ-UBTVQH15 (2025) ward population/area with GSO 2025 province gender, urbanization, and income tables into `ward_demographics.json` (unpublished sub-metrics kept `null`; archived at `web/data/layer5/ward_demographics_hue_official.json`).
+- Generate or switch active province datasets / rebuild `search_index.json` deterministically (100% idempotent, validates Point-in-Polygon containment):
   ```bash
-  # Re-generate Thành phố Huế (46)
+  # Re-run for Thành phố Huế (46) — preserves official layers 3, 4, 5, 6 and rebuilds search_index.json
   node scripts/generate-province-mock.mjs --province=46
 
   # Switch to another province and update src/config/province.ts
   node scripts/generate-province-mock.mjs --province=<code> --write-config
   ```
 - **Real-data drop-in:** Replace any of the 7 files in `public/data/` with real data conforming to `src/types/market.ts` (preserving matching `code` / `wardCode` foreign keys) and mark records with `dataSource: "official"` — no code changes required.
-- **Official Layer 6 preservation:** When `/home/hplab/nocow/proj_clones/web/data/layer6/companies_<code>_official.geojson` (or `companies_hue_official.geojson` for `"46"`) exists, `scripts/generate-province-mock.mjs` loads and spatially verifies those official records instead of overwriting them with mock companies.
+- **Official Layer 3–6 preservation:** When `/home/hplab/nocow/proj_clones/web/data/layer{3,4,5,6}/*_<code>_official.*` (or `*_hue_official.*` for `"46"`) exists, `scripts/generate-province-mock.mjs` loads, validates, and byte-preserves those official archives instead of overwriting them with mock data.
 
 ---
 
@@ -106,7 +110,10 @@ uet-tmdt/
 │   ├── companies.geojson
 │   └── search_index.json
 ├── scripts/
-│   └── generate-province-mock.mjs  # Reusable single-province 6-layer mock generator
+│   ├── build-layer3-roads.py       # Official Layer 3 OSM road network ETL
+│   ├── build-layer4-pois.py        # Official Layer 4 OSM + web-enriched POI ETL
+│   ├── build-layer5-demographics.mjs # Official Layer 5 NQ 1675 + GSO 2025 ETL
+│   └── generate-province-mock.mjs  # Reusable generator (preserves official L3–L6) & search_index builder
 ├── specs/007-wemap-market-research/ # SDD spec, plan, data-model, contracts, tasks
 ├── src/
 │   ├── app/

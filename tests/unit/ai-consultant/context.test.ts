@@ -247,9 +247,29 @@ describe('buildConsultationRegionContext (6-layer single-province)', () => {
     assert.equal(companyCtx.companySummary.provenance, 'mock');
   });
 
-  it('sets companySummary.provenance to official when all companies are official', () => {
+  it('sets official provenance dynamically across roads, POIs, and companies when all records are official', () => {
     const officialDatasets = {
       ...SAMPLE_DATASETS,
+      roads: {
+        type: 'FeatureCollection' as const,
+        features: SAMPLE_DATASETS.roads.features.map((f) => ({
+          ...f,
+          properties: {
+            ...f.properties,
+            dataSource: 'official' as const,
+          },
+        })),
+      },
+      pois: {
+        type: 'FeatureCollection' as const,
+        features: SAMPLE_DATASETS.pois.features.map((f) => ({
+          ...f,
+          properties: {
+            ...f.properties,
+            dataSource: 'official' as const,
+          },
+        })),
+      },
       companies: {
         type: 'FeatureCollection' as const,
         features: SAMPLE_DATASETS.companies.features.map((f) => ({
@@ -270,6 +290,9 @@ describe('buildConsultationRegionContext (6-layer single-province)', () => {
       language: 'vi',
     });
     assert.equal(provCtx.companySummary.provenance, 'official');
+    assert.equal(provCtx.poiSummary.provenance, 'official');
+    assert.equal(provCtx.poiSummary.mockCount, 0);
+    assert.equal(provCtx.roadSummary.provenance, 'official');
 
     const wardCtx = buildConsultationRegionContext({
       selectedEntity: { type: 'ward', code: '06673', name: 'Phường Hạ Long' },
@@ -277,12 +300,24 @@ describe('buildConsultationRegionContext (6-layer single-province)', () => {
       language: 'vi',
     });
     assert.equal(wardCtx.companySummary.provenance, 'official');
+    assert.equal(wardCtx.poiSummary.provenance, 'official');
+    assert.equal(wardCtx.roadSummary.provenance, 'official');
     assert.deepEqual(wardCtx.companySummary.byEmployeeBand, {
       micro: 0,
       small: 0,
       medium: 0,
       large: 0,
     });
+  });
+
+  it('sets poiSummary.provenance to mock when province POIs are mixed official and mock', () => {
+    const provCtx = buildConsultationRegionContext({
+      selectedEntity: null,
+      datasets: SAMPLE_DATASETS,
+      language: 'vi',
+    });
+    assert.equal(provCtx.poiSummary.provenance, 'mock');
+    assert.equal(provCtx.roadSummary.provenance, 'mock');
   });
 
   it('builds deterministic session keys including attached site evaluation fingerprint', () => {

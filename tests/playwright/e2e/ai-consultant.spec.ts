@@ -10,6 +10,16 @@ const companiesCount = String(
   ).features.length,
 );
 
+const poisCountRaw = JSON.parse(
+  fs.readFileSync(path.join(process.cwd(), 'public', 'data', 'pois.geojson'), 'utf8'),
+).features.length as number;
+const poisCountPattern = new RegExp(
+  `${poisCountRaw}|${poisCountRaw.toLocaleString('en-US')}|${poisCountRaw.toLocaleString('vi-VN')}`.replace(
+    /\./g,
+    '\\.',
+  ),
+);
+
 test.describe('E2E AI Strategic Consultant (6-layer mock mode)', () => {
   test('opens AI Consultant dialog, verifies 6-layer summary, generates VI report & EN follow-up', async ({
     page,
@@ -28,7 +38,7 @@ test.describe('E2E AI Strategic Consultant (6-layer mock mode)', () => {
     await expect(siteAi.aiDialog).toBeVisible({ timeout: 10_000 });
     await expect(siteAi.aiDialog).toContainText(/Huế/i);
     await expect(siteAi.aiDialog).toContainText(companiesCount);
-    await expect(siteAi.aiDialog).toContainText(/227/); // 227 POIs
+    await expect(siteAi.aiDialog).toContainText(poisCountPattern);
 
     // Generate Vietnamese report in mock mode
     await siteAi.generateReport();

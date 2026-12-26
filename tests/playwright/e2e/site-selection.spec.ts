@@ -11,14 +11,14 @@ test.describe('E2E 3-Concentric-Ring Site Selection & Scoring', () => {
     const siteAi = new SiteAiPage(page);
     await gotoApp('/');
 
-    // Search for an urban official OSM POI in Hue (wait for debounced results) and trigger 3km evaluation
-    await dashboard.searchEntity('ÆON MALL Huế');
+    // Search for an urban official POI in Hue (wait for debounced results) and trigger 3km evaluation
+    await dashboard.searchEntity('AEON Mall Huế');
     await expect(dashboard.searchListbox).toBeVisible({ timeout: 10_000 });
     await expect(dashboard.searchListbox.getByRole('option').first()).toContainText(
-      /ÆON MALL Huế/i,
+      /AEON Mall Huế/i,
       { timeout: 10_000 },
     );
-    await dashboard.selectSearchOption(/ÆON MALL Huế/i);
+    await dashboard.selectSearchOption(/AEON Mall Huế/i);
     await expect(dashboard.detailDrawer).toBeVisible({ timeout: 10_000 });
 
     const evalBtn = dashboard.detailDrawer.getByTestId('evaluate-3km-btn');
