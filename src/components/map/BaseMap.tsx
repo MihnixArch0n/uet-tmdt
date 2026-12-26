@@ -124,6 +124,7 @@ function restoreWeRoutingLayers(map: wemapgl.Map, routing: WeRoutingInstance | n
 export default function BaseMap() {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<wemapgl.Map | null>(null);
+  const geocoderRef = useRef<InstanceType<typeof wemapgl.WeGeocoder> | null>(null);
   const routingRef = useRef<WeRoutingInstance | null>(null);
   const isMountedRef = useRef(true);
   const clickSeqRef = useRef<{ A: number; B: number }>({ A: 0, B: 0 });
@@ -133,6 +134,8 @@ export default function BaseMap() {
   }>({ A: null, B: null });
   const didMountThemeRef = useRef(false);
   const lastThemeRef = useRef<string | null>(null);
+  const didMountLanguageRef = useRef(false);
+  const lastLanguageRef = useRef<string | null>(null);
   const prev3dActiveRef = useRef(false);
   const lastCameraCmdIdRef = useRef<number | null>(null);
   const lastRoutingCmdIdRef = useRef<number | null>(null);
@@ -142,6 +145,7 @@ export default function BaseMap() {
   const [styleVersion, setStyleVersion] = useState(0);
   const [usingFallback] = useState(() => !hasWeMapToken());
   const [dismissFallbackNotice, setDismissFallbackNotice] = useState(false);
+  const [showNoOriginHint, setShowNoOriginHint] = useState(false);
 
   // Atomic Zustand selectors
   const theme = useMapStore((s) => s.theme);
@@ -162,6 +166,8 @@ export default function BaseMap() {
   const isCompareMode = useSiteScoringStore((s) => s.isCompareMode);
   const activeCompareSlot = useSiteScoringStore((s) => s.activeCompareSlot);
   const setActiveCompareSlot = useSiteScoringStore((s) => s.setActiveCompareSlot);
+  const hasSiteA = useSiteScoringStore((s) => s.siteA !== null);
+  const hasSiteB = useSiteScoringStore((s) => s.siteB !== null);
 
   const { t } = useTranslation();
 
@@ -210,6 +216,7 @@ export default function BaseMap() {
       ...(useWeMap ? { apiKey: token } : {}),
     });
     map.addControl(geocoder, 'top-left');
+    geocoderRef.current = geocoder;
 
     // Guard WeGeoCoder map-click handler so Site Selection clicks do not trigger reverse-geocode popups
     const originalOnMapClick = (
@@ -230,7 +237,7 @@ export default function BaseMap() {
       profile: 'driving',
       alternatives: true,
       language: initialLang,
-      provider: createRoutingProvider(initialLang),
+      provider: createRoutingProvider(() => useMapStore.getState().language),
       geoCodingProvider: createGeocoderProvider(initialLang),
       geocoder: geocoder as unknown as WeRoutingGeocoderOption,
       ...(useWeMap ? { apiKey: token } : {}),
@@ -240,7 +247,10 @@ export default function BaseMap() {
     useMapStore.getState().setRoutingOpen(false);
 
     const handleRoutingShow = () => useMapStore.getState().setRoutingOpen(true);
-    const handleRoutingHide = () => useMapStore.getState().setRoutingOpen(false);
+    const handleRoutingHide = () => {
+      useMapStore.getState().setRoutingOpen(false);
+      setShowNoOriginHint(false);
+    };
     routing.on('show', handleRoutingShow);
     routing.on('hide', handleRoutingHide);
 
@@ -337,9 +347,10 @@ export default function BaseMap() {
               targetSlot,
               resolvedReverse.status,
               resolvedReverse.address,
+              [lng, lat],
             );
           } else {
-            latestScoring.setSlotAddress(targetSlot, 'loading', null);
+            latestScoring.setSlotAddress(targetSlot, 'loading', null, [lng, lat]);
           }
           if (
             latestScoring.isCompareMode &&
@@ -368,7 +379,7 @@ export default function BaseMap() {
           resolvedReverse = rev;
           useSiteScoringStore
             .getState()
-            .setSlotAddress(targetSlot, rev.status, rev.address);
+            .setSlotAddress(targetSlot, rev.status, rev.address, [lng, lat]);
         })
         .catch(() => {
           if (
@@ -381,7 +392,7 @@ export default function BaseMap() {
           resolvedReverse = { status: 'fallback', address: null };
           useSiteScoringStore
             .getState()
-            .setSlotAddress(targetSlot, 'fallback', null);
+            .setSlotAddress(targetSlot, 'fallback', null, [lng, lat]);
         });
     };
 
@@ -397,6 +408,7 @@ export default function BaseMap() {
       routing.off('show', handleRoutingShow);
       routing.off('hide', handleRoutingHide);
       routingRef.current = null;
+      geocoderRef.current = null;
       if (originalOnMapClick) {
         map.off('click', guardedGeocoderClick);
       }
@@ -427,6 +439,76 @@ export default function BaseMap() {
       { diff: false } as Parameters<wemapgl.Map['setStyle']>[1],
     );
   }, [theme, isLoaded]);
+
+  // Sync runtime VI ↔ EN language changes onto WeRouting and WeGeocoder controls
+  useEffect(() => {
+    if (!didMountLanguageRef.current) {
+      didMountLanguageRef.current = true;
+      lastLanguageRef.current = language;
+      return;
+    }
+    if (lastLanguageRef.current === language || !isLoaded) return;
+    lastLanguageRef.current = language;
+
+    const nextGeocoderProvider = createGeocoderProvider(language);
+
+    const routing = routingRef.current;
+    if (routing) {
+      try {
+        const routingAny = routing as unknown as {
+          _option?: { language?: string };
+          geoCodingProvider?: ReturnType<typeof createGeocoderProvider>;
+        };
+        if (routingAny._option) {
+          routingAny._option.language = language;
+        }
+        routingAny.geoCodingProvider = nextGeocoderProvider;
+      } catch {
+        // Ignore transient errors if WeRouting internals differ
+      }
+    }
+
+    const geocoder = geocoderRef.current;
+    if (geocoder) {
+      try {
+        const geocoderAny = geocoder as unknown as {
+          _option?: { language?: string; placeholder?: string };
+          provider?: ReturnType<typeof createGeocoderProvider>;
+          _input?: HTMLInputElement;
+        };
+        if (geocoderAny._option) {
+          geocoderAny._option.language = language;
+        }
+        if ('provider' in geocoderAny) {
+          geocoderAny.provider = nextGeocoderProvider;
+        }
+        const nextPlaceholder =
+          language === 'vi'
+            ? 'Tìm địa điểm, địa chỉ...'
+            : 'Search places, addresses...';
+        if (geocoderAny._option) {
+          geocoderAny._option.placeholder = nextPlaceholder;
+        }
+        if (geocoderAny._input) {
+          geocoderAny._input.placeholder = nextPlaceholder;
+        }
+      } catch {
+        // Ignore transient errors if WeGeocoder internals differ
+      }
+    }
+  }, [language, isLoaded]);
+
+  // Abort any in-flight reverse-geocode request when its site slot is cleared
+  useEffect(() => {
+    if (!hasSiteA && reverseAbortRef.current.A) {
+      reverseAbortRef.current.A.abort();
+      reverseAbortRef.current.A = null;
+    }
+    if (!hasSiteB && reverseAbortRef.current.B) {
+      reverseAbortRef.current.B.abort();
+      reverseAbortRef.current.B = null;
+    }
+  }, [hasSiteA, hasSiteB]);
 
   // Execute camera commands from Zustand using drawer-aware padding
   useEffect(() => {
@@ -475,6 +557,9 @@ export default function BaseMap() {
       routing.show();
     } else if (routingCommand.type === 'close') {
       routing.hide();
+      queueMicrotask(() => {
+        if (isMountedRef.current) setShowNoOriginHint(false);
+      });
     } else if (routingCommand.type === 'toggle') {
       if (useMapStore.getState().isRoutingOpen) {
         routing.hide();
@@ -485,6 +570,15 @@ export default function BaseMap() {
       routing.show();
       if (routingCommand.origin) {
         routing.setOrigin(routingCommand.origin.coords, routingCommand.origin.label);
+        queueMicrotask(() => {
+          if (isMountedRef.current) setShowNoOriginHint(false);
+        });
+      } else if (routingCommand.destination) {
+        queueMicrotask(() => {
+          if (isMountedRef.current && useMapStore.getState().isRoutingOpen) {
+            setShowNoOriginHint(true);
+          }
+        });
       }
       if (routingCommand.destination) {
         routing.setDestination(
@@ -580,6 +674,26 @@ export default function BaseMap() {
       <div className="absolute bottom-10 left-4 z-10 transition-all">
         <MapLegend />
       </div>
+
+      {/* Dismissible hint when routing opens with destination only (no origin set) */}
+      {showNoOriginHint && (
+        <div
+          data-testid="routing-no-origin-hint"
+          role="status"
+          className="absolute bottom-24 left-1/2 -translate-x-1/2 z-20 max-w-md bg-amber-50/95 dark:bg-amber-950/90 backdrop-blur-md border border-amber-300 dark:border-amber-700/80 text-amber-900 dark:text-amber-100 rounded-full px-3.5 py-1.5 shadow-lg text-xs flex items-center gap-2"
+        >
+          <AlertTriangle className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+          <span className="truncate">{t.routing.noOriginHint}</span>
+          <button
+            type="button"
+            onClick={() => setShowNoOriginHint(false)}
+            aria-label={t.wemap.dismiss}
+            className="text-amber-600 dark:text-amber-400 hover:text-amber-900 dark:hover:text-amber-100 p-0.5 cursor-pointer shrink-0"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
 
       {/* Active Site Selection Banner */}
       {isSiteSelectionActive && (

@@ -2,10 +2,12 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import * as turf from '@turf/turf';
 import {
-  analyzeSiteBuffer,
   buildSiteComparisonSummary,
   computeCombinedSitesBbox,
   findNearestPoiByCategory,
+} from '@/lib/siteComparison';
+import {
+  analyzeSiteBuffer,
   recomputeConcentricSiteScore,
 } from '@/lib/spatial';
 import type { PoiCategory, PoiCollection, PoiFeature } from '@/types/market';

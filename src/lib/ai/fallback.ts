@@ -24,7 +24,7 @@ import {
 const fmt = formatMetricOrMissing;
 const noData = noDataLabel;
 
-function formatSiteAddressLabel(site: SiteEvaluationPayload, language: Language): string {
+function formatSiteAddressLabel(site: SiteEvaluationPayload): string {
   const parts: string[] = [];
   if (site.resolvedAddress) parts.push(site.resolvedAddress);
   if (site.resolvedRegionName) parts.push(site.resolvedRegionName);
@@ -50,8 +50,8 @@ export function buildSiteComparisonMarkdown(
 ): string {
   const { siteA, siteB } = comparisonSites;
   const winner = resolveSiteComparisonWinner(comparisonSites);
-  const labelA = formatSiteAddressLabel(siteA, language);
-  const labelB = formatSiteAddressLabel(siteB, language);
+  const labelA = formatSiteAddressLabel(siteA);
+  const labelB = formatSiteAddressLabel(siteB);
   const scoreDiff = Math.abs(siteA.suitabilityScore - siteB.suitabilityScore);
 
   const scoreCell = (site: SiteEvaluationPayload) =>

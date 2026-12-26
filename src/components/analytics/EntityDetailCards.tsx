@@ -137,16 +137,9 @@ function EntityActionBar({
       scoring.setSlotAddress('A', 'loading', null);
 
       void reversePromise.then((rev) => {
-        const current = useSiteScoringStore.getState().siteA;
-        if (
-          current &&
-          current.center[0] === coords[0] &&
-          current.center[1] === coords[1]
-        ) {
-          useSiteScoringStore
-            .getState()
-            .setSlotAddress('A', rev.status, rev.address);
-        }
+        useSiteScoringStore
+          .getState()
+          .setSlotAddress('A', rev.status, rev.address, coords);
       });
 
       flyTo(coords, 13.5, { pitch: 0 });
@@ -206,7 +199,7 @@ function EntityActionBar({
         <div className="grid grid-cols-2 gap-2">
           <button
             type="button"
-            data-testid="route-to-entity-btn"
+            data-testid="entity-route-here-btn"
             onClick={handleRouteHere}
             className="w-full h-9 px-3 rounded-xl border border-sky-200 dark:border-sky-800/70 bg-sky-50 dark:bg-sky-950/40 hover:bg-sky-100 dark:hover:bg-sky-950/70 text-sky-700 dark:text-sky-300 text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
           >

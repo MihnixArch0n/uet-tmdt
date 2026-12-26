@@ -12,7 +12,7 @@ import {
   Trophy,
 } from 'lucide-react';
 import { useTranslation } from '@/lib/i18n/useTranslation';
-import { buildSiteComparisonSummary } from '@/lib/spatial';
+import { buildSiteComparisonSummary } from '@/lib/siteComparison';
 import type {
   ConcentricSiteAnalysisResult,
   SiteAddressState,

@@ -205,6 +205,46 @@ export interface TranslationDictionary {
     compareHintA: string;
     compareHintB: string;
     compareAnalyzeAi: string;
+    panel: {
+      radiusBadge: string;
+      provinceFallback: string;
+      ringBreakdownTitle: string;
+      ringHeaders: {
+        ring: string;
+        population: string;
+        companies: string;
+        roads: string;
+        logistics: string;
+        retail: string;
+      };
+      ringShort: Record<1 | 2 | 3, string>;
+      normalizedTitle: string;
+      factors: {
+        population: string;
+        businessDensity: string;
+        logistics: string;
+        competition: string;
+      };
+      presetsTitle: string;
+      resetWeights: string;
+      presets: {
+        default: string;
+        o2o_showroom: string;
+        last_mile_logistics: string;
+      };
+      weightsTitle: string;
+      weightLabels: {
+        population: string;
+        businessDensity: string;
+        logistics: string;
+        competition: string;
+      };
+      findingsTitle: string;
+      analyzeWithAi: string;
+      roadUnit: string;
+      segmentsLabel: string;
+      densityUnit: string;
+    };
   };
   ai: {
     buttonLabel: string;
@@ -450,6 +490,50 @@ export const translations: Record<Language, TranslationDictionary> = {
       compareHintA: 'Nhấp bản đồ để chọn hoặc thay đổi Vị trí A',
       compareHintB: 'Nhấp bản đồ để chọn hoặc thay đổi Vị trí B',
       compareAnalyzeAi: 'So sánh bằng AI',
+      panel: {
+        radiusBadge: '0–3 km',
+        provinceFallback: 'Toàn tỉnh',
+        ringBreakdownTitle: 'Chi tiết theo 3 vòng đồng tâm',
+        ringHeaders: {
+          ring: 'Vòng',
+          population: 'Dân số',
+          companies: 'DN',
+          roads: 'Đường',
+          logistics: 'Log.',
+          retail: 'Bán lẻ',
+        },
+        ringShort: {
+          1: '0–1km',
+          2: '1–2km',
+          3: '2–3km',
+        },
+        normalizedTitle: 'Điểm chuẩn hóa [0–100]',
+        factors: {
+          population: 'Dân số (D)',
+          businessDensity: 'Doanh nghiệp (B)',
+          logistics: 'Logistics (L)',
+          competition: 'Cạnh tranh (-C)',
+        },
+        presetsTitle: 'Kịch bản trọng số',
+        resetWeights: 'Đặt lại',
+        presets: {
+          default: 'Cân bằng',
+          o2o_showroom: 'Showroom O2O',
+          last_mile_logistics: 'Logistics',
+        },
+        weightsTitle: 'Tùy chỉnh trọng số [0–1]',
+        weightLabels: {
+          population: 'Dân số tiếp cận (D)',
+          businessDensity: 'Mật độ doanh nghiệp (B)',
+          logistics: 'Hạ tầng Logistics (L)',
+          competition: 'Phạt cạnh tranh bán lẻ (-C)',
+        },
+        findingsTitle: 'Nhận định định lượng',
+        analyzeWithAi: 'Phân tích sâu bằng AI',
+        roadUnit: 'km',
+        segmentsLabel: 'đoạn',
+        densityUnit: 'DN/km²',
+      },
     },
     ai: {
       buttonLabel: 'Tư vấn AI',
@@ -725,6 +809,50 @@ export const translations: Record<Language, TranslationDictionary> = {
       compareHintA: 'Click map to place or update Site A',
       compareHintB: 'Click map to place or update Site B',
       compareAnalyzeAi: 'Compare with AI',
+      panel: {
+        radiusBadge: '0–3 km',
+        provinceFallback: 'Province',
+        ringBreakdownTitle: '3-Concentric-Ring Breakdown',
+        ringHeaders: {
+          ring: 'Ring',
+          population: 'Pop',
+          companies: 'Firms',
+          roads: 'Roads',
+          logistics: 'Log.',
+          retail: 'Retail',
+        },
+        ringShort: {
+          1: '0–1km',
+          2: '1–2km',
+          3: '2–3km',
+        },
+        normalizedTitle: 'Normalized Factors [0–100]',
+        factors: {
+          population: 'Population (D)',
+          businessDensity: 'Business (B)',
+          logistics: 'Logistics (L)',
+          competition: 'Competition (-C)',
+        },
+        presetsTitle: 'Weight Presets',
+        resetWeights: 'Reset',
+        presets: {
+          default: 'Balanced',
+          o2o_showroom: 'O2O Showroom',
+          last_mile_logistics: 'Logistics',
+        },
+        weightsTitle: 'Custom Weights [0–1]',
+        weightLabels: {
+          population: 'Reachable Population (D)',
+          businessDensity: 'Business Density (B)',
+          logistics: 'Logistics Access (L)',
+          competition: 'Retail Competition Penalty (-C)',
+        },
+        findingsTitle: 'Quantitative Findings',
+        analyzeWithAi: 'Deep Dive with AI',
+        roadUnit: 'km',
+        segmentsLabel: 'seg',
+        densityUnit: 'firms/km²',
+      },
     },
     ai: {
       buttonLabel: 'AI Consultant',

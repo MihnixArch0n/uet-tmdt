@@ -238,6 +238,19 @@ test.describe('E2E WeMap Routing, Reverse Geocoding & Site A vs B Compare', () =
     );
     await dashboard.selectSearchOption(/AEON Mall Huế/i);
     await expect(dashboard.detailDrawer).toBeVisible({ timeout: 10_000 });
+
+    // Entity "Route here" with no origin set opens WeRouting and shows no-origin hint
+    const noOriginHint = page.getByTestId('routing-no-origin-hint');
+    await page.getByTestId('entity-route-here-btn').click();
+    await expect(routingToggleBtn).toHaveAttribute('aria-pressed', 'true');
+    await expect(routingWrapper).toBeVisible();
+    await expect(noOriginHint).toBeVisible();
+
+    await routingToggleBtn.click();
+    await expect(routingToggleBtn).toHaveAttribute('aria-pressed', 'false');
+    await expect(routingWrapper).toBeHidden();
+    await expect(noOriginHint).toBeHidden();
+
     await dashboard.closeDetailDrawer();
     await expect(dashboard.detailDrawer).toBeHidden();
     await page.waitForTimeout(900);
@@ -342,6 +355,21 @@ test.describe('E2E WeMap Routing, Reverse Geocoding & Site A vs B Compare', () =
     await page.waitForTimeout(600);
     await expect(badgeA).toBeVisible();
     await expect(badgeB).toBeVisible();
+
+    // Exit compare mode hides compare panel & Site B badge; re-entering restores Site B immediately
+    const exitCompareBtn = page.getByTestId('exit-compare-btn');
+    await expect(exitCompareBtn).toBeVisible();
+    await exitCompareBtn.click();
+    await expect(comparePanel).toBeHidden();
+    await expect(badgeB).toBeHidden();
+
+    await startCompareBtn.click();
+    await expect(comparePanel).toBeVisible({ timeout: 10_000 });
+    await expect(badgeB).toBeVisible({ timeout: 10_000 });
+    await expect(comparePanel.getByTestId('compare-address-b')).toContainText(
+      MOCK_ADDRESSES[1].expected,
+      { timeout: 10_000 },
+    );
 
     // (f) Open AI Consultant from Compare Mode -> verify context summary & comparative Mock AI report
     await siteAi.siteAnalyzeWithAiButton.click();

@@ -288,7 +288,7 @@ function isValidWaypoint(point: unknown): point is [number, number] {
  * Tokenless public OSRM routing provider compatible with `WeRouting`.
  */
 export function createOsrmRoutingProvider(
-  defaultLanguage: LanguageCode = 'vi',
+  defaultLanguage: LanguageCode | (() => LanguageCode) = 'vi',
   options?: {
     apiUrl?: string;
     timeoutMs?: number;
@@ -309,10 +309,14 @@ export function createOsrmRoutingProvider(
       }
 
       const osrmProfile = mapProfileToOsrm(routeOpts?.profile);
+      const resolvedDefault: LanguageCode =
+        typeof defaultLanguage === 'function'
+          ? defaultLanguage()
+          : defaultLanguage;
       const language: LanguageCode =
         routeOpts?.language === 'en' || routeOpts?.language === 'vi'
           ? routeOpts.language
-          : defaultLanguage;
+          : resolvedDefault;
       const alternatives =
         Boolean(routeOpts?.alternatives) && waypoints.length <= 2
           ? 'true'
@@ -359,7 +363,9 @@ export function createOsrmRoutingProvider(
  * Returns authenticated WeMap v2 routing provider when a token is configured,
  * otherwise falls back to public OSRM with zero `apis.wemap.asia` calls.
  */
-export function createRoutingProvider(language: LanguageCode): RoutingProvider {
+export function createRoutingProvider(
+  language: LanguageCode | (() => LanguageCode),
+): RoutingProvider {
   const token = getWeMapAccessToken();
   if (token) {
     return wemapgl.weRoutingProvider({
