@@ -439,6 +439,19 @@
   z-index: 27 !important;
 }
 
+.we-routing-suggestions .we-routing-suggestions-status {
+  padding: 10px 12px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: #64748b;
+  text-align: center;
+  user-select: none;
+}
+
+.dark .we-routing-suggestions .we-routing-suggestions-status {
+  color: #a1a1aa;
+}
+
 /* Hide unsupported transit modes that silently fall back to car routing */
 .we-routing-vehicle-selector .vehicle-btn-bus,
 .we-routing-vehicle-selector .vehicle-btn-subway {

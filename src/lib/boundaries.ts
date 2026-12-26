@@ -1,8 +1,17 @@
 import { booleanPointInPolygon, point } from '@turf/turf';
 import Fuse, { type IFuseOptions } from 'fuse.js';
 import type { MarketSearchEntry, SearchEntityType } from '@/types/boundaries';
-import type { WardBoundaryCollection, WardBoundaryFeature } from '@/types/market';
-import { loadSearchIndex, loadWardBoundaries, normalizeQuery } from './marketData';
+import type {
+  ProvinceBoundaryCollection,
+  WardBoundaryCollection,
+  WardBoundaryFeature,
+} from '@/types/market';
+import {
+  loadProvinceBoundary,
+  loadSearchIndex,
+  loadWardBoundaries,
+  normalizeQuery,
+} from './marketData';
 
 const ENTITY_PRIORITY: Record<SearchEntityType, number> = {
   province: 0,
@@ -362,6 +371,40 @@ export async function resolveWardForCoordinates(
       }
     }
     return null;
+  } catch {
+    return null;
+  }
+}
+
+export async function isPointInProvincePolygon(
+  coords: [number, number],
+): Promise<boolean | null> {
+  if (
+    !Array.isArray(coords) ||
+    coords.length < 2 ||
+    !Number.isFinite(coords[0]) ||
+    !Number.isFinite(coords[1])
+  ) {
+    return false;
+  }
+
+  try {
+    const province: ProvinceBoundaryCollection = await loadProvinceBoundary();
+    if (!province?.features || province.features.length === 0) {
+      return null;
+    }
+    const target = point([coords[0], coords[1]]);
+    for (const feature of province.features) {
+      if (
+        booleanPointInPolygon(
+          target,
+          feature as Parameters<typeof booleanPointInPolygon>[1],
+        )
+      ) {
+        return true;
+      }
+    }
+    return false;
   } catch {
     return null;
   }

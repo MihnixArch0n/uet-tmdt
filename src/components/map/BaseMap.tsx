@@ -14,11 +14,13 @@ import { useTranslation } from '@/lib/i18n/useTranslation';
 import { loadSiteScoringDatasets } from '@/lib/siteDataCache';
 import { evaluateSiteAtCoordinates } from '@/lib/siteEvaluation';
 import {
-  createBoundedHueGeocoderProvider,
+  createHueRoutingGeocoderProvider,
   getAvailableStyles,
   getWeMapAccessToken,
   hasWeMapToken,
   resolveMapStyle,
+  type GeocoderFeature,
+  type GeocoderProvider,
 } from '@/lib/wemap/config';
 import {
   attachWeMapControlLocalizer,
@@ -103,6 +105,19 @@ interface WeRoutingInternals {
   _points?: RoutingPointState[];
   _from?: RoutingPointState;
   _fromInput?: HTMLInputElement | null;
+  _suggestionsContainer?: HTMLElement | null;
+  _debounceTimeout?: ReturnType<typeof setTimeout>;
+  _option?: {
+    language?: string;
+    limit?: number;
+    countries?: string;
+    apiKey?: string;
+    debounce?: number;
+    geoCodingProvider?: GeocoderProvider;
+  };
+  _debounceSearch?: (query: string) => void;
+  _renderSuggestions?: (features: GeocoderFeature[], query: string) => void;
+  _hideSuggestions?: () => void;
   _ui?: {
     _syncInput?: (el: HTMLInputElement, point: RoutingPointState) => void;
   };
@@ -294,8 +309,9 @@ export default function BaseMap() {
       alternatives: true,
       countries: 'vn',
       language: initialLang,
+      limit: 8,
       provider: createRoutingProvider(() => useMapStore.getState().language),
-      geoCodingProvider: createBoundedHueGeocoderProvider(initialLang),
+      geoCodingProvider: createHueRoutingGeocoderProvider(initialLang),
       ...(useWeMap ? { apiKey: token } : {}),
     });
     map.addControl(routing, 'top-left');
@@ -303,8 +319,107 @@ export default function BaseMap() {
     routing.hide();
     useMapStore.getState().setRoutingOpen(false);
 
-    // Patch WeRouting internals: responsive fitBounds padding & crosshair guard during Site Selection
+    // Patch WeRouting internals: responsive fitBounds padding, crosshair guard, & search UX (abort + loading + empty state)
     const routingInternals = routing as unknown as WeRoutingInternals;
+    let routingSearchAbort: AbortController | null = null;
+    let routingSearchSeq = 0;
+
+    const renderRoutingSuggestionStatus = (
+      kind: 'loading' | 'empty',
+    ) => {
+      const containerEl = routingInternals._suggestionsContainer;
+      if (!containerEl) return;
+      const lang = useMapStore.getState().language;
+      const message =
+        kind === 'loading'
+          ? lang === 'en'
+            ? 'Searching places in Hue City...'
+            : 'Đang tìm địa điểm tại TP. Huế...'
+          : lang === 'en'
+            ? 'No places found in Hue City'
+            : 'Không tìm thấy địa điểm trong TP. Huế';
+      containerEl.innerHTML = '';
+      const row = document.createElement('div');
+      row.className = `we-routing-suggestions-status we-routing-suggestions-status--${kind}`;
+      row.setAttribute('role', 'status');
+      row.textContent = message;
+      containerEl.appendChild(row);
+      containerEl.style.display = 'block';
+    };
+
+    routingInternals._debounceSearch = (rawQuery: string) => {
+      if (routingInternals._debounceTimeout) {
+        clearTimeout(routingInternals._debounceTimeout);
+      }
+      routingSearchAbort?.abort();
+      routingSearchAbort = null;
+      const seq = ++routingSearchSeq;
+      const trimmed = rawQuery.trim();
+      if (!trimmed) {
+        routingInternals._hideSuggestions?.();
+        return;
+      }
+
+      renderRoutingSuggestionStatus('loading');
+
+      const delay = routingInternals._option?.debounce ?? 240;
+      routingInternals._debounceTimeout = setTimeout(async () => {
+        const provider = routingInternals._option?.geoCodingProvider;
+        if (!provider || seq !== routingSearchSeq || !isMountedRef.current) return;
+
+        const controller = new AbortController();
+        routingSearchAbort = controller;
+
+        let viewbox: string | undefined;
+        let proximity: [number, number] | undefined;
+        if (isMapAlive(map)) {
+          const bounds = map.getBounds();
+          if (bounds) {
+            viewbox = `${bounds.getWest()},${bounds.getNorth()},${bounds.getEast()},${bounds.getSouth()}`;
+          }
+          const center = map.getCenter();
+          if (center) {
+            proximity = [center.lng, center.lat];
+          }
+        }
+
+        try {
+          const results = await provider.search(
+            trimmed,
+            {
+              language: useMapStore.getState().language,
+              limit: routingInternals._option?.limit ?? 8,
+              countries: routingInternals._option?.countries ?? 'vn',
+              apiKey: routingInternals._option?.apiKey,
+              viewbox,
+              proximity,
+            },
+            controller.signal,
+          );
+          if (
+            controller.signal.aborted ||
+            seq !== routingSearchSeq ||
+            !isMountedRef.current
+          ) {
+            return;
+          }
+          if (Array.isArray(results) && results.length > 0) {
+            routingInternals._renderSuggestions?.(results, trimmed);
+          } else {
+            renderRoutingSuggestionStatus('empty');
+          }
+        } catch {
+          if (
+            controller.signal.aborted ||
+            seq !== routingSearchSeq ||
+            !isMountedRef.current
+          ) {
+            return;
+          }
+          renderRoutingSuggestionStatus('empty');
+        }
+      }, delay);
+    };
     const routingRenderer = routingInternals._renderer;
     const originalDrawRoute = routingRenderer?._drawRoute?.bind(routingRenderer);
     if (routingRenderer && originalDrawRoute) {
@@ -350,6 +465,9 @@ export default function BaseMap() {
 
     const handleRoutingShow = () => useMapStore.getState().setRoutingOpen(true);
     const handleRoutingHide = () => {
+      routingSearchAbort?.abort();
+      routingSearchAbort = null;
+      routingSearchSeq += 1;
       useMapStore.getState().setRoutingOpen(false);
       setShowNoOriginHint(false);
     };
@@ -625,6 +743,11 @@ export default function BaseMap() {
       reverseAborts.B?.abort();
       reverseAborts.A = null;
       reverseAborts.B = null;
+      routingSearchAbort?.abort();
+      routingSearchAbort = null;
+      if (routingInternals._debounceTimeout) {
+        clearTimeout(routingInternals._debounceTimeout);
+      }
       placeMarkerRef.current?.remove();
       placeMarkerRef.current = null;
       detachLocalizer();
@@ -679,14 +802,14 @@ export default function BaseMap() {
     if (!lastLanguageRef.current || lastLanguageRef.current === language) return;
     lastLanguageRef.current = language;
 
-    const nextGeocoderProvider = createBoundedHueGeocoderProvider(language);
+    const nextGeocoderProvider = createHueRoutingGeocoderProvider(language);
 
     const routing = routingRef.current;
     if (routing) {
       try {
         const routingAny = routing as unknown as {
           _option?: { language?: string };
-          geoCodingProvider?: ReturnType<typeof createBoundedHueGeocoderProvider>;
+          geoCodingProvider?: ReturnType<typeof createHueRoutingGeocoderProvider>;
         };
         if (routingAny._option) {
           routingAny._option.language = language;

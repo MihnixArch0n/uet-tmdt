@@ -3,12 +3,14 @@ import assert from 'node:assert/strict';
 import { ACTIVE_PROVINCE } from '@/config/province';
 import {
   createBoundedHueGeocoderProvider,
+  createHueRoutingGeocoderProvider,
   formatGeocoderLabel,
   isPointInProvinceBbox,
   searchHueExternalPlaces,
   type GeocoderFeature,
   type GeocoderProvider,
 } from '@/lib/wemap/config';
+import type { MarketSearchEntry } from '@/types/boundaries';
 
 function makeFeature(overrides: Partial<GeocoderFeature> = {}): GeocoderFeature {
   return {
@@ -206,5 +208,172 @@ describe('wemap/config.ts — bounded Huế geocoder helpers', () => {
       'Quán Cà Phê Muối, 142 Đặng Thái Thân, Thành phố Huế, Việt Nam',
     );
     assert.equal(results[1].id, 'far-branch');
+  });
+
+  it('createBoundedHueGeocoderProvider enforces strict polygon check, retries with ", Huế" when empty, and falls back on failure', async () => {
+    const queriesSeen: Array<{ q: string; bounded?: number }> = [];
+    const primary: GeocoderProvider = {
+      async search(q, opts) {
+        queriesSeen.push({ q, bounded: opts?.bounded });
+        if (q === 'Aeon Mall') {
+          // Simulate bounded query only returning an out-of-polygon Da Nang hit inside Hue bbox
+          return [
+            makeFeature({
+              id: 'danang-leak',
+              place_name: 'Hòa Khánh, Đà Nẵng',
+              center: [108.151, 16.071],
+            }),
+          ];
+        }
+        if (q === 'Aeon Mall, Huế') {
+          return [
+            makeFeature({
+              id: 'aeon-hue',
+              place_name: 'AEON MALL Huế',
+              address: 'AEON MALL Huế, 8 Võ Nguyên Giáp, Phường An Đông, Thành phố Huế, Việt Nam',
+              center: [107.6062, 16.4548],
+              properties: {
+                name: 'AEON MALL Huế',
+                display_name:
+                  'AEON MALL Huế, 8 Võ Nguyên Giáp, Phường An Đông, Thành phố Huế, Việt Nam',
+              },
+            }),
+          ];
+        }
+        return [];
+      },
+      async reverse() {
+        return null;
+      },
+    };
+
+    // Mock polygon check: rejects Da Nang [108.151, 16.071] even though it sits inside Hue bbox
+    const strictPolygon = ([lng, lat]: [number, number]) =>
+      lng < 108.1 && lat > 16.1;
+
+    const bounded = createBoundedHueGeocoderProvider('vi', primary, {
+      isInProvince: strictPolygon,
+    });
+    const hits = await bounded.search('Aeon Mall', { limit: 6 });
+
+    assert.deepEqual(queriesSeen, [
+      { q: 'Aeon Mall', bounded: 1 },
+      { q: 'Aeon Mall, Huế', bounded: 0 },
+    ]);
+    assert.equal(hits.length, 1);
+    assert.equal(hits[0].id, 'aeon-hue');
+    assert.equal(
+      hits[0].place_name,
+      'AEON MALL Huế — 8 Võ Nguyên Giáp, Phường An Đông, Thành phố Huế',
+    );
+
+    // Fallback provider triggers when primary throws a non-AbortError
+    const failingPrimary: GeocoderProvider = {
+      async search() {
+        throw new Error('WeMap 503');
+      },
+      async reverse() {
+        throw new Error('WeMap 503');
+      },
+    };
+    const nominatimFallback: GeocoderProvider = {
+      async search() {
+        return [
+          makeFeature({
+            id: 'nom-1',
+            place_name: 'Bệnh viện Trung ương Huế',
+            address: 'Bệnh viện Trung ương Huế, 16 Lê Lợi, Thành phố Huế, Việt Nam',
+            center: [107.5866, 16.4631],
+            properties: {
+              name: 'Bệnh viện Trung ương Huế',
+              display_name:
+                'Bệnh viện Trung ương Huế, 16 Lê Lợi, Thành phố Huế, Việt Nam',
+            },
+          }),
+        ];
+      },
+      async reverse(coords) {
+        return makeFeature({ id: 'rev-fb', center: coords });
+      },
+    };
+    const withFallback = createBoundedHueGeocoderProvider('vi', failingPrimary, {
+      fallbackProvider: nominatimFallback,
+      isInProvince: strictPolygon,
+    });
+    const fbHits = await withFallback.search('Bệnh viện Trung ương', { limit: 6 });
+    assert.equal(fbHits.length, 1);
+    assert.equal(fbHits[0].id, 'nom-1');
+    const revFb = await withFallback.reverse([107.5866, 16.4631]);
+    assert.equal(revFb?.id, 'rev-fb');
+  });
+
+  it('createHueRoutingGeocoderProvider puts local 6-layer results first and appends deduplicated external Hue places', async () => {
+    const localEntries: MarketSearchEntry[] = [
+      {
+        code: 'poi-1',
+        name: 'Chợ Đông Ba',
+        normalizedName: 'cho dong ba',
+        entityType: 'poi',
+        center: [107.5889, 16.4694],
+        zoom: 15,
+        subtitle: 'Phường Phú Xuân · retail',
+      },
+      {
+        code: 'comp-1',
+        name: 'Công ty TNHH Cà Phê Huế',
+        normalizedName: 'cong ty tnhh ca phe hue',
+        entityType: 'company',
+        center: [107.592, 16.465],
+        zoom: 15,
+        subtitle: 'Phường Thuận Hóa',
+      },
+    ];
+
+    const externalProvider: GeocoderProvider = {
+      async search() {
+        return [
+          // Duplicate of local Chợ Đông Ba (within 0.0004 deg) -> deduplicated
+          makeFeature({
+            id: 'ext-dup',
+            place_name: 'Chợ Đông Ba',
+            address: 'Chợ Đông Ba, Trần Hưng Đạo, Thành phố Huế, Việt Nam',
+            center: [107.589, 16.4695],
+            properties: {
+              name: 'Chợ Đông Ba',
+              display_name: 'Chợ Đông Ba, Trần Hưng Đạo, Thành phố Huế, Việt Nam',
+            },
+          }),
+          // Distinct external place not in local dataset -> kept after local results
+          makeFeature({
+            id: 'ext-new',
+            place_name: 'Bến xe phía Bắc Huế',
+            address: 'Bến xe phía Bắc Huế, 97 An Dương Vương, Thành phố Huế, Việt Nam',
+            center: [107.561, 16.489],
+            properties: {
+              name: 'Bến xe phía Bắc Huế',
+              display_name:
+                'Bến xe phía Bắc Huế, 97 An Dương Vương, Thành phố Huế, Việt Nam',
+            },
+          }),
+        ];
+      },
+      async reverse(coords) {
+        return makeFeature({ id: 'rev-1', center: coords });
+      },
+    };
+
+    const routingGeocoder = createHueRoutingGeocoderProvider('vi', {
+      externalProvider,
+      fallbackProvider: null,
+      isInProvince: () => true,
+      localSearch: async () => localEntries,
+    });
+
+    const results = await routingGeocoder.search('Chợ Đông Ba', { limit: 8 });
+    assert.equal(results.length, 3);
+    assert.equal(results[0].id, 'local-poi-poi-1');
+    assert.equal(results[1].id, 'local-company-comp-1');
+    assert.equal(results[2].id, 'ext-new');
+    assert.equal(results[0].place_name, 'Chợ Đông Ba — Phường Phú Xuân · retail');
   });
 });
