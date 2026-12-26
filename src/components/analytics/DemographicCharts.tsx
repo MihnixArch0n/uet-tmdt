@@ -149,7 +149,7 @@ export function TopWardsChart({
         <EmptyChartNotice message={getMissingDataLabel(language)} />
       ) : (
         <div className="h-52 w-full">
-          <ResponsiveContainer width="100%" height="100%">
+          <ResponsiveContainer width="100%" height="100%" minWidth={0}>
             <BarChart
               data={data}
               layout="vertical"
@@ -237,7 +237,7 @@ export function CompanyIndustryChart({
       ) : (
         <div className="space-y-2.5">
           <div className="h-44 w-full">
-            <ResponsiveContainer width="100%" height="100%">
+            <ResponsiveContainer width="100%" height="100%" minWidth={0}>
               <BarChart
                 data={data}
                 layout="vertical"
@@ -300,7 +300,7 @@ export function PoiCategoryChart({
       ) : (
         <div className="flex items-center gap-3">
           <div className="w-28 h-28 shrink-0">
-            <ResponsiveContainer width="100%" height="100%">
+            <ResponsiveContainer width="100%" height="100%" minWidth={0}>
               <PieChart>
                 <Pie
                   data={data}
@@ -389,7 +389,7 @@ export function AgeGenderCharts({
           <EmptyChartNotice message={getMissingDataLabel(language)} />
         ) : (
           <div className="h-36 w-full">
-            <ResponsiveContainer width="100%" height="100%">
+            <ResponsiveContainer width="100%" height="100%" minWidth={0}>
               <BarChart
                 data={ageData}
                 margin={{ top: 4, right: 6, left: -18, bottom: 2 }}
@@ -448,7 +448,7 @@ export function AgeGenderCharts({
         ) : (
           <div className="flex items-center gap-4">
             <div className="w-24 h-24 shrink-0">
-              <ResponsiveContainer width="100%" height="100%">
+              <ResponsiveContainer width="100%" height="100%" minWidth={0}>
                 <PieChart>
                   <Pie
                     data={genderData}

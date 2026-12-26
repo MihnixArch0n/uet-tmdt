@@ -3,7 +3,7 @@
 import dynamic from 'next/dynamic';
 import { Loader2 } from 'lucide-react';
 import { Navbar } from '@/components/layout/Navbar';
-import { DetailDrawer } from '@/components/analytics/DetailDrawer';
+import { RightWorkspaceDock } from '@/components/layout/RightWorkspaceDock';
 import { AiConsultantDialog } from '@/components/decision/AiConsultantDialog';
 import { useTranslation } from '@/lib/i18n/useTranslation';
 
@@ -34,8 +34,8 @@ export default function Home() {
         {/* WeMap GL JS Base Map */}
         <BaseMap />
 
-        {/* Entity Detail Inspector Drawer (Province / Ward / Company / POI / Road) */}
-        <DetailDrawer />
+        {/* Unified Right Workspace Dock (Detail / Filters / Site Selection) */}
+        <RightWorkspaceDock />
 
         {/* Strategic AI Consultant Modal */}
         <AiConsultantDialog />

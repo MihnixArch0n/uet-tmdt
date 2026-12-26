@@ -92,6 +92,7 @@ function resolveTargetWardCode(selectedEntity: SelectedEntity | null): string | 
   if (selectedEntity.type === 'company') return selectedEntity.properties.wardCode;
   if (selectedEntity.type === 'poi') return selectedEntity.properties.wardCode;
   if (selectedEntity.type === 'road') return selectedEntity.properties.wardCode;
+  if (selectedEntity.type === 'place') return selectedEntity.wardCode ?? null;
   return null;
 }
 

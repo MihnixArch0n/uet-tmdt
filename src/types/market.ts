@@ -294,6 +294,17 @@ export type SelectedEntity =
       name: string;
       properties: RoadProperties;
       center: [number, number];
+    }
+  | {
+      type: 'place';
+      id: string;
+      name: string;
+      address: string;
+      coordinates: [number, number];
+      wardCode?: string | null;
+      wardName?: string | null;
+      placeType?: string;
+      bbox?: [number, number, number, number];
     };
 
 // ── Summary Aggregators (for DetailDrawer & AI Consultant) ──────────────────

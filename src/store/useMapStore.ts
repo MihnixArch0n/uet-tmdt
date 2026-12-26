@@ -17,6 +17,7 @@ import {
 export type ThemeMode = 'light' | 'dark';
 export type LanguageCode = 'vi' | 'en';
 export type NavbarPopoverId = 'none' | 'filter' | 'site';
+export type RightPanelMode = 'none' | 'detail' | 'filter' | 'site';
 
 export interface CameraCommand {
   id: number;
@@ -127,9 +128,19 @@ export interface MapStoreState {
   ) => void;
   clearRoutingCommand: () => void;
 
-  // Mutually Exclusive Navbar Popovers (Filter / Site Selection)
+  // Mutually Exclusive Navbar Popovers & Right Panel (Detail / Filter / Site Selection)
   activeNavbarPopover: NavbarPopoverId;
   setActiveNavbarPopover: (popover: NavbarPopoverId) => void;
+  activeRightPanel: RightPanelMode;
+  setActiveRightPanel: (panel: RightPanelMode) => void;
+
+  // Floating Map Overlays & Mobile Search
+  isLayerControlCollapsed: boolean;
+  setLayerControlCollapsed: (collapsed: boolean) => void;
+  isMapLegendCollapsed: boolean;
+  setMapLegendCollapsed: (collapsed: boolean) => void;
+  isMobileSearchOpen: boolean;
+  setMobileSearchOpen: (open: boolean) => void;
 }
 
 const THEME_STORAGE_KEY = 'app_theme';
@@ -237,8 +248,26 @@ export const useMapStore = create<MapStoreState>((set) => ({
 
   // Selected Entity
   selectedEntity: null,
-  setSelectedEntity: (selectedEntity) => set({ selectedEntity }),
-  clearSelectedEntity: () => set({ selectedEntity: null }),
+  setSelectedEntity: (selectedEntity) =>
+    set((state) => {
+      if (selectedEntity !== null) {
+        return {
+          selectedEntity,
+          activeRightPanel: 'detail',
+          activeNavbarPopover: 'none',
+          isMobileSearchOpen: false,
+        };
+      }
+      return {
+        selectedEntity: null,
+        ...(state.activeRightPanel === 'detail' ? { activeRightPanel: 'none' } : {}),
+      };
+    }),
+  clearSelectedEntity: () =>
+    set((state) => ({
+      selectedEntity: null,
+      ...(state.activeRightPanel === 'detail' ? { activeRightPanel: 'none' } : {}),
+    })),
 
   // Multi-Criteria Filters
   filters: { ...DEFAULT_MARKET_FILTERS },
@@ -319,7 +348,46 @@ export const useMapStore = create<MapStoreState>((set) => ({
     }),
   clearRoutingCommand: () => set({ routingCommand: null }),
 
-  // Mutually Exclusive Navbar Popovers
+  // Mutually Exclusive Navbar Popovers & Right Panel
   activeNavbarPopover: 'none',
-  setActiveNavbarPopover: (activeNavbarPopover) => set({ activeNavbarPopover }),
+  setActiveNavbarPopover: (activeNavbarPopover) =>
+    set((state) => {
+      if (activeNavbarPopover === 'filter' || activeNavbarPopover === 'site') {
+        return {
+          activeNavbarPopover,
+          activeRightPanel: activeNavbarPopover,
+          isMobileSearchOpen: false,
+        };
+      }
+      return {
+        activeNavbarPopover: 'none',
+        ...(state.activeRightPanel === 'filter' || state.activeRightPanel === 'site'
+          ? { activeRightPanel: 'none' }
+          : {}),
+      };
+    }),
+  activeRightPanel: 'none',
+  setActiveRightPanel: (panel) =>
+    set({
+      activeRightPanel: panel,
+      activeNavbarPopover: panel === 'filter' || panel === 'site' ? panel : 'none',
+      ...(panel !== 'none' ? { isMobileSearchOpen: false } : {}),
+    }),
+
+  // Floating Map Overlays & Mobile Search
+  isLayerControlCollapsed: false,
+  setLayerControlCollapsed: (isLayerControlCollapsed) => set({ isLayerControlCollapsed }),
+  isMapLegendCollapsed: false,
+  setMapLegendCollapsed: (isMapLegendCollapsed) => set({ isMapLegendCollapsed }),
+  isMobileSearchOpen: false,
+  setMobileSearchOpen: (open) =>
+    set(
+      open
+        ? {
+            isMobileSearchOpen: true,
+            activeRightPanel: 'none',
+            activeNavbarPopover: 'none',
+          }
+        : { isMobileSearchOpen: false },
+    ),
 }));

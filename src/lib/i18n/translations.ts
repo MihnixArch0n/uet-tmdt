@@ -13,6 +13,7 @@ export type Language = 'vi' | 'en';
 export interface TranslationDictionary {
   app: {
     name: string;
+    pageTitle: string;
     subtitle: string;
     provinceLabel: string;
     resetView: string;
@@ -63,6 +64,10 @@ export interface TranslationDictionary {
     placeholder: string;
     noResults: string;
     clear: string;
+    localGroupLabel: string;
+    externalGroupLabel: string;
+    searchingExternal: string;
+    externalEmpty: string;
     entityTypes: {
       province: string;
       ward: string;
@@ -73,6 +78,7 @@ export interface TranslationDictionary {
   };
   filters: {
     title: string;
+    close: string;
     activeCount: string;
     reset: string;
     searchInput: string;
@@ -94,6 +100,7 @@ export interface TranslationDictionary {
       company: string;
       poi: string;
       road: string;
+      place: string;
     };
     metrics: {
       area: string;
@@ -272,6 +279,7 @@ export const translations: Record<Language, TranslationDictionary> = {
   vi: {
     app: {
       name: 'AtlasIQ Market Research',
+      pageTitle: 'AtlasIQ — Phân tích Thị trường GIS Thành phố Huế',
       subtitle: 'GIS 6 lớp trên nền WeMap GL JS',
       provinceLabel: 'Tỉnh/TP đang phân tích',
       resetView: 'Về toàn tỉnh',
@@ -348,6 +356,10 @@ export const translations: Record<Language, TranslationDictionary> = {
       placeholder: 'Tìm phường/xã, đường, POI, doanh nghiệp...',
       noResults: 'Không tìm thấy kết quả phù hợp',
       clear: 'Xóa tìm kiếm',
+      localGroupLabel: 'Dữ liệu 6 lớp TP. Huế',
+      externalGroupLabel: 'Địa điểm & địa chỉ TP. Huế',
+      searchingExternal: 'Đang tìm trên bản đồ Huế...',
+      externalEmpty: 'Không tìm thấy địa điểm nào khác tại TP. Huế',
       entityTypes: {
         province: 'Tỉnh/TP',
         ward: 'Phường/Xã',
@@ -358,6 +370,7 @@ export const translations: Record<Language, TranslationDictionary> = {
     },
     filters: {
       title: 'Bộ lọc đa tiêu chí',
+      close: 'Đóng bộ lọc',
       activeCount: 'tiêu chí đang bật',
       reset: 'Đặt lại',
       searchInput: 'Từ khóa lọc nhanh',
@@ -379,6 +392,7 @@ export const translations: Record<Language, TranslationDictionary> = {
         company: 'Hồ sơ doanh nghiệp',
         poi: 'Điểm POI / Tiện ích',
         road: 'Đoạn tuyến giao thông',
+        place: 'Địa điểm bản đồ',
       },
       metrics: {
         area: 'Diện tích',
@@ -591,6 +605,7 @@ export const translations: Record<Language, TranslationDictionary> = {
   en: {
     app: {
       name: 'AtlasIQ Market Research',
+      pageTitle: 'AtlasIQ — Hue City GIS Market Research',
       subtitle: '6-layer GIS powered by WeMap GL JS',
       provinceLabel: 'Active province',
       resetView: 'Reset province',
@@ -667,6 +682,10 @@ export const translations: Record<Language, TranslationDictionary> = {
       placeholder: 'Search wards, roads, POIs, companies...',
       noResults: 'No matching entities found',
       clear: 'Clear search',
+      localGroupLabel: 'Hue 6-Layer Data',
+      externalGroupLabel: 'Hue Map Places & Addresses',
+      searchingExternal: 'Searching Hue map...',
+      externalEmpty: 'No additional places found in Hue City',
       entityTypes: {
         province: 'Province',
         ward: 'Ward',
@@ -677,6 +696,7 @@ export const translations: Record<Language, TranslationDictionary> = {
     },
     filters: {
       title: 'Multi-Criteria Filters',
+      close: 'Close filters',
       activeCount: 'active filters',
       reset: 'Reset',
       searchInput: 'Quick keyword filter',
@@ -698,6 +718,7 @@ export const translations: Record<Language, TranslationDictionary> = {
         company: 'Company Profile',
         poi: 'Point of Interest',
         road: 'Road Segment',
+        place: 'Map Place',
       },
       metrics: {
         area: 'Area',

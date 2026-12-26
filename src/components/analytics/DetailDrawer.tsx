@@ -52,6 +52,7 @@ import {
 import {
   CompanyDetailCard,
   DataSourceBadge,
+  ExternalPlaceDetailCard,
   PoiDetailCard,
   RoadDetailCard,
 } from './EntityDetailCards';
@@ -220,6 +221,8 @@ export function DetailDrawer() {
         return <MapPin className="w-3 h-3 text-amber-500" />;
       case 'road':
         return <Route className="w-3 h-3 text-rose-500" />;
+      case 'place':
+        return <MapPin className="w-3 h-3 text-sky-500" />;
     }
   })();
 
@@ -236,7 +239,7 @@ export function DetailDrawer() {
     <aside
       data-testid="detail-drawer"
       aria-label={selectedEntity.name}
-      className="fixed sm:absolute top-[4.5rem] sm:top-4 bottom-3 sm:bottom-4 right-3 sm:right-4 w-[calc(100vw-1.5rem)] sm:w-[400px] lg:w-[420px] bg-white/95 dark:bg-zinc-900/95 backdrop-blur-md rounded-2xl shadow-2xl border border-zinc-200 dark:border-zinc-800 z-20 flex flex-col overflow-hidden transition-colors"
+      className="h-full flex flex-col overflow-hidden"
     >
       {/* Header */}
       <div className="flex items-start justify-between gap-3 px-4 pt-4 pb-3 border-b border-zinc-200 dark:border-zinc-800 shrink-0">
@@ -260,6 +263,11 @@ export function DetailDrawer() {
             <p className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-0.5">
               {localizeUnitType(selectedEntity.unitType, language)}
               {wardSummary ? ` · ${formatAreaKm2(wardSummary.areaKm2, language)}` : ''}
+            </p>
+          )}
+          {selectedEntity.type === 'place' && (selectedEntity.wardName || selectedEntity.address) && (
+            <p className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-0.5 truncate">
+              {selectedEntity.wardName || selectedEntity.address}
             </p>
           )}
         </div>
@@ -382,27 +390,58 @@ export function DetailDrawer() {
         {selectedEntity.type === 'ward' && wardSummary && (
           <>
             <div className="grid grid-cols-2 gap-2.5">
-              <KpiTile
-                icon={<Users className="w-3 h-3 text-indigo-500" />}
-                label={t.drawer.metrics.population}
-                value={formatCount(wardSummary.demographics?.population, language)}
-                subValue={formatDensity(wardSummary.demographics?.density, language)}
-              />
-              <KpiTile
-                icon={<Home className="w-3 h-3 text-sky-500" />}
-                label={t.drawer.metrics.households}
-                value={formatCount(wardSummary.demographics?.households, language)}
-                subValue={formatAreaKm2(wardSummary.areaKm2, language)}
-              />
-              <KpiTile
-                label={t.drawer.metrics.urbanization}
-                value={formatPercent(wardSummary.demographics?.urbanizationRate, language)}
-              />
-              <KpiTile
-                icon={<Wallet className="w-3 h-3 text-teal-500" />}
-                label={t.drawer.metrics.avgIncome}
-                value={formatCurrencyVnd(wardSummary.demographics?.avgMonthlyIncome, language)}
-              />
+              {wardSummary.demographics?.households == null &&
+              wardSummary.demographics?.urbanizationRate == null &&
+              wardSummary.demographics?.avgMonthlyIncome == null ? (
+                <>
+                  <KpiTile
+                    icon={<Users className="w-3 h-3 text-indigo-500" />}
+                    label={t.drawer.metrics.population}
+                    value={formatCount(wardSummary.demographics?.population, language)}
+                    subValue={formatDensity(wardSummary.demographics?.density, language)}
+                  />
+                  <KpiTile
+                    icon={<Landmark className="w-3 h-3 text-emerald-500" />}
+                    label={t.drawer.metrics.area}
+                    value={formatAreaKm2(wardSummary.areaKm2, language)}
+                    subValue={localizeUnitType(wardSummary.unitType, language)}
+                  />
+                  <KpiTile
+                    icon={<Building2 className="w-3 h-3 text-violet-500" />}
+                    label={t.drawer.metrics.companies}
+                    value={formatCount(wardSummary.companyCount, language)}
+                  />
+                  <KpiTile
+                    icon={<MapPin className="w-3 h-3 text-amber-500" />}
+                    label={t.drawer.metrics.pois}
+                    value={formatCount(wardSummary.poiCount, language)}
+                  />
+                </>
+              ) : (
+                <>
+                  <KpiTile
+                    icon={<Users className="w-3 h-3 text-indigo-500" />}
+                    label={t.drawer.metrics.population}
+                    value={formatCount(wardSummary.demographics?.population, language)}
+                    subValue={formatDensity(wardSummary.demographics?.density, language)}
+                  />
+                  <KpiTile
+                    icon={<Home className="w-3 h-3 text-sky-500" />}
+                    label={t.drawer.metrics.households}
+                    value={formatCount(wardSummary.demographics?.households, language)}
+                    subValue={formatAreaKm2(wardSummary.areaKm2, language)}
+                  />
+                  <KpiTile
+                    label={t.drawer.metrics.urbanization}
+                    value={formatPercent(wardSummary.demographics?.urbanizationRate, language)}
+                  />
+                  <KpiTile
+                    icon={<Wallet className="w-3 h-3 text-teal-500" />}
+                    label={t.drawer.metrics.avgIncome}
+                    value={formatCurrencyVnd(wardSummary.demographics?.avgMonthlyIncome, language)}
+                  />
+                </>
+              )}
             </div>
 
             <button
@@ -583,6 +622,18 @@ export function DetailDrawer() {
           <RoadDetailCard
             properties={selectedEntity.properties}
             center={selectedEntity.center}
+            onJumpToWard={(code) => void handleJumpToWard(code)}
+          />
+        )}
+
+        {selectedEntity.type === 'place' && (
+          <ExternalPlaceDetailCard
+            address={selectedEntity.address}
+            coordinates={selectedEntity.coordinates}
+            wardCode={selectedEntity.wardCode}
+            wardName={selectedEntity.wardName}
+            placeType={selectedEntity.placeType}
+            entityName={selectedEntity.name}
             onJumpToWard={(code) => void handleJumpToWard(code)}
           />
         )}
