@@ -91,11 +91,20 @@ export function CompanyLayer() {
   const { map, isLoaded, styleVersion } = useWeMapContext();
   const filters = useMapStore((s) => s.filters);
   const selectedEntity = useMapStore((s) => s.selectedEntity);
+  const isSiteSelectionActive = useMapStore((s) => s.isSiteSelectionActive);
   const setSelectedEntity = useMapStore((s) => s.setSelectedEntity);
   const setLayerCount = useMapStore((s) => s.setLayerCount);
 
   const [rawCompanies, setRawCompanies] = useState<CompanyCollection | null>(null);
   const popupRef = useRef<wemapgl.Popup | null>(null);
+
+  useEffect(() => {
+    if (!isSiteSelectionActive) return;
+    if (popupRef.current) {
+      popupRef.current.remove();
+      popupRef.current = null;
+    }
+  }, [isSiteSelectionActive]);
 
   useEffect(() => {
     let active = true;
@@ -302,6 +311,7 @@ export function CompanyLayer() {
           ...(props.sourceUrl ? { sourceUrl: String(props.sourceUrl) } : {}),
         };
 
+        removePopup();
         setSelectedEntity({
           type: 'company',
           id: companyProps.id,
@@ -309,6 +319,47 @@ export function CompanyLayer() {
           properties: companyProps,
           coordinates: [lng, lat],
         });
+      };
+
+      const onPointHover = (
+        e: wemapgl.MapMouseEvent & { features?: wemapgl.GeoJSONFeature[] },
+      ) => {
+        if (useMapStore.getState().isSiteSelectionActive) {
+          removePopup();
+          map.getCanvas().style.cursor = 'crosshair';
+          return;
+        }
+        const feature = e.features?.[0];
+        if (!feature || feature.geometry.type !== 'Point') {
+          removePopup();
+          return;
+        }
+
+        const props = feature.properties as unknown as Partial<CompanyProperties> | undefined;
+        if (!props?.id || !props?.name || !props?.industry) {
+          removePopup();
+          return;
+        }
+
+        const [lng, lat] = (feature.geometry as { type: 'Point'; coordinates: [number, number] })
+          .coordinates;
+        if (!Number.isFinite(lng) || !Number.isFinite(lat)) {
+          removePopup();
+          return;
+        }
+
+        map.getCanvas().style.cursor = 'pointer';
+
+        const industry = props.industry as CompanyIndustry;
+        const band =
+          typeof props.employeeBand === 'string' &&
+          VALID_EMPLOYEE_BANDS.has(props.employeeBand as CompanyEmployeeBand)
+            ? (props.employeeBand as CompanyEmployeeBand)
+            : null;
+        const legalType = props.legalType ? String(props.legalType) : '';
+        const taxCode = String(props.taxCode ?? '');
+        const revenueBand = props.revenueBand ? String(props.revenueBand) : '';
+        const subtitle = String(props.address || props.wardName || '');
 
         const lang = useMapStore.getState().language;
         const color = COMPANY_INDUSTRY_COLORS[industry] ?? '#6366f1';
@@ -317,15 +368,15 @@ export function CompanyLayer() {
           ? `<span class="gis-popup-pill">
                 ${escapeHtml(getEmployeeBandLabel(band, lang))}
               </span>`
-          : companyProps.legalType
+          : legalType
           ? `<span class="gis-popup-pill">
-                ${escapeHtml(companyProps.legalType)}
+                ${escapeHtml(legalType)}
               </span>`
           : '';
         const taxLabel = lang === 'vi' ? 'MST' : 'Tax';
         const revLabel = lang === 'vi' ? 'Doanh thu' : 'Revenue';
-        const revLine = companyProps.revenueBand
-          ? `<div class="gis-popup-row"><span class="gis-popup-muted">${revLabel}:</span><strong>${escapeHtml(companyProps.revenueBand)}</strong></div>`
+        const revLine = revenueBand
+          ? `<div class="gis-popup-row"><span class="gis-popup-muted">${revLabel}:</span><strong>${escapeHtml(revenueBand)}</strong></div>`
           : '';
 
         const html = `
@@ -336,33 +387,40 @@ export function CompanyLayer() {
               </span>
               ${secondaryPill}
             </div>
-            <div class="gis-popup-title">${escapeHtml(companyProps.name)}</div>
-            <div class="gis-popup-row"><span class="gis-popup-muted">${taxLabel}:</span><strong style="font-family:monospace;">${escapeHtml(companyProps.taxCode)}</strong></div>
+            <div class="gis-popup-title">${escapeHtml(props.name)}</div>
+            <div class="gis-popup-row"><span class="gis-popup-muted">${taxLabel}:</span><strong style="font-family:monospace;">${escapeHtml(taxCode)}</strong></div>
             ${revLine}
-            <div class="gis-popup-sub">${escapeHtml(companyProps.address || companyProps.wardName)}</div>
+            <div class="gis-popup-sub">${escapeHtml(subtitle)}</div>
           </div>
         `;
 
-        removePopup();
-        popupRef.current = new wemapgl.Popup({
-          closeButton: true,
-          closeOnClick: true,
-          className: 'gis-map-popup',
-          maxWidth: '280px',
-          offset: 12,
-        })
-          .setLngLat([lng, lat])
-          .setHTML(html)
-          .addTo(map);
+        if (!isMapAlive(map)) return;
+        if (!popupRef.current) {
+          popupRef.current = new wemapgl.Popup({
+            closeButton: false,
+            closeOnClick: false,
+            className: 'gis-map-popup gis-map-popup-hover',
+            maxWidth: '260px',
+            offset: 12,
+          });
+        }
+        popupRef.current.setLngLat([lng, lat]).setHTML(html).addTo(map);
       };
 
-      const onEnter = () => {
+      const onPointLeave = () => {
+        removePopup();
+        map.getCanvas().style.cursor = useMapStore.getState().isSiteSelectionActive
+          ? 'crosshair'
+          : '';
+      };
+
+      const onClusterEnter = () => {
         if (!useMapStore.getState().isSiteSelectionActive) {
           map.getCanvas().style.cursor = 'pointer';
         }
       };
 
-      const onLeave = () => {
+      const onClusterLeave = () => {
         if (!useMapStore.getState().isSiteSelectionActive) {
           map.getCanvas().style.cursor = '';
         }
@@ -370,20 +428,22 @@ export function CompanyLayer() {
 
       map.on('click', CLUSTER_LAYER_ID, onClusterClick);
       map.on('click', POINT_LAYER_ID, onCompanyClick);
-      [CLUSTER_LAYER_ID, POINT_LAYER_ID].forEach((id) => {
-        map.on('mouseenter', id, onEnter);
-        map.on('mouseleave', id, onLeave);
-      });
+      map.on('mouseenter', POINT_LAYER_ID, onPointHover);
+      map.on('mousemove', POINT_LAYER_ID, onPointHover);
+      map.on('mouseleave', POINT_LAYER_ID, onPointLeave);
+      map.on('mouseenter', CLUSTER_LAYER_ID, onClusterEnter);
+      map.on('mouseleave', CLUSTER_LAYER_ID, onClusterLeave);
 
       return () => {
         removePopup();
         if (isMapAlive(map)) {
           map.off('click', CLUSTER_LAYER_ID, onClusterClick);
           map.off('click', POINT_LAYER_ID, onCompanyClick);
-          [CLUSTER_LAYER_ID, POINT_LAYER_ID].forEach((id) => {
-            map.off('mouseenter', id, onEnter);
-            map.off('mouseleave', id, onLeave);
-          });
+          map.off('mouseenter', POINT_LAYER_ID, onPointHover);
+          map.off('mousemove', POINT_LAYER_ID, onPointHover);
+          map.off('mouseleave', POINT_LAYER_ID, onPointLeave);
+          map.off('mouseenter', CLUSTER_LAYER_ID, onClusterEnter);
+          map.off('mouseleave', CLUSTER_LAYER_ID, onClusterLeave);
           map.getCanvas().style.cursor = useMapStore.getState().isSiteSelectionActive
             ? 'crosshair'
             : '';

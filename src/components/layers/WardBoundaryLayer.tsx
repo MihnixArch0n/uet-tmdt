@@ -25,6 +25,7 @@ import {
 } from '../map/WeMapContext';
 
 const SOURCE_ID = 'ward-boundaries-source';
+const LABEL_SOURCE_ID = 'ward-boundaries-label-source';
 const FILL_LAYER_ID = 'ward-boundaries-fill';
 const LINE_LAYER_ID = 'ward-boundaries-line';
 const LABEL_LAYER_ID = 'ward-boundaries-label';
@@ -198,6 +199,9 @@ export function WardBoundaryLayer() {
       if (!indexedWards) return;
 
       safeSetGeoJsonData(map, SOURCE_ID, indexedWards);
+      // Keep symbol labels on a dedicated source so feature-state hover updates on
+      // SOURCE_ID never invalidate SymbolBucket paint state in wemap-gl-js.
+      safeSetGeoJsonData(map, LABEL_SOURCE_ID, indexedWards);
 
       const state = useMapStore.getState();
       const initialTheme = state.theme;
@@ -248,7 +252,7 @@ export function WardBoundaryLayer() {
       safeAddLayer(map, {
         id: LABEL_LAYER_ID,
         type: 'symbol',
-        source: SOURCE_ID,
+        source: LABEL_SOURCE_ID,
         minzoom: 10.6,
         layout: {
           'text-field': ['get', 'name'],
@@ -382,6 +386,7 @@ export function WardBoundaryLayer() {
         safeRemoveLayer(map, LABEL_LAYER_ID);
         safeRemoveLayer(map, LINE_LAYER_ID);
         safeRemoveLayer(map, FILL_LAYER_ID);
+        safeRemoveSource(map, LABEL_SOURCE_ID);
         safeRemoveSource(map, SOURCE_ID);
       };
     },

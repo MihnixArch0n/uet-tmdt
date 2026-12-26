@@ -7,10 +7,8 @@ import {
   POI_CATEGORY_COLORS,
 } from '@/lib/i18n/categoryTranslations';
 import { filterPois, loadPois } from '@/lib/marketData';
-import { evaluateSiteAtCoordinates } from '@/lib/siteEvaluation';
 import { escapeHtml } from '@/lib/wemap/config';
 import { useMapStore } from '@/store/useMapStore';
-import { useSiteScoringStore } from '@/store/useSiteScoringStore';
 import type { PoiCategory, PoiCollection, PoiProperties } from '@/types/market';
 import {
   isMapAlive,
@@ -68,21 +66,20 @@ export function PoiLayer() {
   const { map, isLoaded, styleVersion } = useWeMapContext();
   const filters = useMapStore((s) => s.filters);
   const selectedEntity = useMapStore((s) => s.selectedEntity);
+  const isSiteSelectionActive = useMapStore((s) => s.isSiteSelectionActive);
   const setSelectedEntity = useMapStore((s) => s.setSelectedEntity);
-  const setSiteSelectionActive = useMapStore((s) => s.setSiteSelectionActive);
   const setLayerCount = useMapStore((s) => s.setLayerCount);
 
   const [rawPois, setRawPois] = useState<PoiCollection | null>(null);
   const popupRef = useRef<wemapgl.Popup | null>(null);
-  const evalSeqRef = useRef(0);
-  const isMountedRef = useRef(true);
 
   useEffect(() => {
-    isMountedRef.current = true;
-    return () => {
-      isMountedRef.current = false;
-    };
-  }, []);
+    if (!isSiteSelectionActive) return;
+    if (popupRef.current) {
+      popupRef.current.remove();
+      popupRef.current = null;
+    }
+  }, [isSiteSelectionActive]);
 
   useEffect(() => {
     let active = true;
@@ -259,6 +256,7 @@ export function PoiLayer() {
           dataSource: props.dataSource === 'official' ? 'official' : 'mock',
         };
 
+        removePopup();
         setSelectedEntity({
           type: 'poi',
           id: poiProps.id,
@@ -266,82 +264,96 @@ export function PoiLayer() {
           properties: poiProps,
           coordinates: [lng, lat],
         });
+      };
 
+      const onPointHover = (
+        e: wemapgl.MapMouseEvent & { features?: wemapgl.GeoJSONFeature[] },
+      ) => {
+        if (useMapStore.getState().isSiteSelectionActive) {
+          removePopup();
+          map.getCanvas().style.cursor = 'crosshair';
+          return;
+        }
+        const feature = e.features?.[0];
+        if (!feature || feature.geometry.type !== 'Point') {
+          removePopup();
+          return;
+        }
+
+        const props = feature.properties as unknown as Partial<PoiProperties> | undefined;
+        if (!props?.id || !props?.name || !props?.category) {
+          removePopup();
+          return;
+        }
+
+        const [lng, lat] = (feature.geometry as { type: 'Point'; coordinates: [number, number] })
+          .coordinates;
+        if (!Number.isFinite(lng) || !Number.isFinite(lat)) {
+          removePopup();
+          return;
+        }
+
+        map.getCanvas().style.cursor = 'pointer';
+
+        const category = props.category as PoiCategory;
         const lang = useMapStore.getState().language;
         const catColor = POI_CATEGORY_COLORS[category] ?? '#64748b';
         const catLabel = getPoiCategoryLabel(category, lang);
-        const srcLabel =
-          poiProps.dataSource === 'official'
-            ? lang === 'vi'
-              ? 'OSM Chính thức'
-              : 'Official OSM'
-            : lang === 'vi'
-            ? 'Mẫu'
-            : 'Mock';
-        const evalLabel =
-          lang === 'vi' ? 'Đánh giá bán kính 3 km' : 'Evaluate 3 km site';
+        const isOfficial = props.dataSource === 'official';
+        const srcLabel = isOfficial
+          ? lang === 'vi'
+            ? 'OSM Chính thức'
+            : 'Official OSM'
+          : lang === 'vi'
+          ? 'Mẫu'
+          : 'Mock';
+        const srcBadgeStyle = isOfficial
+          ? 'style="background:rgba(22,163,74,0.14);color:#16a34a;"'
+          : '';
+        const subtitle = String(props.address || props.wardName || '');
 
-        const container = document.createElement('div');
-        container.className = 'gis-popup-card';
-        const srcBadgeStyle =
-          poiProps.dataSource === 'official'
-            ? 'style="background:rgba(22,163,74,0.14);color:#16a34a;"'
-            : '';
-        container.innerHTML = `
-          <div class="gis-popup-badges">
-            <span class="gis-popup-pill" style="color:#ffffff;background:${catColor};">
-              ${escapeHtml(catLabel)}
-            </span>
-            <span class="gis-popup-pill" ${srcBadgeStyle}>
-              ${escapeHtml(srcLabel)}
-            </span>
+        const html = `
+          <div class="gis-popup-card">
+            <div class="gis-popup-badges">
+              <span class="gis-popup-pill" style="color:#ffffff;background:${catColor};">
+                ${escapeHtml(catLabel)}
+              </span>
+              <span class="gis-popup-pill" ${srcBadgeStyle}>
+                ${escapeHtml(srcLabel)}
+              </span>
+            </div>
+            <div class="gis-popup-title">${escapeHtml(props.name)}</div>
+            <div class="gis-popup-sub">${escapeHtml(subtitle)}</div>
           </div>
-          <div class="gis-popup-title">${escapeHtml(poiProps.name)}</div>
-          <div class="gis-popup-sub">${escapeHtml(poiProps.address || poiProps.wardName)}</div>
         `;
 
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'gis-popup-cta';
-        btn.textContent = evalLabel;
-        btn.onclick = () => {
-          const requestId = ++evalSeqRef.current;
-          void evaluateSiteAtCoordinates([lng, lat], {
-            weights: useSiteScoringStore.getState().weights,
-            locale: useMapStore.getState().language,
-            shouldCancel: () =>
-              !isMountedRef.current || requestId !== evalSeqRef.current,
-          })
-            .then((result) => {
-              if (!result) return;
-              useSiteScoringStore.getState().setDetailedResult(result);
-              setSiteSelectionActive(true);
-              removePopup();
-            })
-            .catch((err) => console.error('Failed to evaluate site at POI:', err));
-        };
-        container.appendChild(btn);
-
-        removePopup();
-        popupRef.current = new wemapgl.Popup({
-          closeButton: true,
-          closeOnClick: true,
-          className: 'gis-map-popup',
-          maxWidth: '280px',
-          offset: 12,
-        })
-          .setLngLat([lng, lat])
-          .setDOMContent(container)
-          .addTo(map);
+        if (!isMapAlive(map)) return;
+        if (!popupRef.current) {
+          popupRef.current = new wemapgl.Popup({
+            closeButton: false,
+            closeOnClick: false,
+            className: 'gis-map-popup gis-map-popup-hover',
+            maxWidth: '260px',
+            offset: 12,
+          });
+        }
+        popupRef.current.setLngLat([lng, lat]).setHTML(html).addTo(map);
       };
 
-      const onEnter = () => {
+      const onPointLeave = () => {
+        removePopup();
+        map.getCanvas().style.cursor = useMapStore.getState().isSiteSelectionActive
+          ? 'crosshair'
+          : '';
+      };
+
+      const onClusterEnter = () => {
         if (!useMapStore.getState().isSiteSelectionActive) {
           map.getCanvas().style.cursor = 'pointer';
         }
       };
 
-      const onLeave = () => {
+      const onClusterLeave = () => {
         if (!useMapStore.getState().isSiteSelectionActive) {
           map.getCanvas().style.cursor = '';
         }
@@ -349,20 +361,22 @@ export function PoiLayer() {
 
       map.on('click', CLUSTER_LAYER_ID, onClusterClick);
       map.on('click', POINT_LAYER_ID, onPoiClick);
-      [CLUSTER_LAYER_ID, POINT_LAYER_ID].forEach((id) => {
-        map.on('mouseenter', id, onEnter);
-        map.on('mouseleave', id, onLeave);
-      });
+      map.on('mouseenter', POINT_LAYER_ID, onPointHover);
+      map.on('mousemove', POINT_LAYER_ID, onPointHover);
+      map.on('mouseleave', POINT_LAYER_ID, onPointLeave);
+      map.on('mouseenter', CLUSTER_LAYER_ID, onClusterEnter);
+      map.on('mouseleave', CLUSTER_LAYER_ID, onClusterLeave);
 
       return () => {
         removePopup();
         if (isMapAlive(map)) {
           map.off('click', CLUSTER_LAYER_ID, onClusterClick);
           map.off('click', POINT_LAYER_ID, onPoiClick);
-          [CLUSTER_LAYER_ID, POINT_LAYER_ID].forEach((id) => {
-            map.off('mouseenter', id, onEnter);
-            map.off('mouseleave', id, onLeave);
-          });
+          map.off('mouseenter', POINT_LAYER_ID, onPointHover);
+          map.off('mousemove', POINT_LAYER_ID, onPointHover);
+          map.off('mouseleave', POINT_LAYER_ID, onPointLeave);
+          map.off('mouseenter', CLUSTER_LAYER_ID, onClusterEnter);
+          map.off('mouseleave', CLUSTER_LAYER_ID, onClusterLeave);
           map.getCanvas().style.cursor = useMapStore.getState().isSiteSelectionActive
             ? 'crosshair'
             : '';
@@ -373,7 +387,7 @@ export function PoiLayer() {
         safeRemoveSource(map, SOURCE_ID);
       };
     },
-    [filteredPois, setSelectedEntity, setSiteSelectionActive],
+    [filteredPois, setSelectedEntity],
   );
 
   return null;

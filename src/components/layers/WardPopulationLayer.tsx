@@ -59,6 +59,16 @@ type JoinedWardCollection = GeoJsonFeatureCollection<
   JoinedWardProps
 >;
 
+const HIGHER_PRIORITY_LAYERS = [
+  'company-clusters',
+  'company-unclustered-circle',
+  'poi-clusters',
+  'poi-unclustered-circle',
+  'roads-arterial',
+  'roads-street',
+  'roads-alley',
+];
+
 function formatNumber(val: number, lang: 'vi' | 'en'): string {
   return new Intl.NumberFormat(lang === 'vi' ? 'vi-VN' : 'en-US').format(val);
 }
@@ -112,6 +122,7 @@ export function WardPopulationLayer() {
   const filters = useMapStore((s) => s.filters);
   const theme = useMapStore((s) => s.theme);
   const selectedEntity = useMapStore((s) => s.selectedEntity);
+  const isSiteSelectionActive = useMapStore((s) => s.isSiteSelectionActive);
   const setSelectedEntity = useMapStore((s) => s.setSelectedEntity);
   const fitBounds = useMapStore((s) => s.fitBounds);
   const setLayerCount = useMapStore((s) => s.setLayerCount);
@@ -120,6 +131,14 @@ export function WardPopulationLayer() {
   const [demographics, setDemographics] = useState<WardDemographicMetric[]>([]);
   const hoveredIdRef = useRef<string | number | null>(null);
   const popupRef = useRef<wemapgl.Popup | null>(null);
+
+  useEffect(() => {
+    if (!isSiteSelectionActive) return;
+    if (popupRef.current) {
+      popupRef.current.remove();
+      popupRef.current = null;
+    }
+  }, [isSiteSelectionActive]);
 
   useEffect(() => {
     let active = true;
@@ -320,6 +339,15 @@ export function WardPopulationLayer() {
       };
 
       const onMouseMove = (e: wemapgl.MapMouseEvent & { features?: wemapgl.GeoJSONFeature[] }) => {
+        const topLayers = HIGHER_PRIORITY_LAYERS.filter((id) => Boolean(map.getLayer(id)));
+        if (
+          topLayers.length > 0 &&
+          map.queryRenderedFeatures(e.point, { layers: topLayers }).length > 0
+        ) {
+          removePopup();
+          return;
+        }
+
         const feature = e.features?.[0];
         if (!feature || !feature.properties) {
           clearHover();
@@ -398,6 +426,7 @@ export function WardPopulationLayer() {
           </div>
         `;
 
+        if (!isMapAlive(map)) return;
         if (!popupRef.current) {
           popupRef.current = new wemapgl.Popup({
             closeButton: false,
@@ -420,15 +449,7 @@ export function WardPopulationLayer() {
       const onClick = (e: wemapgl.MapMouseEvent & { features?: wemapgl.GeoJSONFeature[] }) => {
         if (useMapStore.getState().isSiteSelectionActive) return;
 
-        const topLayers = [
-          'company-clusters',
-          'company-unclustered-circle',
-          'poi-clusters',
-          'poi-unclustered-circle',
-          'roads-arterial',
-          'roads-street',
-          'roads-alley',
-        ].filter((id) => Boolean(map.getLayer(id)));
+        const topLayers = HIGHER_PRIORITY_LAYERS.filter((id) => Boolean(map.getLayer(id)));
         if (topLayers.length > 0) {
           const hits = map.queryRenderedFeatures(e.point, { layers: topLayers });
           if (hits.length > 0) return;
@@ -438,6 +459,7 @@ export function WardPopulationLayer() {
         const props = feature?.properties as Record<string, unknown> | undefined;
         if (!props?.code || !props?.name) return;
 
+        removePopup();
         setSelectedEntity({
           type: 'ward',
           code: String(props.code),

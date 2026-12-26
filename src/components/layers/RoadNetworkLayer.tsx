@@ -26,6 +26,12 @@ const ARTERIAL_LAYER_ID = 'roads-arterial';
 const LABEL_LAYER_ID = 'roads-label';
 
 const INTERACTIVE_ROAD_LAYERS = [ARTERIAL_LAYER_ID, STREET_LAYER_ID, ALLEY_LAYER_ID];
+const HIGHER_PRIORITY_POINT_LAYERS = [
+  'company-clusters',
+  'company-unclustered-circle',
+  'poi-clusters',
+  'poi-unclustered-circle',
+];
 
 function computeLineStringMidpoint(coords: number[][]): [number, number] | null {
   if (coords.length === 0) return null;
@@ -127,6 +133,7 @@ export function RoadNetworkLayer() {
   const filters = useMapStore((s) => s.filters);
   const theme = useMapStore((s) => s.theme);
   const selectedEntity = useMapStore((s) => s.selectedEntity);
+  const isSiteSelectionActive = useMapStore((s) => s.isSiteSelectionActive);
   const setSelectedEntity = useMapStore((s) => s.setSelectedEntity);
   const flyTo = useMapStore((s) => s.flyTo);
   const setLayerCount = useMapStore((s) => s.setLayerCount);
@@ -134,6 +141,14 @@ export function RoadNetworkLayer() {
   const [rawRoads, setRawRoads] = useState<RoadCollection | null>(null);
   const rawRoadsRef = useRef<RoadCollection | null>(null);
   const popupRef = useRef<wemapgl.Popup | null>(null);
+
+  useEffect(() => {
+    if (!isSiteSelectionActive) return;
+    if (popupRef.current) {
+      popupRef.current.remove();
+      popupRef.current = null;
+    }
+  }, [isSiteSelectionActive]);
 
   useEffect(() => {
     rawRoadsRef.current = rawRoads;
@@ -325,6 +340,15 @@ export function RoadNetworkLayer() {
       };
 
       const onMouseMove = (e: wemapgl.MapMouseEvent & { features?: wemapgl.GeoJSONFeature[] }) => {
+        const pointLayers = HIGHER_PRIORITY_POINT_LAYERS.filter((id) => Boolean(map.getLayer(id)));
+        if (
+          pointLayers.length > 0 &&
+          map.queryRenderedFeatures(e.point, { layers: pointLayers }).length > 0
+        ) {
+          removePopup();
+          return;
+        }
+
         const feature = e.features?.[0];
         const props = feature?.properties as unknown as Partial<RoadProperties> | undefined;
         if (!props?.id || !props?.name) return;
@@ -357,6 +381,7 @@ export function RoadNetworkLayer() {
           </div>
         `;
 
+        if (!isMapAlive(map)) return;
         if (!popupRef.current) {
           popupRef.current = new wemapgl.Popup({
             closeButton: false,
@@ -380,13 +405,11 @@ export function RoadNetworkLayer() {
         if (useMapStore.getState().isSiteSelectionActive) return;
 
         // Yield to point layers (POI / Company) if overlapping
-        const pointLayers = [
-          'company-clusters',
-          'company-unclustered-circle',
-          'poi-clusters',
-          'poi-unclustered-circle',
-        ].filter((id) => Boolean(map.getLayer(id)));
-        if (pointLayers.length > 0 && map.queryRenderedFeatures(e.point, { layers: pointLayers }).length > 0) {
+        const pointLayers = HIGHER_PRIORITY_POINT_LAYERS.filter((id) => Boolean(map.getLayer(id)));
+        if (
+          pointLayers.length > 0 &&
+          map.queryRenderedFeatures(e.point, { layers: pointLayers }).length > 0
+        ) {
           return;
         }
 
@@ -415,6 +438,7 @@ export function RoadNetworkLayer() {
           dataSource: props.dataSource === 'official' ? 'official' : 'mock',
         };
 
+        removePopup();
         setSelectedEntity({
           type: 'road',
           id: roadProps.id,
