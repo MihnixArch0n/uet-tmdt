@@ -13,10 +13,36 @@ import {
 import type { MarketSearchEntry, SearchEntityType } from '@/types/boundaries';
 import { useMapStore } from '@/store/useMapStore';
 import { useTranslation } from '@/lib/i18n/useTranslation';
-import { getSearchEntityLabel } from '@/lib/i18n/boundaryTranslations';
+import { getSearchEntityLabel, localizeUnitType } from '@/lib/i18n/boundaryTranslations';
 import { searchMarketEntities } from '@/lib/boundaries';
 import { loadAllMarketDatasets } from '@/lib/marketData';
 import { cn } from '@/lib/utils';
+
+function localizeSearchSubtitle(subtitle: string, language: 'vi' | 'en'): string {
+  if (language !== 'en' || !subtitle) return subtitle;
+  return subtitle
+    .split(' · ')
+    .map((part) => {
+      const trimmed = part.trim();
+      if (trimmed === 'Phường' || trimmed === 'Xã' || trimmed === 'Đặc khu') {
+        return localizeUnitType(trimmed, 'en');
+      }
+      if (trimmed.startsWith('Phường ')) {
+        return `${trimmed.slice('Phường '.length)} Ward`;
+      }
+      if (trimmed.startsWith('Xã ')) {
+        return `${trimmed.slice('Xã '.length)} Commune`;
+      }
+      if (trimmed.startsWith('Đặc khu ')) {
+        return `${trimmed.slice('Đặc khu '.length)} Special Zone`;
+      }
+      if (trimmed === 'Thành phố Huế') {
+        return 'Hue City';
+      }
+      return part;
+    })
+    .join(' · ');
+}
 
 const ENTITY_BADGE_STYLES: Record<SearchEntityType, string> = {
   province:
@@ -46,7 +72,13 @@ function EntityIcon({ type }: { type: SearchEntityType }) {
   }
 }
 
-export function SearchBar() {
+export function SearchBar({
+  onAfterSelect,
+  autoFocus = false,
+}: {
+  onAfterSelect?: () => void;
+  autoFocus?: boolean;
+} = {}) {
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<MarketSearchEntry[]>([]);
   const [isOpen, setIsOpen] = useState(false);
@@ -55,6 +87,9 @@ export function SearchBar() {
 
   const containerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const optionRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const keyboardNavRef = useRef(false);
+  const settledQueryRef = useRef<string | null>(null);
   const searchSeqRef = useRef(0);
 
   const setSelectedEntity = useMapStore((s) => s.setSelectedEntity);
@@ -64,27 +99,38 @@ export function SearchBar() {
 
   const { t, language } = useTranslation();
 
+  useEffect(() => {
+    if (autoFocus) {
+      inputRef.current?.focus();
+    }
+  }, [autoFocus]);
+
   // Query Fuse.js local search index
   useEffect(() => {
     if (!isOpen) return;
     const seq = ++searchSeqRef.current;
+    const trimmed = query.trim();
 
     const timer = window.setTimeout(() => {
       if (searchSeqRef.current === seq) setIsSearching(true);
       searchMarketEntities(query, { limit: 12 })
         .then((items) => {
           if (searchSeqRef.current !== seq) return;
+          settledQueryRef.current = trimmed;
           setResults(items);
           setActiveIndex(0);
         })
         .catch((err) => {
           console.error('Local search failed:', err);
-          if (searchSeqRef.current === seq) setResults([]);
+          if (searchSeqRef.current === seq) {
+            settledQueryRef.current = trimmed;
+            setResults([]);
+          }
         })
         .finally(() => {
           if (searchSeqRef.current === seq) setIsSearching(false);
         });
-    }, query.trim() ? 90 : 0);
+    }, trimmed ? 90 : 0);
 
     return () => window.clearTimeout(timer);
   }, [query, isOpen]);
@@ -103,11 +149,19 @@ export function SearchBar() {
   const clampedActiveIndex =
     results.length > 0 ? Math.min(activeIndex, results.length - 1) : 0;
 
+  useEffect(() => {
+    if (!isOpen || !keyboardNavRef.current) return;
+    keyboardNavRef.current = false;
+    optionRefs.current[clampedActiveIndex]?.scrollIntoView({ block: 'nearest' });
+  }, [clampedActiveIndex, isOpen]);
+
   const handleSelect = async (entry: MarketSearchEntry) => {
     const displayName = language === 'en' && entry.nameEn ? entry.nameEn : entry.name;
     setQuery(displayName);
+    settledQueryRef.current = displayName.trim();
     setIsOpen(false);
     setActiveIndex(0);
+    onAfterSelect?.();
 
     try {
       if (entry.entityType === 'province') {
@@ -205,15 +259,36 @@ export function SearchBar() {
     if (e.key === 'ArrowDown') {
       e.preventDefault();
       if (results.length > 0) {
+        keyboardNavRef.current = true;
         setActiveIndex((prev) => (prev + 1) % results.length);
       }
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
       if (results.length > 0) {
+        keyboardNavRef.current = true;
         setActiveIndex((prev) => (prev - 1 + results.length) % results.length);
       }
     } else if (e.key === 'Enter') {
       e.preventDefault();
+      const trimmed = query.trim();
+      if (trimmed !== settledQueryRef.current) {
+        const seq = ++searchSeqRef.current;
+        void (async () => {
+          try {
+            const fresh = await searchMarketEntities(query, { limit: 12 });
+            if (searchSeqRef.current !== seq) return;
+            settledQueryRef.current = trimmed;
+            setResults(fresh);
+            setActiveIndex(0);
+            if (fresh[0]) {
+              await handleSelect(fresh[0]);
+            }
+          } catch (err) {
+            console.error('Local search failed:', err);
+          }
+        })();
+        return;
+      }
       const target = results[clampedActiveIndex] ?? results[0];
       if (target) {
         void handleSelect(target);
@@ -260,8 +335,7 @@ export function SearchBar() {
             onClick={() => {
               setQuery('');
               setActiveIndex(0);
-              setIsOpen(true);
-              inputRef.current?.focus();
+              setIsOpen(false);
             }}
             aria-label={t.search.clear}
             className="absolute right-2.5 p-0.5 rounded-full text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 cursor-pointer"
@@ -294,6 +368,9 @@ export function SearchBar() {
                   return (
                     <button
                       key={`${entry.entityType}-${entry.code}`}
+                      ref={(el) => {
+                        optionRefs.current[idx] = el;
+                      }}
                       id={`market-search-option-${entry.entityType}-${entry.code}`}
                       type="button"
                       role="option"
@@ -315,7 +392,7 @@ export function SearchBar() {
                           </div>
                           {entry.subtitle && (
                             <div className="text-[11px] text-zinc-500 dark:text-zinc-400 truncate">
-                              {entry.subtitle}
+                              {localizeSearchSubtitle(entry.subtitle, language)}
                             </div>
                           )}
                         </div>

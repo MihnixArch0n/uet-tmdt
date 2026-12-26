@@ -339,6 +339,17 @@ export function computeProvinceSummary(
       density: d.density ?? 0,
     }));
 
+  const topWardsByDensity = datasets.wardDemographics
+    .filter((d) => d.level === 'ward' && typeof d.density === 'number')
+    .sort((a, b) => (b.density ?? 0) - (a.density ?? 0))
+    .slice(0, 8)
+    .map((d) => ({
+      code: d.code,
+      name: d.name,
+      population: d.population ?? 0,
+      density: d.density ?? 0,
+    }));
+
   return {
     code: provCode,
     name: provFeature?.properties.name ?? '',
@@ -356,6 +367,7 @@ export function computeProvinceSummary(
     companyCountsByIndustry,
     companyCountsByBand,
     topWardsByPopulation,
+    topWardsByDensity,
   };
 }
 

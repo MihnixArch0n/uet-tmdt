@@ -296,4 +296,55 @@ describe('marketData.ts — filters, normalization & summary aggregators', () =>
     assert.equal(ward.companyCount, 1);
     assert.deepEqual(ward.companyCountsByBand, { micro: 0, small: 0, medium: 0, large: 0 });
   });
+
+  it('computes topWardsByDensity independently from topWardsByPopulation', () => {
+    const manyDemographics: WardDemographicMetric[] = Array.from({ length: 8 }, (_, idx) => ({
+      code: `pop-${idx + 1}`,
+      name: `Phường Lớn ${idx + 1}`,
+      level: 'ward' as const,
+      areaKm2: 50,
+      population: 50000 - idx * 1000,
+      density: 1000 - idx * 20,
+      households: null,
+      genderRatio: null,
+      ageGroups: null,
+      urbanizationRate: null,
+      avgMonthlyIncome: null,
+      dataSource: 'official' as const,
+    }));
+
+    // Small high-density ward NOT in top 8 by population
+    manyDemographics.push({
+      code: 'dense-small',
+      name: 'Phường Trung Tâm',
+      level: 'ward',
+      areaKm2: 1.5,
+      population: 22500,
+      density: 15000,
+      households: null,
+      genderRatio: null,
+      ageGroups: null,
+      urbanizationRate: null,
+      avgMonthlyIncome: null,
+      dataSource: 'official',
+    });
+
+    const prov = computeProvinceSummary({
+      province,
+      wards,
+      roads,
+      pois,
+      wardDemographics: manyDemographics,
+      companies,
+    });
+
+    assert.equal(prov.topWardsByPopulation.length, 8);
+    assert.equal(
+      prov.topWardsByPopulation.some((w) => w.code === 'dense-small'),
+      false,
+    );
+    assert.equal(prov.topWardsByDensity.length, 8);
+    assert.equal(prov.topWardsByDensity[0]?.code, 'dense-small');
+    assert.equal(prov.topWardsByDensity[0]?.density, 15000);
+  });
 });

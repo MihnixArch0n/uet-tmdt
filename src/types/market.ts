@@ -314,6 +314,7 @@ export interface ProvinceSummaryMetrics {
   companyCountsByIndustry: Record<CompanyIndustry, number>;
   companyCountsByBand: Record<CompanyEmployeeBand, number>;
   topWardsByPopulation: Array<{ code: string; name: string; population: number; density: number }>;
+  topWardsByDensity: Array<{ code: string; name: string; population: number; density: number }>;
 }
 
 export interface WardSummaryMetrics {

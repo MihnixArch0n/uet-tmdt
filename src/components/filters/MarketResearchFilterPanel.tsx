@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Filter, RotateCcw, SlidersHorizontal, X } from 'lucide-react';
+import { AlertTriangle, Filter, RotateCcw, SlidersHorizontal, X } from 'lucide-react';
 import {
   ALL_COMPANY_INDUSTRIES,
   ALL_EMPLOYEE_BANDS,
@@ -25,6 +25,7 @@ import {
   ROAD_CLASS_COLORS,
 } from '@/lib/i18n/categoryTranslations';
 import { findWardByCode, listWardsSorted } from '@/lib/boundaries';
+import { loadCompanies } from '@/lib/marketData';
 import { cn } from '@/lib/utils';
 
 function toggleItem<T>(list: T[], item: T): T[] {
@@ -32,15 +33,18 @@ function toggleItem<T>(list: T[], item: T): T[] {
 }
 
 export function MarketResearchFilterPanel() {
-  const [isOpen, setIsOpen] = useState(false);
   const [wards, setWards] = useState<Array<{ code: string; name: string; unitType: string }>>([]);
+  const [bandCounts, setBandCounts] = useState<Record<CompanyEmployeeBand, number> | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
 
+  const isOpen = useMapStore((s) => s.activeNavbarPopover === 'filter');
+  const setActiveNavbarPopover = useMapStore((s) => s.setActiveNavbarPopover);
   const filters = useMapStore((s) => s.filters);
   const setFilters = useMapStore((s) => s.setFilters);
   const resetFilters = useMapStore((s) => s.resetFilters);
   const fitBounds = useMapStore((s) => s.fitBounds);
   const resetProvinceView = useMapStore((s) => s.resetProvinceView);
+  const layerCounts = useMapStore((s) => s.layerCounts);
 
   const { t, language } = useTranslation();
 
@@ -51,6 +55,22 @@ export function MarketResearchFilterPanel() {
         if (mounted) setWards(items);
       })
       .catch((err) => console.error('Failed to load ward list for filter panel:', err));
+    loadCompanies()
+      .then((collection) => {
+        if (!mounted) return;
+        const counts: Record<CompanyEmployeeBand, number> = {
+          micro: 0,
+          small: 0,
+          medium: 0,
+          large: 0,
+        };
+        for (const feature of collection.features) {
+          const band = feature.properties.employeeBand;
+          if (band) counts[band] = (counts[band] ?? 0) + 1;
+        }
+        setBandCounts(counts);
+      })
+      .catch((err) => console.error('Failed to load companies for employee band counts:', err));
     return () => {
       mounted = false;
     };
@@ -61,12 +81,12 @@ export function MarketResearchFilterPanel() {
 
     const handleClickOutside = (event: MouseEvent) => {
       if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
-        setIsOpen(false);
+        setActiveNavbarPopover('none');
       }
     };
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
-        setIsOpen(false);
+        setActiveNavbarPopover('none');
       }
     };
 
@@ -76,7 +96,7 @@ export function MarketResearchFilterPanel() {
       document.removeEventListener('mousedown', handleClickOutside);
       document.removeEventListener('keydown', handleKeyDown);
     };
-  }, [isOpen]);
+  }, [isOpen, setActiveNavbarPopover]);
 
   const activeFilterCount = useMemo(() => {
     let count = 0;
@@ -139,6 +159,19 @@ export function MarketResearchFilterPanel() {
     }
   };
 
+  const totalWithEmployeeBand = useMemo(() => {
+    if (!bandCounts) return null;
+    return ALL_EMPLOYEE_BANDS.reduce((sum, band) => sum + (bandCounts[band] ?? 0), 0);
+  }, [bandCounts]);
+
+  const employeeBandsUnavailable = totalWithEmployeeBand === 0;
+  const totalFilteredCount =
+    (layerCounts.roads ?? 0) +
+    (layerCounts.pois ?? 0) +
+    (layerCounts.companies ?? 0) +
+    (layerCounts.wardBoundaries ?? 0);
+  const isEmptyFilteredResult = activeFilterCount > 0 && totalFilteredCount === 0;
+
   const dataSourceOptions: Array<{ value: DataSourceFilter; label: string }> = [
     { value: 'all', label: t.dataSource.all },
     { value: 'official', label: t.dataSource.official },
@@ -153,7 +186,9 @@ export function MarketResearchFilterPanel() {
         data-testid="filter-panel-toggle"
         aria-expanded={isOpen}
         aria-controls="market-research-filter-panel"
-        onClick={() => setIsOpen((prev) => !prev)}
+        aria-label={language === 'vi' ? 'Bộ lọc' : 'Filters'}
+        title={t.filters.title}
+        onClick={() => setActiveNavbarPopover(isOpen ? 'none' : 'filter')}
         className={cn(
           'h-9 px-2.5 xl:px-3 whitespace-nowrap shrink-0 flex items-center justify-center gap-1.5 rounded-xl border text-sm font-medium shadow-sm transition-all cursor-pointer',
           isOpen || activeFilterCount > 0
@@ -210,7 +245,7 @@ export function MarketResearchFilterPanel() {
               )}
               <button
                 type="button"
-                onClick={() => setIsOpen(false)}
+                onClick={() => setActiveNavbarPopover('none')}
                 aria-label={t.drawer.close}
                 className="p-1 rounded-lg text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer"
               >
@@ -221,6 +256,33 @@ export function MarketResearchFilterPanel() {
 
           {/* Scrollable Filter Sections */}
           <div className="flex-1 overflow-y-auto px-4 py-3.5 space-y-4 text-xs">
+            {isEmptyFilteredResult && (
+              <div
+                role="status"
+                data-testid="filter-empty-state"
+                className="rounded-xl border border-amber-200 dark:border-amber-800/70 bg-amber-50/90 dark:bg-amber-950/35 px-3 py-2.5 flex items-start justify-between gap-2.5"
+              >
+                <div className="flex items-start gap-2 min-w-0">
+                  <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                  <p className="text-[11px] leading-relaxed text-amber-900 dark:text-amber-200">
+                    {filters.dataSourceFilter === 'mock'
+                      ? language === 'vi'
+                        ? 'Không có đối tượng khớp bộ lọc hiện tại — bộ dữ liệu chính thức có 0 bản ghi mẫu.'
+                        : 'No features match the active filters — official datasets contain 0 mock records.'
+                      : language === 'vi'
+                        ? 'Không có đối tượng khớp với tổ hợp bộ lọc hiện tại.'
+                        : 'No features match the current filter combination.'}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={resetFilters}
+                  className="shrink-0 px-2 py-1 rounded-lg border border-amber-300 dark:border-amber-700 bg-white dark:bg-amber-900/40 text-[10px] font-semibold text-amber-800 dark:text-amber-200 hover:bg-amber-100 dark:hover:bg-amber-900/60 transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  {language === 'vi' ? 'Xóa bộ lọc' : 'Clear filters'}
+                </button>
+              </div>
+            )}
             {/* 1. Ward Scope Selector */}
             <section className="space-y-1.5">
               <label
@@ -370,17 +432,25 @@ export function MarketResearchFilterPanel() {
               <div className="grid grid-cols-2 gap-1.5">
                 {ALL_EMPLOYEE_BANDS.map((band) => {
                   const active = filters.employeeBands.includes(band);
+                  const unavailableHint =
+                    language === 'vi'
+                      ? 'Dữ liệu đăng ký thuế chính thức chưa công bố quy mô nhân sự'
+                      : 'Official tax registry does not publish headcount bands';
                   return (
                     <button
                       key={band}
                       type="button"
+                      disabled={employeeBandsUnavailable}
                       aria-pressed={active}
+                      title={employeeBandsUnavailable ? unavailableHint : undefined}
                       onClick={() => handleToggleBand(band)}
                       className={cn(
-                        'px-2.5 py-1.5 rounded-xl border text-[11px] font-medium text-center transition-all cursor-pointer',
-                        active
-                          ? 'bg-violet-600 text-white border-violet-600'
-                          : 'bg-zinc-50 dark:bg-zinc-800/70 text-zinc-700 dark:text-zinc-300 border-zinc-200 dark:border-zinc-700 hover:border-violet-400'
+                        'px-2.5 py-1.5 rounded-xl border text-[11px] font-medium text-center transition-all',
+                        employeeBandsUnavailable
+                          ? 'opacity-50 cursor-not-allowed bg-zinc-100 dark:bg-zinc-800/40 text-zinc-400 dark:text-zinc-500 border-zinc-200 dark:border-zinc-800'
+                          : active
+                            ? 'bg-violet-600 text-white border-violet-600 cursor-pointer'
+                            : 'bg-zinc-50 dark:bg-zinc-800/70 text-zinc-700 dark:text-zinc-300 border-zinc-200 dark:border-zinc-700 hover:border-violet-400 cursor-pointer'
                       )}
                     >
                       {getEmployeeBandLabel(band, language)}
@@ -388,6 +458,13 @@ export function MarketResearchFilterPanel() {
                   );
                 })}
               </div>
+              {employeeBandsUnavailable && (
+                <p className="text-[11px] text-zinc-500 dark:text-zinc-400 leading-snug">
+                  {language === 'vi'
+                    ? 'Dữ liệu đăng ký thuế chính thức chưa công bố quy mô nhân sự'
+                    : 'Official tax registry does not publish headcount bands'}
+                </p>
+              )}
             </section>
 
             {/* 6. Road Class Toggles */}
@@ -395,7 +472,7 @@ export function MarketResearchFilterPanel() {
               <div className="font-semibold text-zinc-700 dark:text-zinc-300">
                 {t.filters.roadClasses}
               </div>
-              <div className="grid grid-cols-3 gap-1.5">
+              <div className="flex flex-wrap gap-1.5">
                 {ALL_ROAD_CLASSES.map((roadClass) => {
                   const active = filters.roadClasses.includes(roadClass);
                   const color = ROAD_CLASS_COLORS[roadClass];
@@ -406,7 +483,7 @@ export function MarketResearchFilterPanel() {
                       aria-pressed={active}
                       onClick={() => handleToggleRoad(roadClass)}
                       className={cn(
-                        'flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-xl border text-[11px] font-medium transition-all cursor-pointer',
+                        'flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-[11px] font-medium transition-all cursor-pointer whitespace-nowrap',
                         active
                           ? 'bg-zinc-900 text-white border-zinc-900 dark:bg-zinc-100 dark:text-zinc-900 dark:border-zinc-100'
                           : 'bg-zinc-50 dark:bg-zinc-800/70 text-zinc-700 dark:text-zinc-300 border-zinc-200 dark:border-zinc-700 hover:border-zinc-400'
@@ -416,7 +493,7 @@ export function MarketResearchFilterPanel() {
                         className="w-3 h-0.5 rounded-full shrink-0"
                         style={{ backgroundColor: color }}
                       />
-                      <span className="truncate">{getRoadClassLabel(roadClass, language)}</span>
+                      <span>{getRoadClassLabel(roadClass, language)}</span>
                     </button>
                   );
                 })}
@@ -444,7 +521,7 @@ export function MarketResearchFilterPanel() {
                 <input
                   type="range"
                   min={0}
-                  max={14000}
+                  max={15000}
                   step={100}
                   value={filters.minDensity ?? 0}
                   onChange={(e) => handleDensityChange(e.target.value)}
@@ -455,7 +532,7 @@ export function MarketResearchFilterPanel() {
                   id="filter-min-density"
                   type="number"
                   min={0}
-                  max={20000}
+                  max={15000}
                   step={100}
                   value={filters.minDensity ?? ''}
                   placeholder="0"

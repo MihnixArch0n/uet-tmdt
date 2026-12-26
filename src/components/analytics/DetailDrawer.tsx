@@ -1,7 +1,8 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertCircle,
   Building2,
   ChevronRight,
   Compass,
@@ -10,6 +11,7 @@ import {
   Landmark,
   Loader2,
   MapPin,
+  RotateCcw,
   Route,
   Sparkles,
   Users,
@@ -33,7 +35,9 @@ import {
   POI_CATEGORY_COLORS,
   ROAD_CLASS_COLORS,
 } from '@/lib/i18n/categoryTranslations';
+import { localizeUnitType } from '@/lib/i18n/boundaryTranslations';
 import {
+  clearMarketDataCache,
   computeProvinceSummary,
   computeWardSummary,
   loadAllMarketDatasets,
@@ -102,10 +106,16 @@ export function DetailDrawer() {
 
   const [datasets, setDatasets] = useState<AllMarketDatasets | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
+  const [retryNonce, setRetryNonce] = useState(0);
+  const bodyRef = useRef<HTMLDivElement>(null);
 
   const needsDatasets =
     selectedEntity?.type === 'province' || selectedEntity?.type === 'ward';
   const isLoading = needsDatasets && !datasets && !loadFailed;
+
+  useEffect(() => {
+    if (bodyRef.current) bodyRef.current.scrollTop = 0;
+  }, [selectedEntity]);
 
   useEffect(() => {
     if (!selectedEntity || datasets) return;
@@ -124,7 +134,13 @@ export function DetailDrawer() {
     return () => {
       mounted = false;
     };
-  }, [selectedEntity, datasets]);
+  }, [selectedEntity, datasets, retryNonce]);
+
+  const handleRetryLoad = () => {
+    clearMarketDataCache();
+    setLoadFailed(false);
+    setRetryNonce((n) => n + 1);
+  };
 
   const provinceSummary: ProvinceSummaryMetrics | null = useMemo(() => {
     if (selectedEntity?.type !== 'province' || !datasets) return null;
@@ -242,7 +258,7 @@ export function DetailDrawer() {
           </h2>
           {selectedEntity.type === 'ward' && selectedEntity.unitType && (
             <p className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-0.5">
-              {selectedEntity.unitType}
+              {localizeUnitType(selectedEntity.unitType, language)}
               {wardSummary ? ` · ${formatAreaKm2(wardSummary.areaKm2, language)}` : ''}
             </p>
           )}
@@ -259,8 +275,32 @@ export function DetailDrawer() {
       </div>
 
       {/* Scrollable Body */}
-      <div className="flex-1 overflow-y-auto px-4 py-4 space-y-4">
-        {needsDatasets && isLoading && !datasets ? (
+      <div ref={bodyRef} className="flex-1 overflow-y-auto px-4 py-4 space-y-4">
+        {needsDatasets && loadFailed && !datasets ? (
+          <div className="rounded-xl border border-rose-200 dark:border-rose-900/60 bg-rose-50/70 dark:bg-rose-950/30 p-5 flex flex-col items-center justify-center gap-3 text-center">
+            <AlertCircle className="w-6 h-6 text-rose-500" />
+            <div className="space-y-1">
+              <p className="text-xs font-semibold text-rose-800 dark:text-rose-200">
+                {language === 'vi'
+                  ? 'Không thể tải dữ liệu thị trường'
+                  : 'Unable to load market data'}
+              </p>
+              <p className="text-[11px] text-rose-700/90 dark:text-rose-300/90">
+                {language === 'vi'
+                  ? 'Đã xảy ra lỗi khi tải 6 lớp dữ liệu. Vui lòng thử lại.'
+                  : 'An error occurred while fetching the 6 data layers. Please try again.'}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={handleRetryLoad}
+              className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold transition-colors cursor-pointer"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>{language === 'vi' ? 'Thử lại' : 'Retry'}</span>
+            </button>
+          </div>
+        ) : needsDatasets && isLoading && !datasets ? (
           <div className="py-12 flex flex-col items-center justify-center gap-2 text-xs text-zinc-500 dark:text-zinc-400">
             <Loader2 className="w-6 h-6 animate-spin text-indigo-500" />
             <span>{t.app.loadingData}</span>
@@ -326,6 +366,7 @@ export function DetailDrawer() {
 
             <TopWardsChart
               topWards={provinceSummary.topWardsByPopulation}
+              topWardsByDensity={provinceSummary.topWardsByDensity}
               onSelectWard={(code) => void handleJumpToWard(code)}
             />
 

@@ -133,13 +133,14 @@ function EntityActionBar({
       if (!result) return;
 
       const scoring = useSiteScoringStore.getState();
-      scoring.setSiteForSlot('A', result);
-      scoring.setSlotAddress('A', 'loading', null);
+      const targetSlot = scoring.isCompareMode ? scoring.activeCompareSlot : 'A';
+      scoring.setSiteForSlot(targetSlot, result);
+      scoring.setSlotAddress(targetSlot, 'loading', null);
 
       void reversePromise.then((rev) => {
         useSiteScoringStore
           .getState()
-          .setSlotAddress('A', rev.status, rev.address, coords);
+          .setSlotAddress(targetSlot, rev.status, rev.address, coords);
       });
 
       flyTo(coords, 13.5, { pitch: 0 });

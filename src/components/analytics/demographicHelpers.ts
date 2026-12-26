@@ -117,7 +117,10 @@ export function formatPercent(
   decimals = 1
 ): string {
   if (!isFiniteNumber(value)) return getMissingDataLabel(language);
-  return `${Number(value.toFixed(decimals))}%`;
+  const locale = language === 'vi' ? 'vi-VN' : 'en-US';
+  return `${new Intl.NumberFormat(locale, {
+    maximumFractionDigits: decimals,
+  }).format(value)}%`;
 }
 
 export function formatCurrencyVnd(

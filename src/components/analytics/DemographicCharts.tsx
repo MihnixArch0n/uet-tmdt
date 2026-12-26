@@ -47,6 +47,16 @@ function useChartTheme() {
       color: isDark ? '#f4f4f5' : '#18181b',
       boxShadow: '0 10px 25px -5px rgb(0 0 0 / 0.15)',
     },
+    tooltipItemStyle: {
+      color: isDark ? '#f4f4f5' : '#18181b',
+    },
+    tooltipLabelStyle: {
+      color: isDark ? '#e4e4e7' : '#18181b',
+      fontWeight: 600,
+    },
+    barCursor: {
+      fill: isDark ? 'rgba(255,255,255,0.06)' : 'rgba(15,23,42,0.05)',
+    },
   };
 }
 
@@ -83,16 +93,27 @@ function EmptyChartNotice({ message }: { message: string }) {
 // ── 1. Top 8 Wards (Population / Density toggle) ────────────────────────────
 export function TopWardsChart({
   topWards,
+  topWardsByDensity,
   onSelectWard,
 }: {
   topWards: Array<{ code: string; name: string; population: number; density: number }>;
+  topWardsByDensity?: Array<{ code: string; name: string; population: number; density: number }>;
   onSelectWard?: (code: string) => void;
 }) {
   const [metric, setMetric] = useState<'population' | 'density'>('population');
   const { t, language } = useTranslation();
-  const { gridColor, axisColor, tooltipStyle } = useChartTheme();
+  const {
+    gridColor,
+    axisColor,
+    tooltipStyle,
+    tooltipItemStyle,
+    tooltipLabelStyle,
+    barCursor,
+  } = useChartTheme();
 
-  const data = buildTopWardsChartData(topWards, metric);
+  const sourceWards =
+    metric === 'density' ? (topWardsByDensity ?? topWards) : topWards;
+  const data = buildTopWardsChartData(sourceWards, metric);
 
   return (
     <ChartCard
@@ -152,6 +173,9 @@ export function TopWardsChart({
               />
               <Tooltip
                 contentStyle={tooltipStyle}
+                itemStyle={tooltipItemStyle}
+                labelStyle={tooltipLabelStyle}
+                cursor={barCursor}
                 formatter={(value) => [
                   metric === 'population'
                     ? formatCount(Number(value), language)
@@ -165,6 +189,7 @@ export function TopWardsChart({
               <Bar
                 dataKey="value"
                 radius={[0, 6, 6, 0]}
+                isAnimationActive={false}
                 className={onSelectWard ? 'cursor-pointer' : undefined}
                 onClick={(entry) => {
                   const code = entry?.payload?.code;
@@ -195,7 +220,14 @@ export function CompanyIndustryChart({
   counts: Record<CompanyIndustry, number>;
 }) {
   const { t, language } = useTranslation();
-  const { gridColor, axisColor, tooltipStyle } = useChartTheme();
+  const {
+    gridColor,
+    axisColor,
+    tooltipStyle,
+    tooltipItemStyle,
+    tooltipLabelStyle,
+    barCursor,
+  } = useChartTheme();
   const data = buildCompanyIndustryChartData(counts, language);
 
   return (
@@ -229,12 +261,15 @@ export function CompanyIndustryChart({
                 />
                 <Tooltip
                   contentStyle={tooltipStyle}
+                  itemStyle={tooltipItemStyle}
+                  labelStyle={tooltipLabelStyle}
+                  cursor={barCursor}
                   formatter={(value, _, item) => [
                     `${formatCount(Number(value), language)} (${item?.payload?.pct ?? 0}%)`,
                     t.drawer.metrics.companies,
                   ]}
                 />
-                <Bar dataKey="count" radius={[0, 5, 5, 0]}>
+                <Bar dataKey="count" radius={[0, 5, 5, 0]} isAnimationActive={false}>
                   {data.map((entry) => (
                     <Cell key={entry.key} fill={entry.color} />
                   ))}
@@ -255,7 +290,7 @@ export function PoiCategoryChart({
   counts: Record<PoiCategory, number>;
 }) {
   const { t, language } = useTranslation();
-  const { tooltipStyle } = useChartTheme();
+  const { tooltipStyle, tooltipItemStyle, tooltipLabelStyle } = useChartTheme();
   const data = buildPoiCategoryChartData(counts, language);
 
   return (
@@ -275,6 +310,7 @@ export function PoiCategoryChart({
                   outerRadius={46}
                   paddingAngle={2}
                   strokeWidth={0}
+                  isAnimationActive={false}
                 >
                   {data.map((entry) => (
                     <Cell key={entry.key} fill={entry.color} />
@@ -282,6 +318,8 @@ export function PoiCategoryChart({
                 </Pie>
                 <Tooltip
                   contentStyle={tooltipStyle}
+                  itemStyle={tooltipItemStyle}
+                  labelStyle={tooltipLabelStyle}
                   formatter={(value, name, item) => [
                     `${formatCount(Number(value), language)} (${item?.payload?.pct ?? 0}%)`,
                     String(name),
@@ -322,7 +360,14 @@ export function AgeGenderCharts({
   demographics: WardDemographicMetric | null | undefined;
 }) {
   const { t, language } = useTranslation();
-  const { gridColor, axisColor, tooltipStyle } = useChartTheme();
+  const {
+    gridColor,
+    axisColor,
+    tooltipStyle,
+    tooltipItemStyle,
+    tooltipLabelStyle,
+    barCursor,
+  } = useChartTheme();
 
   const ageData = buildAgeChartData(demographics, language);
   const genderData = buildGenderChartData(demographics, language);
@@ -364,6 +409,9 @@ export function AgeGenderCharts({
                 />
                 <Tooltip
                   contentStyle={tooltipStyle}
+                  itemStyle={tooltipItemStyle}
+                  labelStyle={tooltipLabelStyle}
+                  cursor={barCursor}
                   formatter={(value, _, item) => {
                     const count = item?.payload?.count;
                     const countStr =
@@ -373,7 +421,7 @@ export function AgeGenderCharts({
                     return [`${value}%${countStr}`, t.drawer.charts.ageDistribution];
                   }}
                 />
-                <Bar dataKey="pct" radius={[5, 5, 0, 0]}>
+                <Bar dataKey="pct" radius={[5, 5, 0, 0]} isAnimationActive={false}>
                   {ageData.map((entry) => (
                     <Cell key={entry.key} fill={entry.color} />
                   ))}
@@ -410,6 +458,7 @@ export function AgeGenderCharts({
                     outerRadius={40}
                     paddingAngle={2}
                     strokeWidth={0}
+                    isAnimationActive={false}
                   >
                     {genderData.map((entry) => (
                       <Cell key={entry.key} fill={entry.color} />
@@ -417,6 +466,8 @@ export function AgeGenderCharts({
                   </Pie>
                   <Tooltip
                     contentStyle={tooltipStyle}
+                    itemStyle={tooltipItemStyle}
+                    labelStyle={tooltipLabelStyle}
                     formatter={(value, name, item) => {
                       const count = item?.payload?.count;
                       const countStr =

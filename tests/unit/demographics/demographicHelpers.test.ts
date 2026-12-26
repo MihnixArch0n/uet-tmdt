@@ -62,7 +62,8 @@ describe('demographicHelpers — null safety & formatters', () => {
     assert.equal(formatDensity(3840, 'en'), '3,840 ppl/km²');
     assert.equal(formatAreaKm2(12.5, 'en'), '12.50 km²');
     assert.equal(formatRoadLengthKm(4.25, 'en'), '4.25 km');
-    assert.equal(formatPercent(92.44, 'vi'), '92.4%');
+    assert.equal(formatPercent(92.44, 'vi'), '92,4%');
+    assert.equal(formatPercent(92.44, 'en'), '92.4%');
     assert.equal(formatCurrencyVnd(8_250_000, 'vi'), '8,25 tr VNĐ');
     assert.equal(formatCurrencyVnd(8_250_000, 'en'), '8.25 M VND');
     assert.equal(formatCurrencyVnd(450_000, 'en'), '450,000 VND');

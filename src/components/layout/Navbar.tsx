@@ -1,7 +1,7 @@
 'use client';
 
-import React, { useEffect } from 'react';
-import { Compass, Map, Moon, Route, Sparkles, SunMedium } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Compass, Map, Moon, Route, Search, Sparkles, SunMedium, X } from 'lucide-react';
 import { ACTIVE_PROVINCE } from '@/config/province';
 import { useMapStore } from '@/store/useMapStore';
 import { useTranslation } from '@/lib/i18n/useTranslation';
@@ -21,10 +21,22 @@ export function Navbar() {
   const dispatchRoutingCommand = useMapStore((s) => s.dispatchRoutingCommand);
 
   const { t, language, setLanguage } = useTranslation();
+  const [isMobileSearchOpen, setIsMobileSearchOpen] = useState(false);
 
   useEffect(() => {
     hydratePreferences();
   }, [hydratePreferences]);
+
+  useEffect(() => {
+    if (!isMobileSearchOpen) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setIsMobileSearchOpen(false);
+      }
+    };
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  }, [isMobileSearchOpen]);
 
   const provinceName = language === 'en' ? ACTIVE_PROVINCE.nameEn : ACTIVE_PROVINCE.name;
   const shortProvinceName = provinceName
@@ -45,6 +57,7 @@ export function Navbar() {
   };
 
   return (
+    <>
     <header className="h-16 px-3 lg:px-4 bg-white/95 dark:bg-zinc-900/95 backdrop-blur-md border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between gap-2 lg:gap-3 z-30 relative shrink-0 shadow-sm transition-colors">
       {/* Brand logo, Project title & Active Province badge */}
       <div className="flex items-center gap-2.5 min-w-0 shrink">
@@ -71,6 +84,27 @@ export function Navbar() {
 
       {/* Right action controls */}
       <div className="flex items-center gap-1.5 xl:gap-2 shrink-0">
+        {/* Mobile Search Sheet trigger */}
+        <button
+          type="button"
+          data-testid="mobile-search-toggle"
+          onClick={() => setIsMobileSearchOpen((prev) => !prev)}
+          aria-expanded={isMobileSearchOpen}
+          aria-label={t.search.placeholder}
+          title={t.search.placeholder}
+          className={`md:hidden h-9 w-9 shrink-0 flex items-center justify-center rounded-xl border shadow-sm transition-all cursor-pointer ${
+            isMobileSearchOpen
+              ? 'bg-indigo-600 text-white border-indigo-600 hover:bg-indigo-500'
+              : 'bg-white dark:bg-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-700/80 border-zinc-200 dark:border-zinc-700 text-zinc-700 dark:text-zinc-200'
+          }`}
+        >
+          {isMobileSearchOpen ? (
+            <X className="w-4 h-4 shrink-0" />
+          ) : (
+            <Search className="w-4 h-4 shrink-0" />
+          )}
+        </button>
+
         {/* Province Overview trigger */}
         <button
           type="button"
@@ -178,5 +212,14 @@ export function Navbar() {
         </button>
       </div>
     </header>
+    {isMobileSearchOpen && (
+      <div className="md:hidden fixed top-16 left-0 right-0 px-3 py-2 bg-white/95 dark:bg-zinc-900/95 backdrop-blur-md border-b border-zinc-200 dark:border-zinc-800 shadow-lg z-40">
+        <SearchBar
+          autoFocus
+          onAfterSelect={() => setIsMobileSearchOpen(false)}
+        />
+      </div>
+    )}
+    </>
   );
 }
