@@ -350,6 +350,72 @@ describe('buildConsultationRegionContext (6-layer single-province)', () => {
     assert.ok(base.endsWith('::none'));
     assert.ok(withSite.includes('107.0800,20.9500:3:68'));
   });
+
+  it('preserves legacy key when comparisonSites is null/omitted and differentiates when attached', () => {
+    const siteA = {
+      center: [107.5909, 16.4637] as [number, number],
+      radiusKm: 3,
+      estimatedPopulation: 80000,
+      competitorCount: 3,
+      logisticsHubCount: 2,
+      companyCount: 22,
+      roadLengthKm: 25.0,
+      roadSegmentsCount: 16,
+      businessDensity: 0.78,
+      suitabilityScore: 76,
+      isExclusionTriggered: false,
+    };
+    const siteB = {
+      center: [107.6123, 16.4512] as [number, number],
+      radiusKm: 3,
+      estimatedPopulation: 55000,
+      competitorCount: 5,
+      logisticsHubCount: 1,
+      companyCount: 14,
+      roadLengthKm: 18.2,
+      roadSegmentsCount: 12,
+      businessDensity: 0.49,
+      suitabilityScore: 60,
+      isExclusionTriggered: false,
+    };
+
+    const legacyOmitted = buildSessionKey({
+      regionCode: '46',
+      scenario: 'o2o_showroom',
+      language: 'vi',
+      siteEvaluation: { ...siteA, attached: true },
+    });
+    const legacyNull = buildSessionKey({
+      regionCode: '46',
+      scenario: 'o2o_showroom',
+      language: 'vi',
+      siteEvaluation: { ...siteA, attached: true },
+      comparisonSites: null,
+    });
+    assert.equal(legacyOmitted, '46::o2o_showroom::vi::107.5909,16.4637:3:76');
+    assert.equal(legacyNull, legacyOmitted);
+
+    const compareKey = buildSessionKey({
+      regionCode: '46',
+      scenario: 'o2o_showroom',
+      language: 'vi',
+      siteEvaluation: { ...siteA, attached: true },
+      comparisonSites: { siteA, siteB },
+    });
+    assert.notEqual(compareKey, legacyOmitted);
+    assert.ok(compareKey.includes('compare('));
+    assert.ok(compareKey.includes('107.5909,16.4637:3:76'));
+    assert.ok(compareKey.includes('107.6123,16.4512:3:60'));
+
+    const swappedKey = buildSessionKey({
+      regionCode: '46',
+      scenario: 'o2o_showroom',
+      language: 'vi',
+      siteEvaluation: { ...siteB, attached: true },
+      comparisonSites: { siteA: siteB, siteB: siteA },
+    });
+    assert.notEqual(compareKey, swappedKey);
+  });
 });
 
 describe('createCachedJsonLoader', () => {

@@ -241,4 +241,67 @@ describe('buildConsultantInstructions (6-layer)', () => {
     assert.ok(promptEn.includes('OFFICIAL/MOCK/MISSING'));
     assert.ok(!promptEn.includes('schema-matched mock datasets'));
   });
+
+  it('includes street addresses, ward names, and Site A vs Site B comparison directive in VI and EN', () => {
+    const siteA = {
+      center: [107.5909, 16.4637] as [number, number],
+      radiusKm: 3,
+      estimatedPopulation: 92000,
+      competitorCount: 4,
+      logisticsHubCount: 3,
+      companyCount: 28,
+      roadLengthKm: 31.2,
+      roadSegmentsCount: 22,
+      businessDensity: 0.99,
+      suitabilityScore: 78,
+      isExclusionTriggered: false,
+      resolvedAddress: '15 Lê Lợi, Huế\nINJECTED',
+      resolvedRegionName: 'Phường Vĩnh Ninh',
+    };
+    const siteB = {
+      center: [107.6123, 16.4512] as [number, number],
+      radiusKm: 3,
+      estimatedPopulation: 64000,
+      competitorCount: 6,
+      logisticsHubCount: 1,
+      companyCount: 15,
+      roadLengthKm: 19.8,
+      roadSegmentsCount: 14,
+      businessDensity: 0.53,
+      suitabilityScore: 58,
+      isExclusionTriggered: false,
+      resolvedAddress: '88 Hùng Vương, Huế',
+      resolvedRegionName: 'Phường Phú Hội',
+    };
+
+    const promptVi = buildConsultantInstructions({
+      mode: 'report',
+      language: 'vi',
+      scenario: 'o2o_showroom',
+      regionContext: quangNinhContext,
+      siteEvaluation: siteA,
+      comparisonSites: { siteA, siteB },
+    });
+    assert.ok(promptVi.includes('[CANDIDATE SITE COMPARISON — SITE A vs SITE B]'));
+    assert.ok(promptVi.includes('Street Address: 15 Lê Lợi, Huế INJECTED'));
+    assert.equal(promptVi.includes('\nINJECTED'), false);
+    assert.ok(promptVi.includes('Ward/Area: Phường Vĩnh Ninh'));
+    assert.ok(promptVi.includes('Street Address: 88 Hùng Vương, Huế'));
+    assert.ok(promptVi.includes('Ward/Area: Phường Phú Hội'));
+    assert.ok(promptVi.includes('YÊU CẦU SO SÁNH VỊ TRÍ A vs B'));
+
+    const promptEn = buildConsultantInstructions({
+      mode: 'followup',
+      language: 'en',
+      scenario: 'sme_retail',
+      regionContext: quangNinhContext,
+      siteEvaluation: { ...siteA, suitabilityScore: 0, isExclusionTriggered: true, estimatedPopulation: 1200 },
+      comparisonSites: {
+        siteA: { ...siteA, suitabilityScore: 0, isExclusionTriggered: true, estimatedPopulation: 1200 },
+        siteB: { ...siteB, suitabilityScore: 0, isExclusionTriggered: true, estimatedPopulation: 900 },
+      },
+    });
+    assert.ok(promptEn.includes('[CANDIDATE SITE COMPARISON — SITE A vs SITE B]'));
+    assert.ok(promptEn.includes('BOTH Site A and Site B triggered the EXCLUSION THRESHOLD'));
+  });
 });

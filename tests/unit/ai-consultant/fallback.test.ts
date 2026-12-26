@@ -179,4 +179,65 @@ describe('buildFallbackReport (6-layer)', () => {
     assert.match(report, /Kích hoạt ngưỡng loại trừ/);
     assert.match(report, /< 5\.000/);
   });
+
+  it('includes street addresses and comparative Site A vs Site B table with winner in VI and EN', () => {
+    const siteA = {
+      center: [107.5909, 16.4637] as [number, number],
+      radiusKm: 3,
+      estimatedPopulation: 92000,
+      competitorCount: 4,
+      logisticsHubCount: 3,
+      companyCount: 28,
+      roadLengthKm: 31.2,
+      roadSegmentsCount: 22,
+      businessDensity: 0.99,
+      suitabilityScore: 78,
+      isExclusionTriggered: false,
+      resolvedAddress: '15 Lê Lợi, Huế',
+      resolvedRegionName: 'Phường Vĩnh Ninh',
+    };
+    const siteB = {
+      center: [107.6123, 16.4512] as [number, number],
+      radiusKm: 3,
+      estimatedPopulation: 64000,
+      competitorCount: 6,
+      logisticsHubCount: 1,
+      companyCount: 15,
+      roadLengthKm: 19.8,
+      roadSegmentsCount: 14,
+      businessDensity: 0.53,
+      suitabilityScore: 58,
+      isExclusionTriggered: false,
+      resolvedAddress: '88 Hùng Vương, Huế',
+      resolvedRegionName: 'Phường Phú Hội',
+    };
+
+    const reportVi = buildFallbackReport({
+      language: 'vi',
+      scenario: 'o2o_showroom',
+      regionContext: fullContext,
+      siteEvaluation: siteA,
+      comparisonSites: { siteA, siteB },
+    });
+    assert.ok(reportVi.includes('15 Lê Lợi, Huế'));
+    assert.ok(reportVi.includes('88 Hùng Vương, Huế'));
+    assert.ok(reportVi.includes('So sánh ứng viên: Vị trí A vs Vị trí B'));
+    assert.ok(reportVi.includes('Khuyến nghị ưu tiên: Vị trí A'));
+    assert.ok(reportVi.includes('78/100'));
+    assert.ok(reportVi.includes('58/100'));
+
+    const reportEn = buildFallbackReport({
+      language: 'en',
+      scenario: 'last_mile_logistics',
+      regionContext: fullContext,
+      siteEvaluation: siteB,
+      comparisonSites: {
+        siteA: { ...siteA, suitabilityScore: 0, estimatedPopulation: 2000, isExclusionTriggered: true },
+        siteB,
+      },
+    });
+    assert.ok(reportEn.includes('Candidate Comparison: Site A vs Site B'));
+    assert.ok(reportEn.includes('Recommended Winner: Site B'));
+    assert.ok(reportEn.includes('Excluded < 5,000 pop'));
+  });
 });
