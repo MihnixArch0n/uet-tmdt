@@ -10,8 +10,6 @@ const VEHICLE_LABELS: VehicleCopy[] = [
   { selector: '.vehicle-btn-driving', vi: 'Ô tô', en: 'Car' },
   { selector: '.vehicle-btn-motorcycle', vi: 'Xe máy', en: 'Motorcycle' },
   { selector: '.vehicle-btn-cycling', vi: 'Xe đạp', en: 'Bicycle' },
-  { selector: '.vehicle-btn-bus', vi: 'Xe bus', en: 'Bus' },
-  { selector: '.vehicle-btn-subway', vi: 'Tàu hỏa', en: 'Train' },
   { selector: '.vehicle-btn-walking', vi: 'Đi bộ', en: 'Walking' },
 ];
 

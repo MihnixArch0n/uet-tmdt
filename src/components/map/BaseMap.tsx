@@ -3,7 +3,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { AlertTriangle, X } from 'lucide-react';
 import wemapgl from 'wemap-gl-js';
-import 'wemap-gl-js/dist/wemap-gl.css';
 import { ACTIVE_PROVINCE } from '@/config/province';
 import {
   fitToBbox,
@@ -15,7 +14,7 @@ import { useTranslation } from '@/lib/i18n/useTranslation';
 import { loadSiteScoringDatasets } from '@/lib/siteDataCache';
 import { evaluateSiteAtCoordinates } from '@/lib/siteEvaluation';
 import {
-  createGeocoderProvider,
+  createBoundedHueGeocoderProvider,
   getAvailableStyles,
   getWeMapAccessToken,
   hasWeMapToken,
@@ -27,7 +26,7 @@ import {
 } from '@/lib/wemap/localizeControls';
 import { reverseGeocodeCoordinates } from '@/lib/wemap/reverseGeocode';
 import { createRoutingProvider } from '@/lib/wemap/routing';
-import { useMapStore } from '@/store/useMapStore';
+import { useMapStore, type LanguageCode, type ThemeMode } from '@/store/useMapStore';
 import { useSiteScoringStore } from '@/store/useSiteScoringStore';
 import type { SiteSlot } from '@/types/site-selection';
 import { CompanyLayer } from '../layers/CompanyLayer';
@@ -46,26 +45,53 @@ const ROUTING_SOURCE_ID = 'wemap-routing';
 const ROUTING_LAYER_ID = 'wemap-route-line';
 const ROUTING_ALT_LAYER_ID = 'wemap-route-line-alt';
 
-const INTERACTIVE_DATA_LAYERS = [
-  'company-clusters',
-  'company-unclustered-circle',
-  'poi-clusters',
-  'poi-unclustered-circle',
-  'roads-arterial',
-  'roads-street',
-  'roads-alley',
-  'ward-population-fill',
-  'ward-population-extrusion',
-  'ward-boundaries-fill',
-  'wemap-route-line',
-  'wemap-route-line-alt',
-] as const;
-
 type WeRoutingInstance = InstanceType<typeof wemapgl.WeRouting>;
 type WeStyleSelectorInstance = InstanceType<typeof wemapgl.WeStyleSelector>;
-type WeRoutingGeocoderOption = NonNullable<
-  ConstructorParameters<typeof wemapgl.WeRouting>[0]['geocoder']
->;
+
+interface WeStyleItemLike {
+  id: string;
+  name: string;
+  thumb: string;
+  url: string;
+  isDark?: boolean;
+}
+
+interface WeStyleSelectorInternals {
+  _selectedId?: string;
+  _styleList?: WeStyleItemLike[];
+  _formatUrl?: (rawUrl: string) => string;
+  renderStyles?: () => void;
+  fire?: (event: string, data?: Record<string, unknown>) => void;
+  selectStyle?: (id: string) => void;
+}
+
+function readInitialTheme(): ThemeMode {
+  if (typeof window === 'undefined') return useMapStore.getState().theme;
+  try {
+    const saved = window.localStorage.getItem('app_theme');
+    if (saved === 'dark' || saved === 'light') return saved;
+    if (
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-color-scheme: dark)').matches
+    ) {
+      return 'dark';
+    }
+  } catch {
+    // Ignore storage access errors
+  }
+  return useMapStore.getState().theme;
+}
+
+function readInitialLanguage(): LanguageCode {
+  if (typeof window === 'undefined') return useMapStore.getState().language;
+  try {
+    const saved = window.localStorage.getItem('app_lang');
+    if (saved === 'en' || saved === 'vi') return saved;
+  } catch {
+    // Ignore storage access errors
+  }
+  return useMapStore.getState().language;
+}
 
 interface RoutingPointState {
   state: string;
@@ -166,19 +192,20 @@ function restoreWeRoutingLayers(map: wemapgl.Map, routing: WeRoutingInstance | n
 export default function BaseMap() {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<wemapgl.Map | null>(null);
-  const geocoderRef = useRef<InstanceType<typeof wemapgl.WeGeocoder> | null>(null);
   const routingRef = useRef<WeRoutingInstance | null>(null);
   const styleSelectorRef = useRef<WeStyleSelectorInstance | null>(null);
+  const placeMarkerRef = useRef<wemapgl.Marker | null>(null);
   const isMountedRef = useRef(true);
+  const useWeMapRef = useRef(hasWeMapToken());
+  const hasLoadedOnceRef = useRef(false);
+  const fallbackTriggeredRef = useRef(false);
   const clickSeqRef = useRef<{ A: number; B: number }>({ A: 0, B: 0 });
   const reverseAbortRef = useRef<{
     A: AbortController | null;
     B: AbortController | null;
   }>({ A: null, B: null });
-  const didMountThemeRef = useRef(false);
-  const lastThemeRef = useRef<string | null>(null);
-  const didMountLanguageRef = useRef(false);
-  const lastLanguageRef = useRef<string | null>(null);
+  const lastThemeRef = useRef<ThemeMode | null>(null);
+  const lastLanguageRef = useRef<LanguageCode | null>(null);
   const prev3dActiveRef = useRef(false);
   const lastCameraCmdIdRef = useRef<number | null>(null);
   const lastRoutingCmdIdRef = useRef<number | null>(null);
@@ -186,7 +213,7 @@ export default function BaseMap() {
   const [mapInstance, setMapInstance] = useState<wemapgl.Map | null>(null);
   const [isLoaded, setIsLoaded] = useState(false);
   const [styleVersion, setStyleVersion] = useState(0);
-  const [usingFallback] = useState(() => !hasWeMapToken());
+  const [usingFallback, setUsingFallback] = useState(() => !hasWeMapToken());
   const [dismissFallbackNotice, setDismissFallbackNotice] = useState(false);
   const [showNoOriginHint, setShowNoOriginHint] = useState(false);
 
@@ -206,13 +233,19 @@ export default function BaseMap() {
   const clearRoutingCommand = useMapStore((s) => s.clearRoutingCommand);
   const isSiteSelectionActive = useMapStore((s) => s.isSiteSelectionActive);
   const setSiteSelectionActive = useMapStore((s) => s.setSiteSelectionActive);
-  const hasSelectedEntity = useMapStore((s) => s.selectedEntity !== null);
+  const selectedEntity = useMapStore((s) => s.selectedEntity);
+  const activeRightPanel = useMapStore((s) => s.activeRightPanel);
+  const isLayerControlCollapsed = useMapStore((s) => s.isLayerControlCollapsed);
+  const setLayerControlCollapsed = useMapStore((s) => s.setLayerControlCollapsed);
   const isRoutingOpen = useMapStore((s) => s.isRoutingOpen);
   const isCompareMode = useSiteScoringStore((s) => s.isCompareMode);
   const activeCompareSlot = useSiteScoringStore((s) => s.activeCompareSlot);
   const setActiveCompareSlot = useSiteScoringStore((s) => s.setActiveCompareSlot);
   const hasSiteA = useSiteScoringStore((s) => s.siteA !== null);
   const hasSiteB = useSiteScoringStore((s) => s.siteB !== null);
+
+  const hasRightPanel = activeRightPanel !== 'none';
+  const isRightPanelWide = activeRightPanel === 'site' && isCompareMode;
 
   const { t } = useTranslation();
 
@@ -234,8 +267,14 @@ export default function BaseMap() {
 
     const token = getWeMapAccessToken();
     const useWeMap = token.length > 0;
-    const initialTheme = useMapStore.getState().theme;
-    const initialLang = useMapStore.getState().language;
+    useWeMapRef.current = useWeMap;
+    hasLoadedOnceRef.current = false;
+    fallbackTriggeredRef.current = false;
+
+    const initialTheme = readInitialTheme();
+    const initialLang = readInitialLanguage();
+    lastThemeRef.current = initialTheme;
+    lastLanguageRef.current = initialLang;
     const initialStyle = resolveMapStyle(initialTheme, useWeMap);
 
     const map = new wemapgl.Map({
@@ -248,69 +287,20 @@ export default function BaseMap() {
 
     mapRef.current = map;
 
-    // Attach WeMap plugins & standard controls
-    const geocoder = new wemapgl.WeGeocoder({
-      provider: createGeocoderProvider(initialLang),
-      language: initialLang,
-      placeholder:
-        initialLang === 'vi'
-          ? 'Tìm địa điểm, địa chỉ...'
-          : 'Search places, addresses...',
-      zoom: 14,
-      flyTo: true,
-      countries: 'vn',
-      minLength: 3,
-      debounce: 350,
-      ...(useWeMap ? { apiKey: token } : {}),
-    });
-    map.addControl(geocoder, 'top-left');
-    geocoderRef.current = geocoder;
-
-    // Guard WeGeoCoder map-click handler so Site Selection & interactive data layer clicks never fire a competing place card
-    const originalOnMapClick = (
-      geocoder as unknown as { _onMapClick?: (e: wemapgl.MapMouseEvent) => void }
-    )._onMapClick;
-    const guardedGeocoderClick = (e: wemapgl.MapMouseEvent) => {
-      if (useMapStore.getState().isSiteSelectionActive) return;
-      if (isMapAlive(map)) {
-        const activeLayers = INTERACTIVE_DATA_LAYERS.filter((layerId) => {
-          try {
-            return Boolean(map.getLayer(layerId));
-          } catch {
-            return false;
-          }
-        });
-        if (activeLayers.length > 0) {
-          try {
-            const hits = map.queryRenderedFeatures(e.point, {
-              layers: activeLayers,
-            });
-            if (hits && hits.length > 0) return;
-          } catch {
-            // Fall through if style is transitioning
-          }
-        }
-      }
-      originalOnMapClick?.(e);
-    };
-    if (originalOnMapClick) {
-      map.off('click', originalOnMapClick);
-      map.on('click', guardedGeocoderClick);
-    }
-
     const routing = new wemapgl.WeRouting({
       position: 'top-left',
       units: 'metric',
       profile: 'driving',
       alternatives: true,
+      countries: 'vn',
       language: initialLang,
       provider: createRoutingProvider(() => useMapStore.getState().language),
-      geoCodingProvider: createGeocoderProvider(initialLang),
-      geocoder: geocoder as unknown as WeRoutingGeocoderOption,
+      geoCodingProvider: createBoundedHueGeocoderProvider(initialLang),
       ...(useWeMap ? { apiKey: token } : {}),
     });
     map.addControl(routing, 'top-left');
     routingRef.current = routing;
+    routing.hide();
     useMapStore.getState().setRoutingOpen(false);
 
     // Patch WeRouting internals: responsive fitBounds padding & crosshair guard during Site Selection
@@ -324,16 +314,18 @@ export default function BaseMap() {
         targetMap.fitBounds = ((bounds, options) => {
           const viewportWidth =
             typeof window !== 'undefined' ? window.innerWidth : 1280;
-          const hasDrawer = useMapStore.getState().selectedEntity !== null;
-          const responsivePadding = {
-            top: 80,
-            bottom: 80,
-            left: viewportWidth >= 1024 ? 470 : 32,
-            right: hasDrawer && viewportWidth >= 1024 ? 450 : 48,
-          };
+          const panelOpen = useMapStore.getState().activeRightPanel !== 'none';
+          let left = viewportWidth >= 1280 ? 470 : viewportWidth >= 1024 ? 380 : 32;
+          let right = panelOpen && viewportWidth >= 1024 ? 450 : 48;
+          const maxHorizontal = Math.floor(viewportWidth * 0.65);
+          if (viewportWidth > 0 && left + right > maxHorizontal) {
+            const scale = maxHorizontal / (left + right);
+            left = Math.floor(left * scale);
+            right = Math.floor(right * scale);
+          }
           return originalFitBounds(bounds, {
             ...(options ?? {}),
-            padding: responsivePadding,
+            padding: { top: 80, bottom: 80, left, right },
             maxZoom: 15.5,
           });
         }) as wemapgl.Map['fitBounds'];
@@ -384,15 +376,35 @@ export default function BaseMap() {
       styleList: getAvailableStyles(useWeMap),
       ...(useWeMap ? { apiKey: token } : {}),
     });
-    styleSelector.on('select', (evt: unknown) => {
-      const payload = evt as { styleId?: string; styleUrl?: string } | undefined;
-      if (payload?.styleUrl && isMapAlive(map)) {
+    // Wrap selectStyle so map.setStyle({ diff: false }) runs exactly once and syncs app theme
+    const styleSelectorInternals = styleSelector as unknown as WeStyleSelectorInternals;
+    styleSelectorInternals.selectStyle = (id: string) => {
+      if (id === styleSelectorInternals._selectedId) return;
+      styleSelectorInternals._selectedId = id;
+      styleSelectorInternals.renderStyles?.();
+      const selectedOption = styleSelectorInternals._styleList?.find(
+        (item) => item.id === id,
+      );
+      const rawStyleUrl = selectedOption?.url || `wemap://${id}/style.json`;
+      const styleJsonUrl = styleSelectorInternals._formatUrl
+        ? styleSelectorInternals._formatUrl(rawStyleUrl)
+        : rawStyleUrl;
+      const nextTheme: ThemeMode = selectedOption?.isDark ? 'dark' : 'light';
+      if (useMapStore.getState().theme !== nextTheme) {
+        lastThemeRef.current = nextTheme;
+        useMapStore.getState().setTheme(nextTheme);
+      }
+      if (isMapAlive(map)) {
         map.setStyle(
-          payload.styleUrl,
+          styleJsonUrl,
           { diff: false } as Parameters<wemapgl.Map['setStyle']>[1],
         );
       }
-    });
+      styleSelectorInternals.fire?.('select', {
+        styleId: id,
+        styleUrl: styleJsonUrl,
+      });
+    };
     map.addControl(styleSelector, 'bottom-right');
     styleSelectorRef.current = styleSelector;
 
@@ -423,6 +435,7 @@ export default function BaseMap() {
 
     const handleLoad = () => {
       if (!isMountedRef.current) return;
+      hasLoadedOnceRef.current = true;
       setMapInstance(map);
       setIsLoaded(true);
       fitToBbox(map, ACTIVE_PROVINCE.bbox, {
@@ -430,6 +443,34 @@ export default function BaseMap() {
         duration: 0,
         maxZoom: ACTIVE_PROVINCE.defaultZoom + 1.2,
       });
+    };
+
+    // Automatic single-shot fallback to CartoDB GL styles if initial WeMap style/tile load fails
+    const handleError = () => {
+      if (
+        !isMountedRef.current ||
+        !useWeMapRef.current ||
+        hasLoadedOnceRef.current ||
+        fallbackTriggeredRef.current ||
+        !isMapAlive(map)
+      ) {
+        return;
+      }
+      fallbackTriggeredRef.current = true;
+      useWeMapRef.current = false;
+      const fallbackTheme = lastThemeRef.current ?? useMapStore.getState().theme;
+      const fallbackStyle = resolveMapStyle(fallbackTheme, false);
+      setUsingFallback(true);
+      const selectorInternals = styleSelectorRef.current as unknown as WeStyleSelectorInternals | null;
+      if (selectorInternals) {
+        selectorInternals._styleList = getAvailableStyles(false);
+        selectorInternals._selectedId = fallbackStyle.id;
+        selectorInternals.renderStyles?.();
+      }
+      map.setStyle(
+        fallbackStyle.url,
+        { diff: false } as Parameters<wemapgl.Map['setStyle']>[1],
+      );
     };
 
     const reverseAborts = reverseAbortRef.current;
@@ -576,6 +617,7 @@ export default function BaseMap() {
 
     map.on('style.load', handleStyleLoad);
     map.on('load', handleLoad);
+    map.on('error', handleError);
     map.on('click', handleSiteClick);
 
     return () => {
@@ -583,6 +625,8 @@ export default function BaseMap() {
       reverseAborts.B?.abort();
       reverseAborts.A = null;
       reverseAborts.B = null;
+      placeMarkerRef.current?.remove();
+      placeMarkerRef.current = null;
       detachLocalizer();
       container.removeEventListener('input', handleOriginInput);
       routing.off('show', handleRoutingShow);
@@ -592,13 +636,10 @@ export default function BaseMap() {
         map.off('mousemove', guardedRoutingMouseMove);
       }
       routingRef.current = null;
-      geocoderRef.current = null;
       styleSelectorRef.current = null;
-      if (originalOnMapClick) {
-        map.off('click', guardedGeocoderClick);
-      }
       map.off('style.load', handleStyleLoad);
       map.off('load', handleLoad);
+      map.off('error', handleError);
       map.off('click', handleSiteClick);
       map.remove();
       mapRef.current = null;
@@ -614,22 +655,14 @@ export default function BaseMap() {
     restoreWeRoutingLayers(map, routingRef.current);
   }, [styleVersion, isLoaded]);
 
-  // Switch basemap style smoothly when app theme actually changes (never on initial load)
+  // Switch basemap style smoothly when app theme actually changes (never on initial hydration)
   useEffect(() => {
-    if (!didMountThemeRef.current) {
-      didMountThemeRef.current = true;
-      lastThemeRef.current = theme;
-      return;
-    }
-    if (lastThemeRef.current === theme) return;
     const map = mapRef.current;
     if (!map || !isLoaded || !isMapAlive(map)) return;
+    if (!lastThemeRef.current || lastThemeRef.current === theme) return;
     lastThemeRef.current = theme;
-    const nextStyle = resolveMapStyle(theme, hasWeMapToken());
-    const styleSelector = styleSelectorRef.current as unknown as {
-      _selectedId?: string;
-      renderStyles?: () => void;
-    } | null;
+    const nextStyle = resolveMapStyle(theme, useWeMapRef.current);
+    const styleSelector = styleSelectorRef.current as unknown as WeStyleSelectorInternals | null;
     if (styleSelector) {
       styleSelector._selectedId = nextStyle.id;
       styleSelector.renderStyles?.();
@@ -640,24 +673,20 @@ export default function BaseMap() {
     );
   }, [theme, isLoaded]);
 
-  // Sync runtime VI ↔ EN language changes onto WeRouting and WeGeocoder controls
+  // Sync runtime VI ↔ EN language changes onto WeRouting controls
   useEffect(() => {
-    if (!didMountLanguageRef.current) {
-      didMountLanguageRef.current = true;
-      lastLanguageRef.current = language;
-      return;
-    }
-    if (lastLanguageRef.current === language || !isLoaded) return;
+    if (!isLoaded) return;
+    if (!lastLanguageRef.current || lastLanguageRef.current === language) return;
     lastLanguageRef.current = language;
 
-    const nextGeocoderProvider = createGeocoderProvider(language);
+    const nextGeocoderProvider = createBoundedHueGeocoderProvider(language);
 
     const routing = routingRef.current;
     if (routing) {
       try {
         const routingAny = routing as unknown as {
           _option?: { language?: string };
-          geoCodingProvider?: ReturnType<typeof createGeocoderProvider>;
+          geoCodingProvider?: ReturnType<typeof createBoundedHueGeocoderProvider>;
         };
         if (routingAny._option) {
           routingAny._option.language = language;
@@ -668,37 +697,44 @@ export default function BaseMap() {
       }
     }
 
-    const geocoder = geocoderRef.current;
-    if (geocoder) {
-      try {
-        const geocoderAny = geocoder as unknown as {
-          _option?: { language?: string; placeholder?: string };
-          provider?: ReturnType<typeof createGeocoderProvider>;
-          _input?: HTMLInputElement;
-        };
-        if (geocoderAny._option) {
-          geocoderAny._option.language = language;
-        }
-        if ('provider' in geocoderAny) {
-          geocoderAny.provider = nextGeocoderProvider;
-        }
-        const nextPlaceholder =
-          language === 'vi'
-            ? 'Tìm địa điểm, địa chỉ...'
-            : 'Search places, addresses...';
-        if (geocoderAny._option) {
-          geocoderAny._option.placeholder = nextPlaceholder;
-        }
-        if (geocoderAny._input) {
-          geocoderAny._input.placeholder = nextPlaceholder;
-        }
-      } catch {
-        // Ignore transient errors if WeGeocoder internals differ
-      }
-    }
-
     localizeWeMapControls(containerRef.current, language);
   }, [language, isLoaded]);
+
+  // Temporary clean pin marker for external geocoded places
+  useEffect(() => {
+    placeMarkerRef.current?.remove();
+    placeMarkerRef.current = null;
+    const map = mapRef.current;
+    if (
+      !selectedEntity ||
+      selectedEntity.type !== 'place' ||
+      !map ||
+      !isLoaded ||
+      !isMapAlive(map)
+    ) {
+      return;
+    }
+    const marker = new wemapgl.Marker({ color: '#4f46e5' })
+      .setLngLat(selectedEntity.coordinates)
+      .addTo(map);
+    placeMarkerRef.current = marker;
+    return () => {
+      marker.remove();
+      if (placeMarkerRef.current === marker) {
+        placeMarkerRef.current = null;
+      }
+    };
+  }, [selectedEntity, isLoaded]);
+
+  // Auto-collapse LayerControl when competing overlays crowd narrow viewports
+  useEffect(() => {
+    if (!hasRightPanel && !isRoutingOpen) return;
+    if (typeof window === 'undefined') return;
+    const width = window.innerWidth;
+    if (width < 1280 || (isRoutingOpen && isRightPanelWide && width < 1536)) {
+      setLayerControlCollapsed(true);
+    }
+  }, [hasRightPanel, isRoutingOpen, isRightPanelWide, setLayerControlCollapsed]);
 
   // Abort any in-flight reverse-geocode request when its site slot is cleared
   useEffect(() => {
@@ -719,9 +755,10 @@ export default function BaseMap() {
     if (!map || !isLoaded || !isMapAlive(map)) return;
 
     lastCameraCmdIdRef.current = cameraCommand.id;
+    const state = useMapStore.getState();
     const viewportWidth = typeof window !== 'undefined' ? window.innerWidth : 1280;
-    const hasDrawer = Boolean(useMapStore.getState().selectedEntity);
-    const padding = getCameraPadding(hasDrawer, viewportWidth);
+    const panelOpen = state.activeRightPanel !== 'none';
+    const padding = getCameraPadding(panelOpen, viewportWidth, state.isRoutingOpen);
 
     if (cameraCommand.type === 'resetProvince') {
       resetToProvince(map, {
@@ -851,7 +888,9 @@ export default function BaseMap() {
   return (
     <div
       className="relative w-full h-full"
-      data-drawer-open={hasSelectedEntity ? 'true' : undefined}
+      data-drawer-open={hasRightPanel ? 'true' : undefined}
+      data-right-panel-open={hasRightPanel ? 'true' : undefined}
+      data-right-panel-wide={isRightPanelWide ? 'true' : undefined}
     >
       <div ref={containerRef} className="w-full h-full" />
 
@@ -873,11 +912,13 @@ export default function BaseMap() {
         <SiteBufferLayer />
       </WeMapProvider>
 
-      {/* Dismissible fallback notice when NEXT_PUBLIC_WEMAP_ACCESS_TOKEN is missing */}
+      {/* Dismissible fallback notice when NEXT_PUBLIC_WEMAP_ACCESS_TOKEN is missing or fails */}
       {usingFallback && !dismissFallbackNotice && (
         <div
           data-testid="wemap-fallback-notice"
-          className="absolute top-16 left-4 z-10 max-w-xs bg-amber-50/95 dark:bg-amber-950/90 backdrop-blur-md border border-amber-300 dark:border-amber-700/80 text-amber-900 dark:text-amber-100 rounded-lg px-3 py-2 shadow-lg text-[11px] flex items-start gap-2"
+          className={`absolute top-4 left-4 z-10 max-w-xs bg-amber-50/95 dark:bg-amber-950/90 backdrop-blur-md border border-amber-300 dark:border-amber-700/80 text-amber-900 dark:text-amber-100 rounded-lg px-3 py-2 shadow-lg text-[11px] flex items-start gap-2 ${
+            isRoutingOpen ? 'hidden lg:flex' : ''
+          }`}
         >
           <AlertTriangle className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
           <div className="min-w-0 flex-1">
@@ -897,10 +938,14 @@ export default function BaseMap() {
         </div>
       )}
 
-      {/* Floating Layer Control (Top-Right, shifts left when Desktop DetailDrawer is open) */}
+      {/* Floating Layer Control (Top-Right, shifts left when Right Workspace Dock is open) */}
       <div
-        className={`absolute top-4 right-4 z-10 transition-all duration-200 ${
-          hasSelectedEntity ? 'lg:right-[444px]' : ''
+        className={`absolute top-4 z-10 transition-all duration-200 ${
+          hasRightPanel
+            ? `hidden lg:block lg:right-[444px] ${
+                isRightPanelWide ? 'xl:right-[524px]' : 'xl:right-[444px]'
+              }`
+            : 'right-3 lg:right-4 xl:right-4'
         }`}
       >
         <LayerControl />
@@ -908,8 +953,12 @@ export default function BaseMap() {
 
       {/* Dynamic Map Legend (Bottom-Left, clears ScaleControl and WeRouting) */}
       <div
-        className={`absolute bottom-12 left-3 z-10 transition-all duration-200 ${
-          isRoutingOpen ? 'hidden xl:block xl:left-[466px]' : ''
+        className={`absolute bottom-20 left-3 z-10 transition-all duration-200 ${
+          isRoutingOpen
+            ? 'hidden xl:block xl:left-[486px]'
+            : hasRightPanel
+              ? 'hidden sm:block'
+              : ''
         }`}
       >
         <MapLegend />
@@ -918,85 +967,118 @@ export default function BaseMap() {
       {/* Dismissible hint when routing opens with destination only (no origin set) */}
       {showNoOriginHint && (
         <div
-          data-testid="routing-no-origin-hint"
-          role="status"
-          className="absolute bottom-24 left-1/2 -translate-x-1/2 z-20 max-w-md bg-amber-50/95 dark:bg-amber-950/90 backdrop-blur-md border border-amber-300 dark:border-amber-700/80 text-amber-900 dark:text-amber-100 rounded-full px-3.5 py-1.5 shadow-lg text-xs flex items-center gap-2"
+          className={`pointer-events-none absolute bottom-20 z-[18] flex justify-center px-3 transition-all duration-200 ${
+            isRoutingOpen ? 'left-0 xl:left-[462px]' : 'left-0'
+          } ${
+            hasRightPanel
+              ? `right-0 lg:right-[444px] ${
+                  isRightPanelWide ? 'xl:right-[524px]' : 'xl:right-[444px]'
+                }`
+              : 'right-0'
+          }`}
         >
-          <AlertTriangle className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
-          <span className="truncate">{t.routing.noOriginHint}</span>
-          <button
-            type="button"
-            onClick={() => setShowNoOriginHint(false)}
-            aria-label={t.wemap.dismiss}
-            className="text-amber-600 dark:text-amber-400 hover:text-amber-900 dark:hover:text-amber-100 p-0.5 cursor-pointer shrink-0"
+          <div
+            data-testid="routing-no-origin-hint"
+            role="status"
+            className="pointer-events-auto max-w-full bg-amber-50/95 dark:bg-amber-950/90 backdrop-blur-md border border-amber-300 dark:border-amber-700/80 text-amber-900 dark:text-amber-100 rounded-full px-3.5 py-1.5 shadow-lg text-xs flex items-center gap-2"
           >
-            <X className="w-3.5 h-3.5" />
-          </button>
+            <AlertTriangle className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+            <span className="truncate">{t.routing.noOriginHint}</span>
+            <button
+              type="button"
+              onClick={() => setShowNoOriginHint(false)}
+              aria-label={t.wemap.dismiss}
+              className="text-amber-600 dark:text-amber-400 hover:text-amber-900 dark:hover:text-amber-100 p-0.5 cursor-pointer shrink-0"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
         </div>
       )}
 
       {/* Active Site Selection Banner */}
       {isSiteSelectionActive && (
-        isCompareMode ? (
-          <div
-            data-testid="site-compare-banner"
-            className={`absolute top-4 left-1/2 -translate-x-1/2 z-20 text-white px-3 py-1.5 rounded-full shadow-lg text-xs sm:text-sm font-medium flex items-center gap-2 transition-all duration-200 ${
-              isRoutingOpen ? 'lg:left-[calc(50%+225px)]' : ''
-            } ${activeCompareSlot === 'A' ? 'bg-amber-600' : 'bg-violet-600'}`}
-          >
-            <div className="flex items-center gap-1 bg-black/20 rounded-full p-0.5">
+        <div
+          className={`pointer-events-none absolute top-16 sm:top-4 z-[18] flex justify-center px-3 transition-all duration-200 ${
+            isRoutingOpen ? 'left-0 xl:left-[462px]' : 'left-0'
+          } ${
+            hasRightPanel
+              ? isLayerControlCollapsed
+                ? `right-0 lg:right-[444px] ${
+                    isRightPanelWide ? 'xl:right-[524px]' : 'xl:right-[444px]'
+                  }`
+                : isRoutingOpen
+                  ? `right-0 lg:right-[444px] ${
+                      isRightPanelWide ? 'xl:right-[524px]' : 'xl:right-[444px]'
+                    }`
+                  : `right-0 lg:right-[732px] ${
+                      isRightPanelWide ? 'xl:right-[812px]' : 'xl:right-[732px]'
+                    }`
+              : isLayerControlCollapsed
+                ? 'right-0'
+                : 'right-0 lg:right-[296px]'
+          }`}
+        >
+          {isCompareMode ? (
+            <div
+              data-testid="site-compare-banner"
+              className={`pointer-events-auto max-w-full text-white px-3 py-1.5 rounded-full shadow-lg text-xs sm:text-sm font-medium flex items-center gap-2 ${
+                activeCompareSlot === 'A' ? 'bg-amber-600' : 'bg-violet-600'
+              }`}
+            >
+              <div className="flex items-center gap-1 bg-black/20 rounded-full p-0.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setActiveCompareSlot('A')}
+                  data-testid="site-compare-slot-a-pill"
+                  className={`px-2 py-0.5 rounded-full text-xs font-bold cursor-pointer transition-colors ${
+                    activeCompareSlot === 'A'
+                      ? 'bg-amber-400 text-zinc-950 shadow-sm'
+                      : 'text-white/80 hover:text-white'
+                  }`}
+                >
+                  A
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveCompareSlot('B')}
+                  data-testid="site-compare-slot-b-pill"
+                  className={`px-2 py-0.5 rounded-full text-xs font-bold cursor-pointer transition-colors ${
+                    activeCompareSlot === 'B'
+                      ? 'bg-violet-300 text-zinc-950 shadow-sm'
+                      : 'text-white/80 hover:text-white'
+                  }`}
+                >
+                  B
+                </button>
+              </div>
+              <span className="truncate">
+                {activeCompareSlot === 'A' ? t.site.compareHintA : t.site.compareHintB}
+              </span>
               <button
                 type="button"
-                onClick={() => setActiveCompareSlot('A')}
-                data-testid="site-compare-slot-a-pill"
-                className={`px-2 py-0.5 rounded-full text-xs font-bold cursor-pointer transition-colors ${
-                  activeCompareSlot === 'A'
-                    ? 'bg-amber-400 text-zinc-950 shadow-sm'
-                    : 'text-white/80 hover:text-white'
-                }`}
+                onClick={() => setSiteSelectionActive(false)}
+                className="bg-black/20 hover:bg-black/40 px-2.5 py-0.5 rounded-full text-xs cursor-pointer shrink-0"
               >
-                A
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveCompareSlot('B')}
-                data-testid="site-compare-slot-b-pill"
-                className={`px-2 py-0.5 rounded-full text-xs font-bold cursor-pointer transition-colors ${
-                  activeCompareSlot === 'B'
-                    ? 'bg-violet-300 text-zinc-950 shadow-sm'
-                    : 'text-white/80 hover:text-white'
-                }`}
-              >
-                B
+                {language === 'vi' ? 'Đóng' : 'Close'}
               </button>
             </div>
-            <span className="max-w-[260px] sm:max-w-none truncate">
-              {activeCompareSlot === 'A' ? t.site.compareHintA : t.site.compareHintB}
-            </span>
-            <button
-              type="button"
-              onClick={() => setSiteSelectionActive(false)}
-              className="bg-black/20 hover:bg-black/40 px-2.5 py-0.5 rounded-full text-xs cursor-pointer shrink-0"
+          ) : (
+            <div
+              data-testid="site-selection-banner"
+              className="pointer-events-auto max-w-full bg-amber-500 text-white px-4 py-2 rounded-full shadow-lg text-xs sm:text-sm font-medium flex items-center gap-3"
             >
-              {language === 'vi' ? 'Đóng' : 'Close'}
-            </button>
-          </div>
-        ) : (
-          <div
-            className={`absolute top-4 left-1/2 -translate-x-1/2 z-20 bg-amber-500 text-white px-4 py-2 rounded-full shadow-lg text-sm font-medium flex items-center gap-3 transition-all duration-200 ${
-              isRoutingOpen ? 'lg:left-[calc(50%+225px)]' : ''
-            }`}
-          >
-            <span>{t.site.activeHint}</span>
-            <button
-              type="button"
-              onClick={() => setSiteSelectionActive(false)}
-              className="bg-black/20 hover:bg-black/40 px-2.5 py-0.5 rounded-full text-xs cursor-pointer"
-            >
-              {language === 'vi' ? 'Đóng' : 'Close'}
-            </button>
-          </div>
-        )
+              <span className="truncate">{t.site.activeHint}</span>
+              <button
+                type="button"
+                onClick={() => setSiteSelectionActive(false)}
+                className="bg-black/20 hover:bg-black/40 px-2.5 py-0.5 rounded-full text-xs cursor-pointer shrink-0"
+              >
+                {language === 'vi' ? 'Đóng' : 'Close'}
+              </button>
+            </div>
+          )}
+        </div>
       )}
     </div>
   );

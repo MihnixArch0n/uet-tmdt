@@ -57,13 +57,24 @@ export const DESKTOP_BREAKPOINT_PX = 1024;
 export function getCameraPadding(
   hasRightDrawer: boolean,
   viewportWidth: number,
+  isRoutingOpen = false,
 ): CameraPadding {
-  const isDesktop = viewportWidth >= DESKTOP_BREAKPOINT_PX;
+  let right =
+    hasRightDrawer && viewportWidth >= DESKTOP_BREAKPOINT_PX
+      ? DRAWER_WIDTH_DESKTOP_PX + 32
+      : 48;
+  let left = isRoutingOpen && viewportWidth >= 1280 ? 470 : 48;
+  const maxHorizontal = Math.floor(viewportWidth * 0.68);
+  if (viewportWidth > 0 && left + right > maxHorizontal) {
+    const scale = maxHorizontal / (left + right);
+    left = Math.floor(left * scale);
+    right = Math.floor(right * scale);
+  }
   return {
     top: 80,
-    right: hasRightDrawer && isDesktop ? DRAWER_WIDTH_DESKTOP_PX + 32 : 48,
+    right,
     bottom: 64,
-    left: 48,
+    left,
   };
 }
 
@@ -90,11 +101,13 @@ export function flyToPoint(
   zoom = 14,
   options?: { pitch?: number; bearing?: number; duration?: number; padding?: CameraPadding },
 ): void {
+  const pitch = options?.pitch ?? map.getPitch();
+  const bearing = options?.bearing ?? map.getBearing();
   map.flyTo({
     center,
     zoom,
-    pitch: options?.pitch ?? map.getPitch(),
-    bearing: options?.bearing ?? map.getBearing(),
+    ...(pitch !== undefined ? { pitch } : {}),
+    ...(bearing !== undefined ? { bearing } : {}),
     duration: options?.duration ?? 900,
     ...(options?.padding ? { padding: options.padding } : {}),
     essential: true,
