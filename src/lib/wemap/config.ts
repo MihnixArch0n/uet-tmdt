@@ -1,10 +1,20 @@
 import wemapgl from 'wemap-gl-js';
+import { ACTIVE_PROVINCE } from '@/config/province';
 import type { LanguageCode, ThemeMode } from '@/store/useMapStore';
 
 export type GeocoderProvider = ReturnType<typeof wemapgl.weGeoCoderProvider>;
 export type GeocoderFeature = NonNullable<
   Awaited<ReturnType<GeocoderProvider['reverse']>>
 >;
+
+export interface ExternalPlaceResult {
+  id: string;
+  title: string;
+  subtitle: string;
+  center: [number, number];
+  bbox?: [number, number, number, number];
+  placeType?: string;
+}
 
 export const PUBLIC_NOMINATIM_BASE_URL = 'https://nominatim.openstreetmap.org';
 
@@ -290,6 +300,198 @@ export function createGeocoderProvider(language: LanguageCode): GeocoderProvider
     });
   }
   return createPublicNominatimProvider(language);
+}
+
+function normalizeTextForCompare(value: string): string {
+  return value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/Đ/g, 'D')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function isPointInProvinceBbox(
+  coords: [number, number],
+  bbox: [number, number, number, number] = ACTIVE_PROVINCE.bbox,
+  marginDeg = 0.005,
+): boolean {
+  if (!Array.isArray(coords) || coords.length < 2) return false;
+  const [lng, lat] = coords;
+  if (!Number.isFinite(lng) || !Number.isFinite(lat)) return false;
+  const [minLng, minLat, maxLng, maxLat] = bbox;
+  if (
+    !Number.isFinite(minLng) ||
+    !Number.isFinite(minLat) ||
+    !Number.isFinite(maxLng) ||
+    !Number.isFinite(maxLat)
+  ) {
+    return false;
+  }
+  return (
+    lng >= minLng - marginDeg &&
+    lng <= maxLng + marginDeg &&
+    lat >= minLat - marginDeg &&
+    lat <= maxLat + marginDeg
+  );
+}
+
+export function formatGeocoderLabel(
+  feature: GeocoderFeature,
+): { title: string; subtitle: string } {
+  const props = feature.properties as Record<string, unknown> | undefined;
+  const rawName = typeof props?.name === 'string' ? props.name.trim() : '';
+  const propDisplayName =
+    typeof props?.display_name === 'string' ? props.display_name.trim() : '';
+  const rawAddress =
+    typeof feature.address === 'string' ? feature.address.trim() : '';
+  const rawPlaceName =
+    typeof feature.place_name === 'string' ? feature.place_name.trim() : '';
+
+  const displayName = rawAddress || propDisplayName || rawPlaceName;
+  const cleanPlaceName = rawPlaceName.split(' — ')[0]?.trim() ?? '';
+
+  let title = rawName;
+  if (!title) {
+    const source = rawAddress || propDisplayName || cleanPlaceName;
+    title = source.split(',')[0]?.trim() || cleanPlaceName || displayName;
+  }
+
+  const subtitle = displayName && displayName !== title ? displayName : '';
+  return { title, subtitle };
+}
+
+function buildShortAddress(subtitle: string, title: string): string {
+  let result = subtitle.trim();
+  if (!result) return '';
+
+  const trimmedTitle = title.trim();
+  if (
+    trimmedTitle &&
+    result.toLowerCase().startsWith(`${trimmedTitle.toLowerCase()},`)
+  ) {
+    result = result.slice(trimmedTitle.length + 1).trim();
+  }
+
+  // Strip trailing country label and postal code if present
+  result = result.replace(/,\s*(Việt Nam|Vietnam)\s*$/i, '').trim();
+  result = result.replace(/,\s*\d{5,6}\s*$/, '').trim();
+  result = result.replace(/,\s*(Việt Nam|Vietnam)\s*$/i, '').trim();
+  result = result.replace(/^,\s*|,\s*$/g, '').trim();
+
+  return result || subtitle.trim();
+}
+
+export function createBoundedHueGeocoderProvider(
+  language: LanguageCode,
+  innerProvider?: GeocoderProvider,
+): GeocoderProvider {
+  const provider = innerProvider ?? createGeocoderProvider(language);
+  const viewbox = ACTIVE_PROVINCE.bbox.join(',');
+
+  return {
+    async search(query, searchOpts, signal) {
+      let features: GeocoderFeature[];
+      try {
+        features = await provider.search(
+          query,
+          {
+            ...searchOpts,
+            viewbox,
+            bounded: 1,
+            countries: 'vn',
+            language: searchOpts?.language || language,
+          },
+          signal,
+        );
+      } catch {
+        // Return [] cleanly for AbortError and transient HTTP/network failures
+        // so WeRouting autocomplete never triggers dev-overlay console errors.
+        return [];
+      }
+
+      if (!Array.isArray(features)) return [];
+
+      const filtered: GeocoderFeature[] = [];
+      for (const feature of features) {
+        if (!feature || !isPointInProvinceBbox(feature.center)) continue;
+        const { title, subtitle } = formatGeocoderLabel(feature);
+        const shortAddress = subtitle ? buildShortAddress(subtitle, title) : '';
+        const shouldEnrich =
+          title.length > 0 &&
+          shortAddress.length > 0 &&
+          !normalizeTextForCompare(title).includes(
+            normalizeTextForCompare(shortAddress),
+          );
+
+        filtered.push({
+          ...feature,
+          place_name: shouldEnrich ? `${title} — ${shortAddress}` : feature.place_name,
+        });
+      }
+      return filtered;
+    },
+
+    async reverse(coords, searchOpts, signal) {
+      try {
+        return await provider.reverse(coords, searchOpts, signal);
+      } catch {
+        return null;
+      }
+    },
+  };
+}
+
+export async function searchHueExternalPlaces(
+  query: string,
+  language: LanguageCode,
+  signal?: AbortSignal,
+  options?: { limit?: number; provider?: GeocoderProvider },
+): Promise<ExternalPlaceResult[]> {
+  const trimmed = query.trim();
+  if (trimmed.length < 2) return [];
+
+  const boundedProvider = createBoundedHueGeocoderProvider(
+    language,
+    options?.provider,
+  );
+  const features = await boundedProvider.search(
+    trimmed,
+    { limit: options?.limit ?? 5, language },
+    signal,
+  );
+
+  const results: ExternalPlaceResult[] = [];
+  for (const feature of features) {
+    if (!feature || !Array.isArray(feature.center) || feature.center.length < 2) {
+      continue;
+    }
+    const { title, subtitle } = formatGeocoderLabel(feature);
+    if (!title) continue;
+
+    const normalizedTitle = normalizeTextForCompare(title);
+    const [lng, lat] = feature.center;
+    const isDuplicate = results.some(
+      (existing) =>
+        normalizeTextForCompare(existing.title) === normalizedTitle &&
+        Math.abs(existing.center[0] - lng) <= 0.0002 &&
+        Math.abs(existing.center[1] - lat) <= 0.0002,
+    );
+    if (isDuplicate) continue;
+
+    results.push({
+      id: String(feature.id ?? `${lng.toFixed(5)},${lat.toFixed(5)}`),
+      title,
+      subtitle,
+      center: [lng, lat],
+      bbox: feature.bbox,
+      placeType: feature.place_type?.[0],
+    });
+  }
+
+  return results;
 }
 
 export function escapeHtml(value: string | number | null | undefined): string {

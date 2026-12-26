@@ -1,10 +1,11 @@
 'use client';
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Building2,
   Compass,
   Landmark,
+  Loader2,
   MapPin,
   Route,
   Search,
@@ -14,9 +15,44 @@ import type { MarketSearchEntry, SearchEntityType } from '@/types/boundaries';
 import { useMapStore } from '@/store/useMapStore';
 import { useTranslation } from '@/lib/i18n/useTranslation';
 import { getSearchEntityLabel, localizeUnitType } from '@/lib/i18n/boundaryTranslations';
-import { searchMarketEntities } from '@/lib/boundaries';
-import { loadAllMarketDatasets } from '@/lib/marketData';
+import { resolveWardForCoordinates, searchMarketEntities } from '@/lib/boundaries';
+import { loadAllMarketDatasets, normalizeQuery } from '@/lib/marketData';
+import {
+  searchHueExternalPlaces,
+  type ExternalPlaceResult,
+} from '@/lib/wemap/config';
 import { cn } from '@/lib/utils';
+
+type SearchOption =
+  | { kind: 'local'; key: string; entry: MarketSearchEntry }
+  | { kind: 'external'; key: string; place: ExternalPlaceResult };
+
+function isDuplicateExternalPlace(
+  place: ExternalPlaceResult,
+  localItems: MarketSearchEntry[],
+): boolean {
+  const placeTitle = normalizeQuery(place.title);
+  if (!placeTitle) return false;
+  const [pLng, pLat] = place.center;
+
+  return localItems.some((item) => {
+    const [lLng, lLat] = item.center;
+    if (Math.abs(pLng - lLng) > 0.0004 || Math.abs(pLat - lLat) > 0.0004) {
+      return false;
+    }
+    const localName = normalizeQuery(item.name);
+    const localNameEn = item.nameEn ? normalizeQuery(item.nameEn) : '';
+    const matchesName =
+      localName === placeTitle ||
+      localName.includes(placeTitle) ||
+      placeTitle.includes(localName) ||
+      (localNameEn.length > 0 &&
+        (localNameEn === placeTitle ||
+          localNameEn.includes(placeTitle) ||
+          placeTitle.includes(localNameEn)));
+    return matchesName;
+  });
+}
 
 function localizeSearchSubtitle(subtitle: string, language: 'vi' | 'en'): string {
   if (language !== 'en' || !subtitle) return subtitle;
@@ -80,17 +116,21 @@ export function SearchBar({
   autoFocus?: boolean;
 } = {}) {
   const [query, setQuery] = useState('');
-  const [results, setResults] = useState<MarketSearchEntry[]>([]);
+  const [localResults, setLocalResults] = useState<MarketSearchEntry[]>([]);
+  const [externalResults, setExternalResults] = useState<ExternalPlaceResult[]>([]);
   const [isOpen, setIsOpen] = useState(false);
-  const [isSearching, setIsSearching] = useState(false);
+  const [isSearchingLocal, setIsSearchingLocal] = useState(false);
+  const [isSearchingExternal, setIsSearchingExternal] = useState(false);
+  const [settledExternalQuery, setSettledExternalQuery] = useState<string | null>(null);
   const [activeIndex, setActiveIndex] = useState(0);
 
   const containerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const optionRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const keyboardNavRef = useRef(false);
-  const settledQueryRef = useRef<string | null>(null);
-  const searchSeqRef = useRef(0);
+  const settledLocalQueryRef = useRef<string | null>(null);
+  const localSeqRef = useRef(0);
+  const externalSeqRef = useRef(0);
 
   const setSelectedEntity = useMapStore((s) => s.setSelectedEntity);
   const flyTo = useMapStore((s) => s.flyTo);
@@ -105,35 +145,72 @@ export function SearchBar({
     }
   }, [autoFocus]);
 
-  // Query Fuse.js local search index
+  // Query local 6-layer search index (90ms debounce)
   useEffect(() => {
     if (!isOpen) return;
-    const seq = ++searchSeqRef.current;
+    const seq = ++localSeqRef.current;
     const trimmed = query.trim();
 
     const timer = window.setTimeout(() => {
-      if (searchSeqRef.current === seq) setIsSearching(true);
-      searchMarketEntities(query, { limit: 12 })
+      if (localSeqRef.current === seq) setIsSearchingLocal(true);
+      searchMarketEntities(query, { limit: 8 })
         .then((items) => {
-          if (searchSeqRef.current !== seq) return;
-          settledQueryRef.current = trimmed;
-          setResults(items);
+          if (localSeqRef.current !== seq) return;
+          settledLocalQueryRef.current = trimmed;
+          setLocalResults(items);
           setActiveIndex(0);
         })
         .catch((err) => {
           console.error('Local search failed:', err);
-          if (searchSeqRef.current === seq) {
-            settledQueryRef.current = trimmed;
-            setResults([]);
+          if (localSeqRef.current === seq) {
+            settledLocalQueryRef.current = trimmed;
+            setLocalResults([]);
           }
         })
         .finally(() => {
-          if (searchSeqRef.current === seq) setIsSearching(false);
+          if (localSeqRef.current === seq) setIsSearchingLocal(false);
         });
     }, trimmed ? 90 : 0);
 
     return () => window.clearTimeout(timer);
   }, [query, isOpen]);
+
+  // Query external Hue-bounded geocoder in parallel (250ms debounce, min 2 chars)
+  useEffect(() => {
+    if (!isOpen) return;
+    const trimmed = query.trim();
+    const seq = ++externalSeqRef.current;
+
+    if (trimmed.length < 2) {
+      return;
+    }
+
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      if (externalSeqRef.current === seq) setIsSearchingExternal(true);
+      searchHueExternalPlaces(trimmed, language, controller.signal, { limit: 5 })
+        .then((items) => {
+          if (externalSeqRef.current !== seq || controller.signal.aborted) return;
+          setExternalResults(items);
+          setSettledExternalQuery(trimmed);
+        })
+        .catch(() => {
+          if (externalSeqRef.current !== seq || controller.signal.aborted) return;
+          setExternalResults([]);
+          setSettledExternalQuery(trimmed);
+        })
+        .finally(() => {
+          if (externalSeqRef.current === seq && !controller.signal.aborted) {
+            setIsSearchingExternal(false);
+          }
+        });
+    }, 250);
+
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [query, isOpen, language]);
 
   // Close dropdown on outside click
   useEffect(() => {
@@ -146,8 +223,31 @@ export function SearchBar({
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
+  const visibleExternalResults = useMemo(() => {
+    if (query.trim().length < 2) return [];
+    return externalResults.filter(
+      (place) => !isDuplicateExternalPlace(place, localResults),
+    );
+  }, [externalResults, localResults, query]);
+
+  const flatOptions = useMemo<SearchOption[]>(() => {
+    const combined: SearchOption[] = localResults.map((entry) => ({
+      kind: 'local',
+      key: `local-${entry.entityType}-${entry.code}`,
+      entry,
+    }));
+    for (const place of visibleExternalResults) {
+      combined.push({
+        kind: 'external',
+        key: `external-${place.id}`,
+        place,
+      });
+    }
+    return combined;
+  }, [localResults, visibleExternalResults]);
+
   const clampedActiveIndex =
-    results.length > 0 ? Math.min(activeIndex, results.length - 1) : 0;
+    flatOptions.length > 0 ? Math.min(activeIndex, flatOptions.length - 1) : 0;
 
   useEffect(() => {
     if (!isOpen || !keyboardNavRef.current) return;
@@ -155,10 +255,10 @@ export function SearchBar({
     optionRefs.current[clampedActiveIndex]?.scrollIntoView({ block: 'nearest' });
   }, [clampedActiveIndex, isOpen]);
 
-  const handleSelect = async (entry: MarketSearchEntry) => {
+  const handleSelectLocal = async (entry: MarketSearchEntry) => {
     const displayName = language === 'en' && entry.nameEn ? entry.nameEn : entry.name;
     setQuery(displayName);
-    settledQueryRef.current = displayName.trim();
+    settledLocalQueryRef.current = displayName.trim();
     setIsOpen(false);
     setActiveIndex(0);
     onAfterSelect?.();
@@ -250,6 +350,52 @@ export function SearchBar({
     }
   };
 
+  const handleSelectExternal = async (place: ExternalPlaceResult) => {
+    setQuery(place.title);
+    settledLocalQueryRef.current = place.title.trim();
+    setSettledExternalQuery(place.title.trim());
+    setIsOpen(false);
+    setActiveIndex(0);
+    onAfterSelect?.();
+
+    let ward: { code: string; name: string } | null = null;
+    try {
+      ward = await resolveWardForCoordinates(place.center);
+    } catch {
+      ward = null;
+    }
+
+    setSelectedEntity({
+      type: 'place',
+      id: place.id,
+      name: place.title,
+      address: place.subtitle || place.title,
+      coordinates: place.center,
+      wardCode: ward?.code ?? null,
+      wardName: ward?.name ?? null,
+      placeType: place.placeType,
+      bbox: place.bbox,
+    });
+
+    if (
+      place.bbox &&
+      place.bbox.length === 4 &&
+      place.bbox[0] !== place.bbox[2]
+    ) {
+      fitBounds(place.bbox, { duration: 850 });
+    } else {
+      flyTo(place.center, 16);
+    }
+  };
+
+  const handleSelectOption = (option: SearchOption) => {
+    if (option.kind === 'local') {
+      void handleSelectLocal(option.entry);
+    } else {
+      void handleSelectExternal(option.place);
+    }
+  };
+
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (!isOpen && (e.key === 'ArrowDown' || e.key === 'Enter')) {
       setIsOpen(true);
@@ -258,30 +404,32 @@ export function SearchBar({
 
     if (e.key === 'ArrowDown') {
       e.preventDefault();
-      if (results.length > 0) {
+      if (flatOptions.length > 0) {
         keyboardNavRef.current = true;
-        setActiveIndex((prev) => (prev + 1) % results.length);
+        setActiveIndex((prev) => (prev + 1) % flatOptions.length);
       }
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
-      if (results.length > 0) {
+      if (flatOptions.length > 0) {
         keyboardNavRef.current = true;
-        setActiveIndex((prev) => (prev - 1 + results.length) % results.length);
+        setActiveIndex((prev) => (prev - 1 + flatOptions.length) % flatOptions.length);
       }
     } else if (e.key === 'Enter') {
       e.preventDefault();
       const trimmed = query.trim();
-      if (trimmed !== settledQueryRef.current) {
-        const seq = ++searchSeqRef.current;
+      if (trimmed !== settledLocalQueryRef.current) {
+        const seq = ++localSeqRef.current;
         void (async () => {
           try {
-            const fresh = await searchMarketEntities(query, { limit: 12 });
-            if (searchSeqRef.current !== seq) return;
-            settledQueryRef.current = trimmed;
-            setResults(fresh);
+            const fresh = await searchMarketEntities(query, { limit: 8 });
+            if (localSeqRef.current !== seq) return;
+            settledLocalQueryRef.current = trimmed;
+            setLocalResults(fresh);
             setActiveIndex(0);
             if (fresh[0]) {
-              await handleSelect(fresh[0]);
+              await handleSelectLocal(fresh[0]);
+            } else if (visibleExternalResults[0]) {
+              await handleSelectExternal(visibleExternalResults[0]);
             }
           } catch (err) {
             console.error('Local search failed:', err);
@@ -289,9 +437,9 @@ export function SearchBar({
         })();
         return;
       }
-      const target = results[clampedActiveIndex] ?? results[0];
+      const target = flatOptions[clampedActiveIndex] ?? flatOptions[0];
       if (target) {
-        void handleSelect(target);
+        handleSelectOption(target);
       }
     } else if (e.key === 'Escape') {
       setIsOpen(false);
@@ -299,11 +447,12 @@ export function SearchBar({
     }
   };
 
-  const activeOption = results[clampedActiveIndex];
+  const trimmedQuery = query.trim();
+  const showExternalSection = trimmedQuery.length >= 2;
+  const externalSettledForCurrent = settledExternalQuery === trimmedQuery;
+  const activeOption = flatOptions[clampedActiveIndex];
   const activeOptionId =
-    isOpen && activeOption
-      ? `market-search-option-${activeOption.entityType}-${activeOption.code}`
-      : undefined;
+    isOpen && activeOption ? `market-search-option-${activeOption.key}` : undefined;
 
   return (
     <div ref={containerRef} className="relative w-full">
@@ -323,7 +472,13 @@ export function SearchBar({
           value={query}
           onFocus={() => setIsOpen(true)}
           onChange={(e) => {
-            setQuery(e.target.value);
+            const nextVal = e.target.value;
+            setQuery(nextVal);
+            if (nextVal.trim().length < 2) {
+              setExternalResults([]);
+              setIsSearchingExternal(false);
+              setSettledExternalQuery(null);
+            }
             setIsOpen(true);
           }}
           onKeyDown={handleKeyDown}
@@ -334,6 +489,9 @@ export function SearchBar({
             type="button"
             onClick={() => {
               setQuery('');
+              setLocalResults([]);
+              setExternalResults([]);
+              setSettledExternalQuery(null);
               setActiveIndex(0);
               setIsOpen(false);
             }}
@@ -352,66 +510,150 @@ export function SearchBar({
           data-testid="search-results"
           className="absolute top-full left-0 w-full mt-1.5 bg-white dark:bg-zinc-900 rounded-xl shadow-2xl border border-zinc-200 dark:border-zinc-800 overflow-hidden z-50 text-sm"
         >
-          {isSearching && results.length === 0 ? (
+          {isSearchingLocal && flatOptions.length === 0 && !showExternalSection ? (
             <div className="px-3 py-3 text-zinc-400 text-xs text-center">
               {t.app.loadingData}
             </div>
-          ) : results.length > 0 ? (
+          ) : flatOptions.length > 0 || showExternalSection ? (
             <>
-              <div className="max-h-80 overflow-y-auto divide-y divide-zinc-100 dark:divide-zinc-800/80">
-                {results.map((entry, idx) => {
-                  const isActive = idx === clampedActiveIndex;
-                  const entryName =
-                    language === 'en' && entry.nameEn ? entry.nameEn : entry.name;
-                  const typeLabel = getSearchEntityLabel(entry.entityType, language);
+              <div className="max-h-96 overflow-y-auto">
+                {localResults.length > 0 && (
+                  <div className="divide-y divide-zinc-100 dark:divide-zinc-800/80">
+                    <div className="px-3 py-1.5 bg-zinc-50/90 dark:bg-zinc-950/60 text-[10px] font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400 border-b border-zinc-100 dark:border-zinc-800">
+                      {t.search.localGroupLabel}
+                    </div>
+                    {localResults.map((entry, idx) => {
+                      const isActive = idx === clampedActiveIndex;
+                      const entryName =
+                        language === 'en' && entry.nameEn ? entry.nameEn : entry.name;
+                      const typeLabel = getSearchEntityLabel(entry.entityType, language);
+                      const optionKey = `local-${entry.entityType}-${entry.code}`;
 
-                  return (
-                    <button
-                      key={`${entry.entityType}-${entry.code}`}
-                      ref={(el) => {
-                        optionRefs.current[idx] = el;
-                      }}
-                      id={`market-search-option-${entry.entityType}-${entry.code}`}
-                      type="button"
-                      role="option"
-                      aria-selected={isActive}
-                      onMouseEnter={() => setActiveIndex(idx)}
-                      onClick={() => void handleSelect(entry)}
-                      className={cn(
-                        'w-full px-3 py-2 text-left flex items-start justify-between gap-2 transition-colors cursor-pointer',
-                        isActive
-                          ? 'bg-indigo-50 dark:bg-indigo-950/60'
-                          : 'hover:bg-zinc-50 dark:hover:bg-zinc-800/70'
-                      )}
-                    >
-                      <div className="flex items-start gap-2 min-w-0">
-                        <EntityIcon type={entry.entityType} />
-                        <div className="min-w-0">
-                          <div className="font-medium text-zinc-900 dark:text-zinc-100 truncate">
-                            {entryName}
-                          </div>
-                          {entry.subtitle && (
-                            <div className="text-[11px] text-zinc-500 dark:text-zinc-400 truncate">
-                              {localizeSearchSubtitle(entry.subtitle, language)}
-                            </div>
+                      return (
+                        <button
+                          key={optionKey}
+                          ref={(el) => {
+                            optionRefs.current[idx] = el;
+                          }}
+                          id={`market-search-option-${optionKey}`}
+                          type="button"
+                          role="option"
+                          aria-selected={isActive}
+                          onMouseEnter={() => setActiveIndex(idx)}
+                          onClick={() => void handleSelectLocal(entry)}
+                          className={cn(
+                            'w-full px-3 py-2 text-left flex items-start justify-between gap-2 transition-colors cursor-pointer',
+                            isActive
+                              ? 'bg-indigo-50 dark:bg-indigo-950/60'
+                              : 'hover:bg-zinc-50 dark:hover:bg-zinc-800/70'
                           )}
-                        </div>
+                        >
+                          <div className="flex items-start gap-2 min-w-0">
+                            <EntityIcon type={entry.entityType} />
+                            <div className="min-w-0">
+                              <div className="font-medium text-zinc-900 dark:text-zinc-100 truncate">
+                                {entryName}
+                              </div>
+                              {entry.subtitle && (
+                                <div className="text-[11px] text-zinc-500 dark:text-zinc-400 truncate">
+                                  {localizeSearchSubtitle(entry.subtitle, language)}
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                          <span
+                            className={cn(
+                              'text-[10px] font-semibold px-1.5 py-0.5 rounded border shrink-0 mt-0.5 whitespace-nowrap',
+                              ENTITY_BADGE_STYLES[entry.entityType]
+                            )}
+                          >
+                            {typeLabel}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {showExternalSection && (
+                  <div
+                    className={cn(
+                      'divide-y divide-zinc-100 dark:divide-zinc-800/80',
+                      localResults.length > 0 && 'border-t border-zinc-200 dark:border-zinc-800',
+                    )}
+                  >
+                    <div className="px-3 py-1.5 bg-zinc-50/90 dark:bg-zinc-950/60 text-[10px] font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400 border-b border-zinc-100 dark:border-zinc-800 flex items-center justify-between gap-2">
+                      <span>{t.search.externalGroupLabel}</span>
+                      {(isSearchingExternal || !externalSettledForCurrent) && (
+                        <Loader2 className="w-3 h-3 animate-spin text-indigo-500 shrink-0" />
+                      )}
+                    </div>
+
+                    {isSearchingExternal && visibleExternalResults.length === 0 ? (
+                      <div className="px-3 py-2.5 text-zinc-400 text-xs flex items-center justify-center gap-2">
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        <span>{t.search.searchingExternal}</span>
                       </div>
-                      <span
-                        className={cn(
-                          'text-[10px] font-semibold px-1.5 py-0.5 rounded border shrink-0 mt-0.5 whitespace-nowrap',
-                          ENTITY_BADGE_STYLES[entry.entityType]
-                        )}
-                      >
-                        {typeLabel}
-                      </span>
-                    </button>
-                  );
-                })}
+                    ) : visibleExternalResults.length > 0 ? (
+                      visibleExternalResults.map((place, extIdx) => {
+                        const flatIdx = localResults.length + extIdx;
+                        const isActive = flatIdx === clampedActiveIndex;
+                        const optionKey = `external-${place.id}`;
+
+                        return (
+                          <button
+                            key={optionKey}
+                            ref={(el) => {
+                              optionRefs.current[flatIdx] = el;
+                            }}
+                            id={`market-search-option-${optionKey}`}
+                            type="button"
+                            role="option"
+                            aria-selected={isActive}
+                            onMouseEnter={() => setActiveIndex(flatIdx)}
+                            onClick={() => void handleSelectExternal(place)}
+                            className={cn(
+                              'w-full px-3 py-2 text-left flex items-start justify-between gap-2 transition-colors cursor-pointer',
+                              isActive
+                                ? 'bg-indigo-50 dark:bg-indigo-950/60'
+                                : 'hover:bg-zinc-50 dark:hover:bg-zinc-800/70'
+                            )}
+                          >
+                            <div className="flex items-start gap-2 min-w-0">
+                              <MapPin className="w-3.5 h-3.5 text-sky-500 mt-0.5 shrink-0" />
+                              <div className="min-w-0">
+                                <div className="font-medium text-zinc-900 dark:text-zinc-100 truncate">
+                                  {place.title}
+                                </div>
+                                {place.subtitle && (
+                                  <div className="text-[11px] text-zinc-500 dark:text-zinc-400 line-clamp-2">
+                                    {place.subtitle}
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+                            <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded border shrink-0 mt-0.5 whitespace-nowrap bg-sky-50 text-sky-700 border-sky-200 dark:bg-sky-950/60 dark:text-sky-300 dark:border-sky-800/70">
+                              Huế
+                            </span>
+                          </button>
+                        );
+                      })
+                    ) : externalSettledForCurrent && !isSearchingExternal ? (
+                      <div className="px-3 py-2.5 text-zinc-400 text-xs text-center">
+                        {t.search.externalEmpty}
+                      </div>
+                    ) : (
+                      <div className="px-3 py-2.5 text-zinc-400 text-xs flex items-center justify-center gap-2">
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        <span>{t.search.searchingExternal}</span>
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
               <div className="px-3 py-1.5 bg-zinc-50 dark:bg-zinc-950/60 border-t border-zinc-100 dark:border-zinc-800 text-[10px] text-zinc-400 flex items-center justify-between">
                 <span>↑↓ {language === 'vi' ? 'chọn · Enter mở · Esc đóng' : 'navigate · Enter open · Esc close'}</span>
-                <span className="font-mono">{results.length}</span>
+                <span className="font-mono">{flatOptions.length}</span>
               </div>
             </>
           ) : (
