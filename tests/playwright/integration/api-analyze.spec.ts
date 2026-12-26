@@ -74,6 +74,24 @@ function makeUserMessage(text: string, idx = 0) {
   return { id: `msg-${idx}`, role: 'user', parts: [{ type: 'text', text }] };
 }
 
+function extractSseText(raw: string): string {
+  const deltas: string[] = [];
+  for (const line of raw.split(/\r?\n/)) {
+    if (!line.startsWith('data: ')) continue;
+    const data = line.slice(6).trim();
+    if (!data || data === '[DONE]') continue;
+    try {
+      const parsed = JSON.parse(data) as { type?: unknown; delta?: unknown };
+      if (parsed.type === 'text-delta' && typeof parsed.delta === 'string') {
+        deltas.push(parsed.delta);
+      }
+    } catch {
+      // Ignore non-JSON SSE control frames
+    }
+  }
+  return deltas.join('');
+}
+
 test.describe('API /api/analyze integration (6-layer mock mode)', () => {
   test('GET /api/analyze returns mock runtime status', async ({ request }) => {
     const res = await request.get('/api/analyze');
@@ -95,10 +113,10 @@ test.describe('API /api/analyze integration (6-layer mock mode)', () => {
       },
     });
     expect(res.status()).toBe(200);
-    const raw = await res.text();
-    expect(raw).toContain('Huế');
-    expect(raw).toContain('Tóm tắt điều hành');
-    expect(raw).toContain('72/100');
+    const text = extractSseText(await res.text());
+    expect(text).toContain('Huế');
+    expect(text).toContain('Tóm tắt điều hành');
+    expect(text).toContain('72/100');
   });
 
   test('POST /api/analyze streams 6-layer EN report with null demographics without zero-coercion', async ({
@@ -137,9 +155,9 @@ test.describe('API /api/analyze integration (6-layer mock mode)', () => {
       },
     });
     expect(res.status()).toBe(200);
-    const raw = await res.text();
-    expect(raw).toContain('No data');
-    expect(raw).toContain('Exclusion Threshold Triggered');
+    const text = extractSseText(await res.text());
+    expect(text).toContain('No data');
+    expect(text).toContain('Exclusion Threshold Triggered');
   });
 
   test('POST /api/analyze validates malformed payloads and rejects legacy levels', async ({

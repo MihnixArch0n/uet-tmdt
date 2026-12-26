@@ -1,6 +1,6 @@
 'use client';
 
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import {
   AlertTriangle,
   RefreshCw,
@@ -18,7 +18,13 @@ import {
   getFollowUpMessages,
   getPrimaryReportText,
 } from '@/lib/ai/consultationState';
+import { extractMessageText } from '@/lib/ai/schema';
 import { useAiConsultation } from './useAiConsultation';
+
+const FOCUSABLE_SELECTOR =
+  'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+const AUTO_SCROLL_BOTTOM_THRESHOLD_PX = 120;
 
 export function AiConsultantDialog() {
   const {
@@ -46,7 +52,14 @@ export function AiConsultantDialog() {
     handleCopyReport,
   } = useAiConsultation();
 
-  if (!isAiModalOpen) return null;
+  const dialogPanelRef = useRef<HTMLDivElement | null>(null);
+  const closeButtonRef = useRef<HTMLButtonElement | null>(null);
+  const scrollBodyRef = useRef<HTMLDivElement | null>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
+  const isNearBottomRef = useRef(true);
+  const prevGeneratingRef = useRef(false);
+  const prevFollowUpCountRef = useRef(0);
+  const prevStreamLengthRef = useRef(0);
 
   const isFallback = activeSession?.status === 'fallback';
   const fallbackReason = activeSession?.fallbackReason ?? null;
@@ -61,9 +74,98 @@ export function AiConsultantDialog() {
   const displayedReport = isFallback
     ? activeSession?.fallbackReport ?? ''
     : primaryReportText;
-  const followUpMessagesCount = isFallback
-    ? 0
-    : getFollowUpMessages(messages).length;
+  const followUpMessages = isFallback ? [] : getFollowUpMessages(messages);
+  const followUpMessagesCount = followUpMessages.length;
+  const askedQuestions = followUpMessages
+    .filter((msg) => msg.role === 'user')
+    .map((msg) => extractMessageText(msg).trim())
+    .filter(Boolean);
+  const totalStreamLength =
+    displayedReport.length +
+    followUpMessages.reduce(
+      (sum, msg) => sum + extractMessageText(msg).length,
+      0,
+    );
+
+  // Focus management: focus close button/panel on open, restore previous focus on close, trap Tab.
+  useEffect(() => {
+    if (!isAiModalOpen) return;
+
+    previousFocusRef.current =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
+    isNearBottomRef.current = true;
+    prevGeneratingRef.current = isGenerating;
+    prevFollowUpCountRef.current = followUpMessagesCount;
+    prevStreamLengthRef.current = totalStreamLength;
+
+    const focusTarget = closeButtonRef.current ?? dialogPanelRef.current;
+    focusTarget?.focus();
+
+    const handleTrapTab = (e: KeyboardEvent) => {
+      if (e.key !== 'Tab') return;
+      const panel = dialogPanelRef.current;
+      if (!panel) return;
+      const focusables = Array.from(
+        panel.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR),
+      ).filter((el) => el.getClientRects().length > 0);
+      if (focusables.length === 0) {
+        e.preventDefault();
+        panel.focus();
+        return;
+      }
+      const first = focusables[0];
+      const last = focusables[focusables.length - 1];
+      const active = document.activeElement;
+      if (e.shiftKey) {
+        if (active === first || !panel.contains(active)) {
+          e.preventDefault();
+          last.focus();
+        }
+      } else if (active === last || !panel.contains(active)) {
+        e.preventDefault();
+        first.focus();
+      }
+    };
+
+    window.addEventListener('keydown', handleTrapTab);
+    return () => {
+      window.removeEventListener('keydown', handleTrapTab);
+      const toRestore = previousFocusRef.current;
+      previousFocusRef.current = null;
+      if (toRestore && toRestore.isConnected) {
+        toRestore.focus();
+      }
+    };
+    // Only run open/close lifecycle when modal open state changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isAiModalOpen]);
+
+  // Auto-scroll when generation starts, follow-ups append, or streaming text grows
+  // while respecting manual upward scrolling (> ~120px away from bottom).
+  useEffect(() => {
+    if (!isAiModalOpen) return;
+    const startedGenerating = !prevGeneratingRef.current && isGenerating;
+    const followUpAppended = followUpMessagesCount > prevFollowUpCountRef.current;
+    const textGrew = isGenerating && totalStreamLength > prevStreamLengthRef.current;
+
+    prevGeneratingRef.current = isGenerating;
+    prevFollowUpCountRef.current = followUpMessagesCount;
+    prevStreamLengthRef.current = totalStreamLength;
+
+    if (!startedGenerating && !followUpAppended && !textGrew) return;
+    if (!isNearBottomRef.current) return;
+
+    const el = scrollBodyRef.current;
+    if (!el) return;
+    el.scrollTo({
+      top: el.scrollHeight,
+      behavior: 'smooth',
+    });
+  }, [isAiModalOpen, isGenerating, followUpMessagesCount, totalStreamLength]);
+
+  if (!isAiModalOpen) return null;
 
   const showFollowUpSection =
     isFallback ||
@@ -71,6 +173,14 @@ export function AiConsultantDialog() {
       (activeSession?.status === 'completed' ||
         activeSession?.status === 'stopped' ||
         followUpMessagesCount > 0));
+
+  const handleBodyScroll = () => {
+    const el = scrollBodyRef.current;
+    if (!el) return;
+    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    isNearBottomRef.current =
+      distanceFromBottom <= AUTO_SCROLL_BOTTOM_THRESHOLD_PX;
+  };
 
   return (
     <div
@@ -80,9 +190,13 @@ export function AiConsultantDialog() {
       onClick={(e) => {
         if (e.target === e.currentTarget) handleClose();
       }}
-      className="fixed inset-0 bg-black/55 backdrop-blur-sm z-50 flex items-center justify-center p-2 sm:p-4"
+      className="fixed inset-0 bg-black/55 backdrop-blur-sm z-[60] flex items-center justify-center p-2 sm:p-4"
     >
-      <div className="bg-white dark:bg-zinc-900 rounded-2xl shadow-2xl border border-zinc-200 dark:border-zinc-800 max-w-3xl w-full max-h-[92dvh] flex flex-col overflow-hidden transition-colors">
+      <div
+        ref={dialogPanelRef}
+        tabIndex={-1}
+        className="bg-white dark:bg-zinc-900 rounded-2xl shadow-2xl border border-zinc-200 dark:border-zinc-800 max-w-3xl w-full max-h-[92dvh] flex flex-col overflow-hidden transition-colors focus:outline-none"
+      >
         {/* Header */}
         <div className="flex items-center justify-between px-4 sm:px-5 py-3.5 sm:py-4 border-b border-zinc-200 dark:border-zinc-800 shrink-0">
           <div className="flex items-center gap-3 min-w-0">
@@ -102,6 +216,7 @@ export function AiConsultantDialog() {
             </div>
           </div>
           <button
+            ref={closeButtonRef}
             type="button"
             onClick={handleClose}
             aria-label={copy.close}
@@ -112,7 +227,11 @@ export function AiConsultantDialog() {
         </div>
 
         {/* Scrollable Body */}
-        <div className="flex-1 overflow-y-auto overscroll-contain px-4 sm:px-5 py-4 space-y-4">
+        <div
+          ref={scrollBodyRef}
+          onScroll={handleBodyScroll}
+          className="flex-1 overflow-y-auto overscroll-contain px-4 sm:px-5 py-4 space-y-4"
+        >
           {isMockDebugOpen && (
             <MockControlsPanel
               outcome={mockOutcome}
@@ -180,6 +299,7 @@ export function AiConsultantDialog() {
               lastFailedFollowUp={activeSession?.lastFailedFollowUp ?? null}
               onSubmitQuestion={handleSubmitFollowUp}
               onRetryFailed={handleRetryFailedFollowUp}
+              askedQuestions={askedQuestions}
             />
           )}
         </div>

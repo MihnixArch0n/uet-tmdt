@@ -163,8 +163,8 @@ export function ConsultationOutput({
     <>
       {displayedReport || isGenerating ? (
         <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-950/60 p-4 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-zinc-200/80 dark:border-zinc-800">
-            <div className="flex flex-wrap items-center gap-2 text-xs font-bold text-indigo-600 dark:text-indigo-400">
+          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 pb-2 border-b border-zinc-200/80 dark:border-zinc-800">
+            <div className="flex flex-wrap items-center gap-2 text-xs font-bold text-indigo-600 dark:text-indigo-400 min-w-0">
               <Bot className="w-4 h-4 shrink-0" />
               <span>{copy.strategicReport}</span>
               {!isFallback && (
@@ -172,10 +172,10 @@ export function ConsultationOutput({
               )}
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 max-w-full">
               {isGenerating && (
                 <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-indigo-600 dark:text-indigo-400">
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
                   <span>
                     {showReasoningStatus ? copy.reasoningStatus : copy.analyzing}
                   </span>
@@ -186,7 +186,7 @@ export function ConsultationOutput({
                 <button
                   type="button"
                   onClick={() => onCopyReport(displayedReport)}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-[11px] font-medium text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer transition-colors"
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-[11px] font-medium text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer transition-colors shrink-0"
                 >
                   {copiedReport ? (
                     <>

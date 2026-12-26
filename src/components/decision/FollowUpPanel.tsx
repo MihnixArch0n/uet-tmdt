@@ -3,6 +3,7 @@
 import React, { useState } from 'react';
 import {
   AlertCircle,
+  Check,
   Lock,
   MessageSquarePlus,
   RefreshCw,
@@ -24,6 +25,7 @@ interface FollowUpPanelProps {
   lastFailedFollowUp: FailedFollowUpState | null;
   onSubmitQuestion: (question: string) => void;
   onRetryFailed: () => void;
+  askedQuestions?: string[];
 }
 
 export function FollowUpPanel({
@@ -34,6 +36,7 @@ export function FollowUpPanel({
   lastFailedFollowUp,
   onSubmitQuestion,
   onRetryFailed,
+  askedQuestions = [],
 }: FollowUpPanelProps) {
   const { language } = useTranslation();
   const copy = AI_DIALOG_COPY[language];
@@ -56,6 +59,8 @@ export function FollowUpPanel({
     !isGenerating && !limitReached && trimmed.length > 0 && !isTooLong;
 
   const suggestedQuestions = copy.suggestedQuestions[scenario];
+  const askedSet = new Set(askedQuestions.map((q) => q.trim()));
+  const askedLabel = language === 'vi' ? 'Đã hỏi' : 'Asked';
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -86,17 +91,35 @@ export function FollowUpPanel({
           {copy.suggestedQuestionsTitle}
         </div>
         <div className="flex flex-wrap gap-1.5">
-          {suggestedQuestions.map((question) => (
-            <button
-              key={question}
-              type="button"
-              disabled={isGenerating || limitReached}
-              onClick={() => onSubmitQuestion(question)}
-              className="text-left text-[11px] px-2.5 py-1.5 rounded-lg border border-indigo-200/80 dark:border-indigo-800/60 bg-indigo-50/60 dark:bg-indigo-950/30 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100/80 dark:hover:bg-indigo-900/40 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer transition-colors"
-            >
-              {question}
-            </button>
-          ))}
+          {suggestedQuestions.map((question) => {
+            const isAsked = askedSet.has(question.trim());
+            return (
+              <button
+                key={question}
+                type="button"
+                disabled={isGenerating || limitReached || isAsked}
+                onClick={() => onSubmitQuestion(question)}
+                className={`inline-flex items-center gap-1.5 text-left text-[11px] px-2.5 py-1.5 rounded-lg border transition-colors ${
+                  isAsked
+                    ? 'border-emerald-200/80 dark:border-emerald-800/60 bg-emerald-50/60 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-300 opacity-80 cursor-not-allowed'
+                    : 'border-indigo-200/80 dark:border-indigo-800/60 bg-indigo-50/60 dark:bg-indigo-950/30 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100/80 dark:hover:bg-indigo-900/40 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer'
+                }`}
+              >
+                {isAsked && (
+                  <Check
+                    className="w-3 h-3 text-emerald-600 dark:text-emerald-400 shrink-0"
+                    aria-hidden="true"
+                  />
+                )}
+                <span>{question}</span>
+                {isAsked && (
+                  <span className="text-[10px] font-semibold opacity-80 shrink-0">
+                    ({askedLabel})
+                  </span>
+                )}
+              </button>
+            );
+          })}
         </div>
       </div>
 
@@ -155,6 +178,7 @@ export function FollowUpPanel({
 
         <div className="flex items-center justify-between text-[11px]">
           <span
+            aria-hidden={!isTooLong}
             className={
               isTooLong
                 ? 'text-rose-600 dark:text-rose-400 font-medium'
@@ -163,7 +187,7 @@ export function FollowUpPanel({
           >
             {isTooLong
               ? copy.followUpTooLong.replace('{length}', String(trimmed.length))
-              : '.'}
+              : '\u00A0'}
           </span>
           <span
             className={`tabular-nums ${

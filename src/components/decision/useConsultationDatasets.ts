@@ -147,8 +147,12 @@ export function useConsultationDatasets({
 
   const siteAttachmentKey = useMemo(() => {
     if (!siteAnalysisResult) return 'none';
-    return `${regionContext.code}::${siteAnalysisResult.center[0].toFixed(4)},${siteAnalysisResult.center[1].toFixed(4)}:${siteAnalysisResult.radiusKm}:${siteAnalysisResult.totalScore}`;
-  }, [regionContext.code, siteAnalysisResult]);
+    const siteBKey = siteB
+      ? `${siteB.center[0].toFixed(4)},${siteB.center[1].toFixed(4)}`
+      : 'none';
+    const compareKey = isCompareMode ? `compare:${siteBKey}` : 'single';
+    return `${regionContext.code}::${compareKey}::${siteAnalysisResult.center[0].toFixed(4)},${siteAnalysisResult.center[1].toFixed(4)}:${siteAnalysisResult.radiusKm}:${siteAnalysisResult.totalScore}`;
+  }, [regionContext.code, isCompareMode, siteB, siteAnalysisResult]);
 
   const siteEvaluationContext: SiteEvaluationContext | null = useMemo(() => {
     if (!siteAnalysisResult) return null;
