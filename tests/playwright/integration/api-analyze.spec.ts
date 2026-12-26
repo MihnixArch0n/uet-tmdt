@@ -1,21 +1,21 @@
 import { expect, test } from '@playwright/test';
 import type { ConsultationRegionContext, SiteEvaluationPayload } from '@/types/ai-consultant';
 
-const QUANG_NINH_CONTEXT: ConsultationRegionContext = {
-  code: '22',
-  name: 'Thành phố Quảng Ninh',
+const HUE_CONTEXT: ConsultationRegionContext = {
+  code: '46',
+  name: 'Thành phố Huế',
   level: 'province',
-  areaKm2: 6231.27,
+  areaKm2: 4947.11,
   demographics: {
-    areaKm2: 6231.27,
-    population: 1430000,
-    density: 229.5,
-    households: 390000,
-    genderRatio: { male: 50.2, female: 49.8 },
-    ageGroups: { under18: 23.0, genZ: 17.0, workingAge: 44.0, above45: 16.0 },
-    urbanizationRate: 64.5,
-    avgMonthlyIncome: 7500000,
-    provenance: 'mock',
+    areaKm2: 4947.11,
+    population: 1190336,
+    density: 240.6,
+    households: 342455,
+    genderRatio: { male: 49.8, female: 50.2 },
+    ageGroups: { under18: 23.8, genZ: 13.6, workingAge: 34.2, above45: 28.4 },
+    urbanizationRate: 68.3,
+    avgMonthlyIncome: 5696620,
+    provenance: 'official',
   },
   companySummary: {
     totalCompanies: 300,
@@ -32,19 +32,19 @@ const QUANG_NINH_CONTEXT: ConsultationRegionContext = {
     provenance: 'mock',
   },
   poiSummary: {
-    totalPois: 220,
+    totalPois: 227,
     byCategory: {
-      retail: 50,
-      logistics: 35,
-      fnb: 45,
+      retail: 66,
+      logistics: 41,
+      fnb: 30,
       education: 30,
-      healthcare: 25,
-      tourism_service: 35,
+      healthcare: 30,
+      tourism_service: 30,
     },
-    logisticsCount: 35,
-    retailCount: 50,
+    logisticsCount: 41,
+    retailCount: 66,
     hasPoiCoverage: true,
-    officialCount: 40,
+    officialCount: 47,
     mockCount: 180,
     provenance: 'official',
   },
@@ -57,7 +57,7 @@ const QUANG_NINH_CONTEXT: ConsultationRegionContext = {
 };
 
 const SAMPLE_SITE: SiteEvaluationPayload = {
-  center: [107.08, 20.95],
+  center: [107.59, 16.46],
   radiusKm: 3,
   estimatedPopulation: 85000,
   competitorCount: 3,
@@ -89,14 +89,14 @@ test.describe('API /api/analyze integration (6-layer mock mode)', () => {
         mockOutcome: 'success',
         language: 'vi',
         scenario: 'o2o_showroom',
-        regionContext: QUANG_NINH_CONTEXT,
+        regionContext: HUE_CONTEXT,
         siteEvaluation: SAMPLE_SITE,
-        messages: [makeUserMessage('Phân tích Quảng Ninh')],
+        messages: [makeUserMessage('Phân tích Huế')],
       },
     });
     expect(res.status()).toBe(200);
     const raw = await res.text();
-    expect(raw).toContain('Quảng Ninh');
+    expect(raw).toContain('Huế');
     expect(raw).toContain('Tóm tắt điều hành');
     expect(raw).toContain('72/100');
   });
@@ -105,8 +105,8 @@ test.describe('API /api/analyze integration (6-layer mock mode)', () => {
     request,
   }) => {
     const sparse: ConsultationRegionContext = {
-      ...QUANG_NINH_CONTEXT,
-      code: '06699',
+      ...HUE_CONTEXT,
+      code: '20056',
       name: 'Sparse Ward',
       level: 'ward',
       demographics: {
@@ -150,7 +150,7 @@ test.describe('API /api/analyze integration (6-layer mock mode)', () => {
         mode: 'report',
         language: 'vi',
         scenario: 'o2o_showroom',
-        regionContext: { ...QUANG_NINH_CONTEXT, level: 'district' },
+        regionContext: { ...HUE_CONTEXT, level: 'district' },
         siteEvaluation: null,
         messages: [makeUserMessage('Test')],
       },
@@ -162,7 +162,7 @@ test.describe('API /api/analyze integration (6-layer mock mode)', () => {
         mode: 'followup',
         language: 'en',
         scenario: 'sme_retail',
-        regionContext: QUANG_NINH_CONTEXT,
+        regionContext: HUE_CONTEXT,
         siteEvaluation: null,
         messages: [makeUserMessage('   ')],
       },
@@ -179,7 +179,7 @@ test.describe('API /api/analyze integration (6-layer mock mode)', () => {
         mockOutcome: 'rate_limited',
         language: 'vi',
         scenario: 'o2o_showroom',
-        regionContext: QUANG_NINH_CONTEXT,
+        regionContext: HUE_CONTEXT,
         siteEvaluation: null,
         messages: [makeUserMessage('Rate limit check')],
       },
@@ -192,7 +192,7 @@ test.describe('API /api/analyze integration (6-layer mock mode)', () => {
         mockOutcome: 'service_error',
         language: 'en',
         scenario: 'o2o_showroom',
-        regionContext: QUANG_NINH_CONTEXT,
+        regionContext: HUE_CONTEXT,
         siteEvaluation: null,
         messages: [makeUserMessage('Service error check')],
       },

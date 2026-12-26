@@ -15,7 +15,16 @@ import type {
   CompanyEmployeeBand,
   CompanyIndustry,
   CompanyProperties,
+  GeocodePrecision,
 } from '@/types/market';
+
+const VALID_EMPLOYEE_BANDS = new Set<CompanyEmployeeBand>(['micro', 'small', 'medium', 'large']);
+const VALID_GEOCODE_PRECISIONS = new Set<GeocodePrecision>([
+  'exact',
+  'street',
+  'industrial_zone',
+  'ward',
+]);
 import {
   isMapAlive,
   safeAddLayer,
@@ -155,14 +164,16 @@ export function CompanyLayer() {
             10.5,
             [
               'match',
-              ['get', 'employeeBand'],
+              ['coalesce', ['get', 'employeeBand'], 'default'],
               'large',
               9,
               'medium',
-              7.5,
+              7.8,
               'small',
-              6.5,
-              5.5,
+              6.8,
+              'micro',
+              5.8,
+              7.2,
             ],
           ],
           'circle-stroke-width': [
@@ -222,7 +233,23 @@ export function CompanyLayer() {
         if (!Number.isFinite(lng) || !Number.isFinite(lat)) return;
 
         const industry = props.industry as CompanyIndustry;
-        const band = (props.employeeBand ?? 'micro') as CompanyEmployeeBand;
+        const band =
+          typeof props.employeeBand === 'string' &&
+          VALID_EMPLOYEE_BANDS.has(props.employeeBand as CompanyEmployeeBand)
+            ? (props.employeeBand as CompanyEmployeeBand)
+            : null;
+        const geocodePrecision =
+          typeof props.geocodePrecision === 'string' &&
+          VALID_GEOCODE_PRECISIONS.has(props.geocodePrecision as GeocodePrecision)
+            ? (props.geocodePrecision as GeocodePrecision)
+            : undefined;
+        const revenueBand = props.revenueBand ? String(props.revenueBand) : null;
+        const foundedYear =
+          typeof props.foundedYear === 'number' &&
+          Number.isFinite(props.foundedYear) &&
+          props.foundedYear > 0
+            ? props.foundedYear
+            : null;
 
         const companyProps: CompanyProperties = {
           id: String(props.id),
@@ -230,14 +257,19 @@ export function CompanyLayer() {
           taxCode: String(props.taxCode ?? ''),
           industry,
           employeeBand: band,
-          revenueBand: String(props.revenueBand ?? ''),
-          foundedYear: Number(props.foundedYear ?? 0),
+          revenueBand,
+          foundedYear,
           address: String(props.address ?? ''),
           wardCode: String(props.wardCode ?? ''),
           wardName: String(props.wardName ?? ''),
           provinceCode: String(props.provinceCode ?? ''),
           status: 'active',
           dataSource: props.dataSource === 'official' ? 'official' : 'mock',
+          ...(props.legalType ? { legalType: String(props.legalType) } : {}),
+          ...(props.mainIndustryCode ? { mainIndustryCode: String(props.mainIndustryCode) } : {}),
+          ...(props.mainIndustryName ? { mainIndustryName: String(props.mainIndustryName) } : {}),
+          ...(geocodePrecision ? { geocodePrecision } : {}),
+          ...(props.sourceUrl ? { sourceUrl: String(props.sourceUrl) } : {}),
         };
 
         setSelectedEntity({
@@ -251,9 +283,20 @@ export function CompanyLayer() {
         const lang = useMapStore.getState().language;
         const color = COMPANY_INDUSTRY_COLORS[industry] ?? '#6366f1';
         const industryLabel = getCompanyIndustryLabel(industry, lang);
-        const bandLabel = getEmployeeBandLabel(band, lang);
+        const secondaryPill = band
+          ? `<span style="padding:1px 6px;border-radius:4px;font-size:10px;font-weight:600;background:#eef2ff;color:#4338ca;">
+                ${escapeHtml(getEmployeeBandLabel(band, lang))}
+              </span>`
+          : companyProps.legalType
+          ? `<span style="padding:1px 6px;border-radius:4px;font-size:10px;font-weight:600;background:#eef2ff;color:#4338ca;">
+                ${escapeHtml(companyProps.legalType)}
+              </span>`
+          : '';
         const taxLabel = lang === 'vi' ? 'MST' : 'Tax';
         const revLabel = lang === 'vi' ? 'Doanh thu' : 'Revenue';
+        const revLine = companyProps.revenueBand
+          ? `<div>${revLabel}: <strong style="color:#0f172a;">${escapeHtml(companyProps.revenueBand)}</strong></div>`
+          : '';
 
         const html = `
           <div style="min-width:210px;max-width:265px;font-family:system-ui,sans-serif;font-size:12px;color:#0f172a;line-height:1.4;">
@@ -261,14 +304,12 @@ export function CompanyLayer() {
               <span style="padding:1px 7px;border-radius:999px;font-size:10px;font-weight:700;color:#ffffff;background:${color};">
                 ${escapeHtml(industryLabel)}
               </span>
-              <span style="padding:1px 6px;border-radius:4px;font-size:10px;font-weight:600;background:#eef2ff;color:#4338ca;">
-                ${escapeHtml(bandLabel)}
-              </span>
+              ${secondaryPill}
             </div>
             <div style="font-weight:700;font-size:13px;color:#0f172a;margin-bottom:4px;">${escapeHtml(companyProps.name)}</div>
             <div style="font-size:11px;color:#475569;">
               <div>${taxLabel}: <strong style="font-family:monospace;color:#0f172a;">${escapeHtml(companyProps.taxCode)}</strong></div>
-              <div>${revLabel}: <strong style="color:#0f172a;">${escapeHtml(companyProps.revenueBand)}</strong></div>
+              ${revLine}
               <div style="margin-top:3px;color:#64748b;">${escapeHtml(companyProps.address || companyProps.wardName)}</div>
             </div>
           </div>

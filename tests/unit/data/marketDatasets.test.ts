@@ -46,25 +46,26 @@ describe('public/data/ — 7 static 6-layer datasets', () => {
     );
   }
 
-  it('province.geojson contains active province code "22" with valid polygon geometry', () => {
+  it(`province.geojson contains active province code "${ACTIVE_PROVINCE.code}" with valid official polygon geometry`, () => {
     assert.equal(province.type, 'FeatureCollection');
     assert.equal(province.features.length, 1);
     const feat = province.features[0];
     assert.equal(feat.properties.code, ACTIVE_PROVINCE.code);
-    assert.equal(feat.properties.code, '22');
-    assert.equal(feat.properties.wardCount, 54);
+    assert.equal(feat.properties.wardCount, ACTIVE_PROVINCE.wardCount);
+    assert.equal(feat.properties.dataSource, 'official');
     assert.ok(feat.properties.areaKm2 > 0);
     assert.ok(
       feat.geometry.type === 'Polygon' || feat.geometry.type === 'MultiPolygon',
     );
   });
 
-  it('wards.geojson contains exactly 54 unique wards matching province code', () => {
+  it(`wards.geojson contains exactly ${ACTIVE_PROVINCE.wardCount} unique official wards matching province code`, () => {
     assert.equal(wards.type, 'FeatureCollection');
-    assert.equal(wards.features.length, 54);
+    assert.equal(wards.features.length, ACTIVE_PROVINCE.wardCount);
     const codes = new Set<string>();
     for (const wf of wards.features) {
-      assert.equal(wf.properties.provinceCode, '22');
+      assert.equal(wf.properties.provinceCode, ACTIVE_PROVINCE.code);
+      assert.equal(wf.properties.dataSource, 'official');
       assert.ok(wf.properties.code.length > 0);
       assert.ok(!codes.has(wf.properties.code), `Duplicate ward code ${wf.properties.code}`);
       codes.add(wf.properties.code);
@@ -76,16 +77,18 @@ describe('public/data/ — 7 static 6-layer datasets', () => {
     }
   });
 
-  it('ward_demographics.json matches 1 province + 54 wards 1:1 with sound sum & density', () => {
-    assert.equal(wardDemographics.length, 55);
+  it(`ward_demographics.json matches 1 province + ${ACTIVE_PROVINCE.wardCount} wards 1:1 with sound sum & density`, () => {
+    assert.equal(wardDemographics.length, ACTIVE_PROVINCE.wardCount + 1);
     const provinceRows = wardDemographics.filter((r) => r.level === 'province');
     const wardRows = wardDemographics.filter((r) => r.level === 'ward');
     assert.equal(provinceRows.length, 1);
-    assert.equal(wardRows.length, 54);
-    assert.equal(provinceRows[0].code, '22');
+    assert.equal(wardRows.length, ACTIVE_PROVINCE.wardCount);
+    assert.equal(provinceRows[0].code, ACTIVE_PROVINCE.code);
+    assert.equal(provinceRows[0].dataSource, 'official');
 
     let wardPopSum = 0;
     for (const row of wardRows) {
+      assert.equal(row.dataSource, 'official', `Ward demographic ${row.code} must be official`);
       assert.ok(wardByCode.has(row.code), `Demographics ward ${row.code} missing in wards.geojson`);
       assert.ok(typeof row.population === 'number' && row.population > 0);
       assert.ok(typeof row.density === 'number' && row.density > 0);
@@ -107,7 +110,7 @@ describe('public/data/ — 7 static 6-layer datasets', () => {
     );
   });
 
-  it('roads.geojson covers all 3 road classes with positive lengthKm and valid wardCode', () => {
+  it('roads.geojson contains 100% official records across all 3 road classes with positive lengthKm and valid wardCode', () => {
     assert.equal(roads.type, 'FeatureCollection');
     assert.ok(roads.features.length > 0);
     const seenClasses = new Set<string>();
@@ -116,6 +119,7 @@ describe('public/data/ — 7 static 6-layer datasets', () => {
     for (const rf of roads.features) {
       assert.equal(rf.geometry.type, 'LineString');
       assert.ok(rf.geometry.coordinates.length >= 2);
+      assert.equal(rf.properties.dataSource, 'official', `Road ${rf.properties.id} must be official`);
       assert.ok(!seenIds.has(rf.properties.id), `Duplicate road id ${rf.properties.id}`);
       seenIds.add(rf.properties.id);
       assert.ok(rf.properties.lengthKm > 0);
@@ -129,16 +133,16 @@ describe('public/data/ — 7 static 6-layer datasets', () => {
     }
   });
 
-  it('pois.geojson covers all 6 categories, both official & mock, 100% inside ward polygons', () => {
+  it('pois.geojson contains 100% official records across all 6 categories, 100% inside ward polygons', () => {
     assert.equal(pois.type, 'FeatureCollection');
     assert.ok(pois.features.length > 0);
     const seenCats = new Set<string>();
-    const seenSources = new Set<string>();
 
     for (const pf of pois.features) {
       assert.equal(pf.geometry.type, 'Point');
       const [lng, lat] = pf.geometry.coordinates;
       assert.ok(Number.isFinite(lng) && Number.isFinite(lat));
+      assert.equal(pf.properties.dataSource, 'official', `POI ${pf.properties.id} must be official`);
       assert.ok((ALL_POI_CATEGORIES as readonly string[]).includes(pf.properties.category));
       assert.ok(wardByCode.has(pf.properties.wardCode));
       assert.ok(
@@ -146,42 +150,49 @@ describe('public/data/ — 7 static 6-layer datasets', () => {
         `POI ${pf.properties.id} (${pf.properties.name}) outside ward ${pf.properties.wardCode}`,
       );
       seenCats.add(pf.properties.category);
-      seenSources.add(pf.properties.dataSource);
     }
 
     for (const cat of ALL_POI_CATEGORIES) {
       assert.ok(seenCats.has(cat), `Missing POI category ${cat}`);
     }
-    assert.ok(seenSources.has('official'), 'Expected official OSM POIs');
-    assert.ok(seenSources.has('mock'), 'Expected mock supplemental POIs');
   });
 
-  it('companies.geojson covers all 7 industries, 4 employee bands, 100% inside ward polygons', () => {
+  it('companies.geojson contains official records with unique taxCode, all 7 industries, and 100% ward containment', () => {
     assert.equal(companies.type, 'FeatureCollection');
     assert.ok(companies.features.length > 0);
     const seenIndustries = new Set<string>();
-    const seenBands = new Set<string>();
+    const seenTaxCodes = new Set<string>();
 
     for (const cf of companies.features) {
       assert.equal(cf.geometry.type, 'Point');
       const [lng, lat] = cf.geometry.coordinates;
       assert.ok(Number.isFinite(lng) && Number.isFinite(lat));
+      assert.equal(
+        cf.properties.dataSource,
+        'official',
+        `Company ${cf.properties.id} must have dataSource === 'official'`,
+      );
+      const taxCode = (cf.properties.taxCode ?? '').trim();
+      assert.ok(taxCode.length > 0, `Company ${cf.properties.id} missing taxCode`);
+      assert.ok(!seenTaxCodes.has(taxCode), `Duplicate company taxCode ${taxCode}`);
+      seenTaxCodes.add(taxCode);
       assert.ok((ALL_COMPANY_INDUSTRIES as readonly string[]).includes(cf.properties.industry));
-      assert.ok((ALL_EMPLOYEE_BANDS as readonly string[]).includes(cf.properties.employeeBand));
+      if (cf.properties.employeeBand != null) {
+        assert.ok(
+          (ALL_EMPLOYEE_BANDS as readonly string[]).includes(cf.properties.employeeBand),
+          `Invalid employeeBand ${cf.properties.employeeBand} on ${cf.properties.id}`,
+        );
+      }
       assert.ok(wardByCode.has(cf.properties.wardCode));
       assert.ok(
         isInsideWard([lng, lat], cf.properties.wardCode),
         `Company ${cf.properties.id} outside ward ${cf.properties.wardCode}`,
       );
       seenIndustries.add(cf.properties.industry);
-      seenBands.add(cf.properties.employeeBand);
     }
 
     for (const ind of ALL_COMPANY_INDUSTRIES) {
       assert.ok(seenIndustries.has(ind), `Missing industry ${ind}`);
-    }
-    for (const band of ALL_EMPLOYEE_BANDS) {
-      assert.ok(seenBands.has(band), `Missing employee band ${band}`);
     }
   });
 

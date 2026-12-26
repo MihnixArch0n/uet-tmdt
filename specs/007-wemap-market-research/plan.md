@@ -1,11 +1,11 @@
 # Implementation Plan: WeMap GL JS Single-Province 6-Layer Market Research Platform
 
 **Branch**: `007-wemap-market-research` | **Date**: 2026-12-20 | **Spec**: [spec.md](./spec.md)  
-**Constitution**: v3.0.0
+**Constitution**: v3.0.1
 
 ## Summary
 
-Replace `maplibre-gl` + `react-map-gl` and the 34-province 4-layer EBI national dashboard with WeMap GL JS SDK (`wemap-gl-js`) powering a reusable single-province 6-layer Market Research platform centered on **Thành phố Quảng Ninh** (`code: "22"`, 54 wards/communes/special zones). All layers work with both authenticated WeMap styles/geocoding and a zero-401 tokenless CartoDB + local Fuse.js fallback.
+Replace `maplibre-gl` + `react-map-gl` and the 34-province 4-layer EBI national dashboard with WeMap GL JS SDK (`wemap-gl-js`) powering a reusable single-province 6-layer Market Research platform centered on **Thành phố Huế** (`code: "46"`, 40 wards/communes: 21 Wards, 19 Communes). All layers work with both authenticated WeMap styles/geocoding and a zero-401 tokenless CartoDB + local Fuse.js fallback.
 
 ## Technical Context
 
@@ -27,7 +27,7 @@ Replace `maplibre-gl` + `react-map-gl` and the 34-province 4-layer EBI national 
 | III. Strict Schema & `dataSource` Tag | PASS | `src/types/market.ts`, `src/config/province.ts`, `dataSource: 'official' \| 'mock'` on all records |
 | IV. Atomic State & 60fps | PASS | Granular Zustand selectors, zero GeoJSON payloads in store |
 | V. Grounded AI Advisory | PASS | `/api/analyze` grounded in all 6 layers + graceful fallback |
-| VI. Single-Province Sovereignty & Integrity | PASS | Real 2025 GSO boundaries (`"22"`, 54 wards), 100% Point-in-Polygon containment |
+| VI. Single-Province Sovereignty & Integrity | PASS | Real 2025 GSO boundaries (`"46"`, 40 wards), official GSO 2025 province demographics, 100% Point-in-Polygon containment |
 
 ## Project Structure & Ownership (Multi-Stage Swarm)
 

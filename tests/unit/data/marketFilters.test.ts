@@ -248,4 +248,52 @@ describe('marketData.ts — filters, normalization & summary aggregators', () =>
     assert.equal(ward.companyCountsByIndustry.logistics_port, 1);
     assert.equal(computeWardSummary('nonexistent', datasets), null);
   });
+
+  it('handles nullable employeeBand and revenueBand safely in filtering and summaries', () => {
+    const officialCompanies: CompanyCollection = {
+      type: 'FeatureCollection',
+      features: [
+        {
+          type: 'Feature',
+          geometry: { type: 'Point', coordinates: [106.51, 20.52] },
+          properties: {
+            id: 'co1',
+            name: 'Công ty TNHH Huế Real',
+            taxCode: '3300000001',
+            industry: 'trade_retail',
+            employeeBand: null,
+            revenueBand: null,
+            foundedYear: null,
+            address: 'Huế',
+            wardCode: '01001',
+            wardName: 'Phường Hạ Long',
+            provinceCode: '22',
+            status: 'active',
+            dataSource: 'official',
+            legalType: 'TNHH',
+          },
+        },
+      ],
+    };
+
+    // No employeeBand filter -> keeps record with null employeeBand
+    assert.equal(filterCompanies(officialCompanies, DEFAULT_MARKET_FILTERS).features.length, 1);
+    // Active employeeBand filter -> excludes record with null employeeBand
+    assert.equal(
+      filterCompanies(officialCompanies, { ...DEFAULT_MARKET_FILTERS, employeeBands: ['small'] })
+        .features.length,
+      0,
+    );
+
+    const datasets = { province, wards, roads, pois, wardDemographics, companies: officialCompanies };
+    const prov = computeProvinceSummary(datasets);
+    assert.equal(prov.totalCompanies, 1);
+    assert.equal(prov.companyCountsByIndustry.trade_retail, 1);
+    assert.deepEqual(prov.companyCountsByBand, { micro: 0, small: 0, medium: 0, large: 0 });
+
+    const ward = computeWardSummary('01001', datasets);
+    assert.ok(ward);
+    assert.equal(ward.companyCount, 1);
+    assert.deepEqual(ward.companyCountsByBand, { micro: 0, small: 0, medium: 0, large: 0 });
+  });
 });

@@ -25,10 +25,13 @@ export function Navbar() {
   }, [hydratePreferences]);
 
   const provinceName = language === 'en' ? ACTIVE_PROVINCE.nameEn : ACTIVE_PROVINCE.name;
+  const shortProvinceName = provinceName
+    .replace(/^(Thành phố|Tỉnh)\s+/i, '')
+    .replace(/\s+City$/i, '');
   const provinceBadge =
     language === 'en'
-      ? `Quang Ninh • ${ACTIVE_PROVINCE.wardCount} Wards`
-      : `Quảng Ninh • ${ACTIVE_PROVINCE.wardCount} Xã/Phường`;
+      ? `${shortProvinceName} • ${ACTIVE_PROVINCE.wardCount} Wards`
+      : `${shortProvinceName} • ${ACTIVE_PROVINCE.wardCount} Xã/Phường`;
 
   const handleProvinceOverview = () => {
     setSelectedEntity({

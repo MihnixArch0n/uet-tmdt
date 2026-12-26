@@ -90,7 +90,8 @@ export const AI_DIALOG_COPY: Record<Language, AiDialogCopy> = {
     pois: 'Điểm tiện ích (POI)',
     companies: 'Doanh nghiệp hoạt động',
     logisticsAndRetail: 'Logistics / Bán lẻ',
-    mockDataNote: 'Bao gồm dữ liệu mẫu đúng schema (đường giao thông, nhân khẩu phường, doanh nghiệp, POI bổ sung) — sẵn sàng thay thế 1:1 bằng dữ liệu thực.',
+    mockDataNote:
+      'Cả 6 lớp sử dụng dữ liệu thực chính thức (ranh giới NQ 1675/NQ-UBTVQH15, GSO 2025, đường & POI OSM kèm điểm logistics/bán lẻ đã xác minh, doanh nghiệp đăng ký thuế). Các chỉ tiêu chưa công bố được giữ trống, không ước đoán.',
     siteSectionTitle: 'Đánh giá vị trí 3 vòng đồng tâm (0–3 km)',
     siteExclusionBadge: 'Loại trừ (< 5.000 dân)',
     siteAttachToggle: 'Đang đính kèm',
@@ -209,7 +210,7 @@ export const AI_DIALOG_COPY: Record<Language, AiDialogCopy> = {
     companies: 'Active companies',
     logisticsAndRetail: 'Logistics / Retail',
     mockDataNote:
-      'Includes schema-matched mock datasets (roads, ward demographics, companies, supplemental POIs) ready for 1:1 data swap.',
+      'All 6 layers use official real data (NQ 1675/NQ-UBTVQH15 boundaries, GSO 2025, OSM roads & POIs with verified logistics/retail records, and official tax-registry companies). Unpublished sub-metrics remain blank rather than fabricated.',
     siteSectionTitle: '3-Concentric-Ring Site Evaluation (0–3 km)',
     siteExclusionBadge: 'Excluded (< 5,000 pop)',
     siteAttachToggle: 'Attached',

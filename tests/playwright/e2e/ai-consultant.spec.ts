@@ -1,6 +1,24 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { expect, test } from '../fixtures/app.fixture';
 import { DashboardPage } from '../pages/DashboardPage';
 import { SiteAiPage } from '../pages/SiteAiPage';
+
+const companiesCount = String(
+  JSON.parse(
+    fs.readFileSync(path.join(process.cwd(), 'public', 'data', 'companies.geojson'), 'utf8'),
+  ).features.length,
+);
+
+const poisCountRaw = JSON.parse(
+  fs.readFileSync(path.join(process.cwd(), 'public', 'data', 'pois.geojson'), 'utf8'),
+).features.length as number;
+const poisCountPattern = new RegExp(
+  `${poisCountRaw}|${poisCountRaw.toLocaleString('en-US')}|${poisCountRaw.toLocaleString('vi-VN')}`.replace(
+    /\./g,
+    '\\.',
+  ),
+);
 
 test.describe('E2E AI Strategic Consultant (6-layer mock mode)', () => {
   test('opens AI Consultant dialog, verifies 6-layer summary, generates VI report & EN follow-up', async ({
@@ -18,9 +36,9 @@ test.describe('E2E AI Strategic Consultant (6-layer mock mode)', () => {
     // Open AI Consultant dialog from Navbar
     await siteAi.openAiFromNavbar();
     await expect(siteAi.aiDialog).toBeVisible({ timeout: 10_000 });
-    await expect(siteAi.aiDialog).toContainText(/Quảng Ninh/i);
-    await expect(siteAi.aiDialog).toContainText(/300/); // 300 companies
-    await expect(siteAi.aiDialog).toContainText(/220/); // 220 POIs
+    await expect(siteAi.aiDialog).toContainText(/Huế/i);
+    await expect(siteAi.aiDialog).toContainText(companiesCount);
+    await expect(siteAi.aiDialog).toContainText(poisCountPattern);
 
     // Generate Vietnamese report in mock mode
     await siteAi.generateReport();

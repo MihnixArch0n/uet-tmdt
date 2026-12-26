@@ -146,8 +146,8 @@ describe('populationConstants — ward-scale ramps', () => {
     for (let i = 1; i < POPULATION_TOTAL_STOPS.length; i++) {
       assert.ok(POPULATION_TOTAL_STOPS[i].value > POPULATION_TOTAL_STOPS[i - 1].value);
     }
-    assert.equal(POPULATION_DENSITY_STOPS[POPULATION_DENSITY_STOPS.length - 1]?.value, 8000);
-    assert.equal(POPULATION_TOTAL_STOPS[POPULATION_TOTAL_STOPS.length - 1]?.value, 60000);
+    assert.equal(POPULATION_DENSITY_STOPS[POPULATION_DENSITY_STOPS.length - 1]?.value, 13000);
+    assert.equal(POPULATION_TOTAL_STOPS[POPULATION_TOTAL_STOPS.length - 1]?.value, 130000);
     const gradient = buildLinearGradientCss(POPULATION_DENSITY_STOPS);
     assert.ok(gradient.startsWith('linear-gradient(to right, '));
     assert.ok(gradient.includes('#c2410c'));

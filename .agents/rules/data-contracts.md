@@ -14,12 +14,12 @@ All data ingested, generated, or modified in this project must strictly comply w
 ```
 public/data/
 ├── province.geojson          # Layer 1: Active province boundary (1 official Polygon/MultiPolygon)
-├── wards.geojson             # Layer 2: Active province wards/communes/special zones (54 official for Quảng Ninh)
-├── roads.geojson             # Layer 3: LineString road segments (arterial | street | alley)
-├── pois.geojson              # Layer 4: Point POIs (official OSM + mock across 6 categories)
-├── ward_demographics.json    # Layer 5: Province aggregate + 1:1 ward demographic records
-├── companies.geojson         # Layer 6: Point business/company records (7 industries, 4 employee bands)
-└── search_index.json         # Local Fuse.js index across province, wards, roads, POIs, companies
+├── wards.geojson             # Layer 2: Active province wards/communes (40 official simplified for Thành phố Huế)
+├── roads.geojson             # Layer 3: Official OSM LineString road segments (9,600 segments; arterial | street | alley)
+├── pois.geojson              # Layer 4: Official Point POIs (1,715 OSM + web-enriched across 6 categories)
+├── ward_demographics.json    # Layer 5: Official province aggregate + 1:1 ward records (NQ 1675/NQ-UBTVQH15 2025 + GSO 2025)
+├── companies.geojson         # Layer 6: Official real Point business/company records (500 records, 7 industries, enriched registry metadata)
+└── search_index.json         # Local Fuse.js index across province, wards, deduplicated named roads, POIs, companies
 ```
 
 ---
@@ -84,8 +84,15 @@ export interface PoiProperties {
 ```
 
 ### Layer 5: Ward Demographics (`ward_demographics.json`)
-- Contains 1 province aggregate record (`code === ACTIVE_PROVINCE.code`) + 54 ward records matching `wards.geojson` 1:1.
-- Fields: `code`, `name`, `level: 'province' | 'ward'`, `areaKm2`, `population`, `density`, `households`, `genderRatio: { male, female }`, `ageGroups: { under18, genZ, workingAge, above45 }`, `urbanizationRate`, `avgMonthlyIncome: number | null`, `dataSource: DataSourceKind`.
+- Contains 1 province aggregate record (`code === ACTIVE_PROVINCE.code`, `official` NQ 1675/NQ-UBTVQH15 2025 + GSO 2025 for Huế) + 40 `official` ward records matching `wards.geojson` 1:1.
+- Fields: `code`, `name`, `level: 'province' | 'ward'`, `areaKm2`, `population`, `density`, `households: number | null`, `genderRatio: { male, female } | null`, `ageGroups: { under18, genZ, workingAge, above45 } | null`, `urbanizationRate: number | null`, `avgMonthlyIncome: number | null`, `dataSource: DataSourceKind`.
+- Unpublished sub-metrics (province `households`/`ageGroups`, ward `households`/`genderRatio`/`ageGroups`/`urbanizationRate`/`avgMonthlyIncome`) remain `null` and are never fabricated.
+
+### Active Huế ETL Pipeline (`scripts/`)
+- `build-layer3-roads.py` → `roads.geojson` (`official`, 9,600 segments, 40/40 wards)
+- `build-layer4-pois.py` → `pois.geojson` (`official`, 1,715 POIs across 6 categories, 0 mock)
+- `build-layer5-demographics.mjs` → `ward_demographics.json` (`official`, 41 records, exact sum parity `1,432,986`)
+- `generate-province-mock.mjs` → byte-preserves official Layers 3–6 archives from `/home/hplab/nocow/proj_clones/web/data/layer{3,4,5,6}/` when present and rebuilds `search_index.json`.
 
 ### Layer 6: Companies (`companies.geojson`)
 ```ts
@@ -99,8 +106,12 @@ export type CompanyIndustry =
   | 'agriculture_fishery';
 
 export type CompanyEmployeeBand = 'micro' | 'small' | 'medium' | 'large';
+export type GeocodePrecision = 'exact' | 'street' | 'industrial_zone' | 'ward';
 ```
-- Fields: `id`, `name`, `taxCode`, `industry`, `employeeBand`, `revenueBand`, `foundedYear`, `address`, `wardCode`, `wardName`, `provinceCode`, `status: 'active'`, `dataSource: DataSourceKind`.
+- Required fields: `id`, `name`, `taxCode`, `industry`, `address`, `wardCode`, `wardName`, `provinceCode`, `status: 'active'`, `dataSource: DataSourceKind`.
+- Optional / nullable fields: `employeeBand?: CompanyEmployeeBand | null`, `revenueBand?: string | null`, `foundedYear?: number | null` (must remain `null`/omitted when not publicly disclosed — never fabricated or estimated).
+- Optional official registry metadata: `legalType?: string`, `mainIndustryCode?: string`, `mainIndustryName?: string`, `geocodePrecision?: GeocodePrecision`, `sourceUrl?: string`.
+- Active Huế (`code: "46"`) dataset provenance: **`official`** (real registry records with unique `taxCode`, 100% Point-in-Polygon containment inside assigned ward, all 7 industries covered).
 
 ### Local Search Index (`search_index.json`)
 - Array of `MarketSearchEntry` objects covering `'province' | 'ward' | 'company' | 'poi' | 'road'`, with accented and `normalizedName` unaccented strings for fast client-side Fuse.js matching.

@@ -19,6 +19,7 @@ import {
   ALL_ROAD_CLASSES,
   type CompanyEmployeeBand,
   type CompanyIndustry,
+  type DataSourceKind,
   type PoiCategory,
   type RoadClass,
   type SelectedEntity,
@@ -75,6 +76,13 @@ function normalizeDemographics(
     avgMonthlyIncome: raw.avgMonthlyIncome ?? null,
     provenance: raw.dataSource === 'official' ? 'official' : 'mock',
   };
+}
+
+function resolveFeatureProvenance(
+  features: ReadonlyArray<{ properties: { dataSource: DataSourceKind } }>,
+): 'official' | 'mock' | 'missing' {
+  if (features.length === 0) return 'missing';
+  return features.every((f) => f.properties.dataSource === 'official') ? 'official' : 'mock';
 }
 
 function resolveTargetWardCode(selectedEntity: SelectedEntity | null): string | null {
@@ -141,11 +149,10 @@ export function buildConsultationRegionContext(params: {
   if (wardCode) {
     const wardSummary = computeWardSummary(wardCode, datasets);
     if (wardSummary) {
-      const hasAnyOfficialPoi = datasets.pois.features.some(
-        (f) => f.properties.wardCode === wardCode && f.properties.dataSource === 'official',
-      );
-      const hasAnyMockPoi = datasets.pois.features.some(
-        (f) => f.properties.wardCode === wardCode && f.properties.dataSource === 'mock',
+      const wardPois = datasets.pois.features.filter((f) => f.properties.wardCode === wardCode);
+      const wardRoads = datasets.roads.features.filter((f) => f.properties.wardCode === wardCode);
+      const wardCompanies = datasets.companies.features.filter(
+        (f) => f.properties.wardCode === wardCode,
       );
       return {
         code: wardSummary.code,
@@ -160,7 +167,7 @@ export function buildConsultationRegionContext(params: {
           totalCompanies: wardSummary.companyCount,
           byIndustry: wardSummary.companyCountsByIndustry,
           byEmployeeBand: wardSummary.companyCountsByBand,
-          provenance: wardSummary.companyCount > 0 ? 'mock' : 'missing',
+          provenance: resolveFeatureProvenance(wardCompanies),
         },
         poiSummary: {
           totalPois: wardSummary.poiCount,
@@ -168,18 +175,13 @@ export function buildConsultationRegionContext(params: {
           logisticsCount: wardSummary.poiCountsByCategory.logistics ?? 0,
           retailCount: wardSummary.poiCountsByCategory.retail ?? 0,
           hasPoiCoverage: wardSummary.poiCount > 0,
-          provenance:
-            wardSummary.poiCount === 0
-              ? 'missing'
-              : hasAnyOfficialPoi && !hasAnyMockPoi
-              ? 'official'
-              : 'mock',
+          provenance: resolveFeatureProvenance(wardPois),
         },
         roadSummary: {
           totalSegments: wardSummary.roadCount,
           totalLengthKm: wardSummary.roadLengthKm,
           byClass: wardSummary.roadCountsByClass,
-          provenance: wardSummary.roadCount > 0 ? 'mock' : 'missing',
+          provenance: resolveFeatureProvenance(wardRoads),
         },
       };
     }
@@ -202,7 +204,7 @@ export function buildConsultationRegionContext(params: {
       totalCompanies: provSummary.totalCompanies,
       byIndustry: provSummary.companyCountsByIndustry,
       byEmployeeBand: provSummary.companyCountsByBand,
-      provenance: provSummary.totalCompanies > 0 ? 'mock' : 'missing',
+      provenance: resolveFeatureProvenance(datasets.companies.features),
     },
     poiSummary: {
       totalPois: provSummary.totalPois,
@@ -212,13 +214,13 @@ export function buildConsultationRegionContext(params: {
       hasPoiCoverage: provSummary.totalPois > 0,
       officialCount: provSummary.officialPoiCount,
       mockCount: provSummary.mockPoiCount,
-      provenance: provSummary.totalPois > 0 ? 'official' : 'missing',
+      provenance: resolveFeatureProvenance(datasets.pois.features),
     },
     roadSummary: {
       totalSegments: provSummary.totalRoads,
       totalLengthKm: provSummary.totalRoadLengthKm,
       byClass: provSummary.roadCountsByClass,
-      provenance: provSummary.totalRoads > 0 ? 'mock' : 'missing',
+      provenance: resolveFeatureProvenance(datasets.roads.features),
     },
   };
 }

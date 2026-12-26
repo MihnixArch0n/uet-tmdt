@@ -15,12 +15,12 @@ export interface ProvinceConfig {
  *   node scripts/generate-province-mock.mjs --province=<code> --write-config
  */
 export const ACTIVE_PROVINCE: ProvinceConfig = {
-  code: '22',
-  name: 'Thành phố Quảng Ninh',
-  nameEn: 'Quang Ninh City',
-  center: [107.22302, 21.26405],
-  bbox: [106.43726, 20.71739, 108.08584, 21.66466],
-  areaKm2: 6231.27,
-  wardCount: 54,
-  defaultZoom: 9.2,
+  code: '46',
+  name: 'Thành phố Huế',
+  nameEn: 'Hue City',
+  center: [107.61251, 16.37004],
+  bbox: [107.03286, 15.99615, 108.19216, 16.74393],
+  areaKm2: 4947.11,
+  wardCount: 40,
+  defaultZoom: 9.4,
 };

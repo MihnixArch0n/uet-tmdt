@@ -211,7 +211,7 @@ export function filterCompanies(
     }
     if (
       filters.employeeBands.length > 0 &&
-      !filters.employeeBands.includes(p.employeeBand)
+      (!p.employeeBand || !filters.employeeBands.includes(p.employeeBand))
     ) {
       return false;
     }
@@ -322,8 +322,10 @@ export function computeProvinceSummary(
   for (const c of datasets.companies.features) {
     companyCountsByIndustry[c.properties.industry] =
       (companyCountsByIndustry[c.properties.industry] ?? 0) + 1;
-    companyCountsByBand[c.properties.employeeBand] =
-      (companyCountsByBand[c.properties.employeeBand] ?? 0) + 1;
+    const band = c.properties.employeeBand;
+    if (band) {
+      companyCountsByBand[band] = (companyCountsByBand[band] ?? 0) + 1;
+    }
   }
 
   const topWardsByPopulation = datasets.wardDemographics
@@ -398,8 +400,10 @@ export function computeWardSummary(
     companyCount++;
     companyCountsByIndustry[c.properties.industry] =
       (companyCountsByIndustry[c.properties.industry] ?? 0) + 1;
-    companyCountsByBand[c.properties.employeeBand] =
-      (companyCountsByBand[c.properties.employeeBand] ?? 0) + 1;
+    const band = c.properties.employeeBand;
+    if (band) {
+      companyCountsByBand[band] = (companyCountsByBand[band] ?? 0) + 1;
+    }
   }
 
   return {

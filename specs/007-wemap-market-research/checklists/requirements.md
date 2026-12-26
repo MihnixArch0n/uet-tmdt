@@ -6,7 +6,7 @@
 - [x] Graceful tokenless fallback (`NEXT_PUBLIC_WEMAP_ACCESS_TOKEN` unset) with zero HTTP 401 requirement captured.
 - [x] `style.load` re-hydration requirement captured for `WeStyleSelector` and light/dark theme switching.
 - [x] All 6 layers + `search_index.json` documented with explicit `dataSource: 'official' | 'mock'` tagging.
-- [x] Active province configuration (`ACTIVE_PROVINCE` = Thành phố Quảng Ninh `"22"`, 54 wards) parameterized for reuse.
+- [x] Active province configuration (`ACTIVE_PROVINCE` = Thành phố Huế `"46"`, 40 wards/communes) parameterized for reuse.
 - [x] Legacy EBI, Compare Mode, and Country->Province->Ward drill-down explicitly deprecated.
 - [x] 3-Concentric-Ring scoring updated for `businessDensity` (companies) and `roadLengthKm` (roads).
 - [x] Bilingual (`vi` / `en`) i18n coverage requirement captured.

@@ -54,9 +54,14 @@ function serializeContextBlock(
     (ind) => `${getCompanyIndustryLabel(ind, language)}: ${companies.byIndustry[ind] ?? 0}`,
   ).join(', ');
 
-  const companyBandBreakdown = ALL_EMPLOYEE_BANDS.map(
-    (band) => `${getEmployeeBandLabel(band, language)}: ${companies.byEmployeeBand[band] ?? 0}`,
-  ).join(', ');
+  const hasEmployeeBands = Object.values(companies.byEmployeeBand).some((n) => n > 0);
+  const companyBandLine = hasEmployeeBands
+    ? `- By Employee Band: ${ALL_EMPLOYEE_BANDS.filter((band) => (companies.byEmployeeBand[band] ?? 0) > 0)
+        .map((band) => `${getEmployeeBandLabel(band, language)}: ${companies.byEmployeeBand[band]}`)
+        .join(', ')}`
+    : language === 'vi'
+    ? `- Quy mô nhân sự: Chưa công bố công khai`
+    : `- Employee band: Not publicly disclosed`;
 
   const lines = [
     `[LAYER 1 & 2 — ADMINISTRATIVE SCOPE]`,
@@ -76,7 +81,11 @@ function serializeContextBlock(
     `[LAYER 4 — POIs ACROSS 6 CATEGORIES (${pois.provenance.toUpperCase()})]`,
     `- Total POIs: ${pois.totalPois} (Coverage: ${pois.hasPoiCoverage ? 'YES' : 'NO'})`,
     ...(typeof pois.officialCount === 'number' || typeof pois.mockCount === 'number'
-      ? [`- Source Mix: ${pois.officialCount ?? 0} official OSM, ${pois.mockCount ?? 0} mock`]
+      ? [
+          pois.mockCount === 0
+            ? `- Source Mix: ${pois.officialCount ?? pois.totalPois} official`
+            : `- Source Mix: ${pois.officialCount ?? 0} official OSM, ${pois.mockCount ?? 0} mock`,
+        ]
       : []),
     `- Logistics POIs: ${pois.logisticsCount} | Retail POIs: ${pois.retailCount}`,
     `- Category Breakdown: ${poiBreakdown}`,
@@ -93,7 +102,7 @@ function serializeContextBlock(
     `[LAYER 6 — BUSINESS ECOSYSTEM / COMPANIES (${companies.provenance.toUpperCase()})]`,
     `- Total Active Companies: ${companies.totalCompanies}`,
     `- By Industry: ${companyIndustryBreakdown}`,
-    `- By Employee Band: ${companyBandBreakdown}`,
+    companyBandLine,
   ];
 
   if (siteEvaluation) {
@@ -157,7 +166,7 @@ export function buildConsultantInstructions(params: {
           `Bạn là Cố vấn Chiến lược Thị trường & GIS cao cấp của nền tảng AtlasIQ.`,
           `QUY TẮC BẮT BUỘC VỀ DỮ LIỆU (6 LỚP):`,
           `1. CHỈ trích dẫn số liệu có trong các khối [LAYER 1–6] và [3-CONCENTRIC-RING SITE EVALUATION] bên dưới. Tuyệt đối KHÔNG tự bịa số liệu hay biến "${noData}" thành số 0.`,
-          `2. Minh bạch nguồn dữ liệu: phân biệt rõ dữ liệu chính thức (ranh giới hành chính, POI OSM) và dữ liệu mẫu đúng schema (đường giao thông, nhân khẩu phường, doanh nghiệp, POI bổ sung) khi đưa ra khuyến nghị đầu tư.`,
+          `2. Minh bạch nguồn dữ liệu: dẫn chiếu chính xác nhãn nguồn gốc (OFFICIAL / MOCK / MISSING) ở từng khối [LAYER 3–6] khi đưa ra khuyến nghị đầu tư.`,
           `3. Kết nối chéo đủ cả 6 lớp: Nhân khẩu học (Lớp 5) ↔ Hệ sinh thái doanh nghiệp (Lớp 6) ↔ Tiện ích POI 6 nhóm (Lớp 4) ↔ Hạ tầng đường (Lớp 3) ↔ Quy mô hành chính (Lớp 1–2).`,
           `4. Ngôn ngữ đầu ra: 100% Tiếng Việt chuyên nghiệp, súc tích, dễ quét bằng heading Markdown và gạch đầu dòng.`,
         ]
@@ -165,7 +174,7 @@ export function buildConsultantInstructions(params: {
           `You are a Senior Market Research & GIS Strategic Consultant on AtlasIQ.`,
           `MANDATORY 6-LAYER DATA GROUNDING RULES:`,
           `1. ONLY cite metrics present in [LAYER 1–6] and [3-CONCENTRIC-RING SITE EVALUATION] below. NEVER fabricate numbers or coerce "${noData}" to 0.`,
-          `2. Be transparent about provenance: distinguish official layers (admin boundaries, OSM POIs) from schema-matched mock datasets (roads, ward demographics, companies, supplemental POIs).`,
+          `2. Be transparent about provenance: reference each layer's exact [LAYER X ... (OFFICIAL/MOCK/MISSING)] tag when formulating investment recommendations.`,
           `3. Cross-reference all 6 layers: Demographics (Layer 5) ↔ Business Ecosystem (Layer 6) ↔ 6-category POIs (Layer 4) ↔ Road Network (Layer 3) ↔ Administrative Scope (Layers 1–2).`,
           `4. Output language: 100% concise, professional English formatted with Markdown headings and bullet points.`,
         ];

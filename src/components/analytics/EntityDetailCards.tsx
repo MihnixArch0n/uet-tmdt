@@ -6,6 +6,7 @@ import {
   Calendar,
   ChevronRight,
   Compass,
+  ExternalLink,
   Landmark,
   Loader2,
   MapPin,
@@ -29,6 +30,7 @@ import {
   COMPANY_INDUSTRY_COLORS,
   getCompanyIndustryLabel,
   getEmployeeBandLabel,
+  getGeocodePrecisionLabel,
   getPoiCategoryLabel,
   getRoadClassLabel,
   POI_CATEGORY_COLORS,
@@ -234,21 +236,43 @@ export function CompanyDetailCard({
             </span>
           }
         />
-        <MetaRow
-          icon={<Users className="w-3.5 h-3.5" />}
-          label={t.drawer.metrics.employeeBand}
-          value={getEmployeeBandLabel(properties.employeeBand, language)}
-        />
-        <MetaRow
-          label={t.drawer.metrics.revenueBand}
-          value={properties.revenueBand}
-        />
-        <MetaRow
-          icon={<Calendar className="w-3.5 h-3.5" />}
-          label={t.drawer.metrics.foundedYear}
-          value={properties.foundedYear}
-          mono
-        />
+        {properties.legalType && (
+          <MetaRow
+            label={t.drawer.metrics.legalType}
+            value={properties.legalType}
+          />
+        )}
+        {properties.mainIndustryName && (
+          <MetaRow
+            label={t.drawer.metrics.mainIndustry}
+            value={
+              properties.mainIndustryCode
+                ? `${properties.mainIndustryName} (${properties.mainIndustryCode})`
+                : properties.mainIndustryName
+            }
+          />
+        )}
+        {properties.employeeBand && (
+          <MetaRow
+            icon={<Users className="w-3.5 h-3.5" />}
+            label={t.drawer.metrics.employeeBand}
+            value={getEmployeeBandLabel(properties.employeeBand, language)}
+          />
+        )}
+        {properties.revenueBand && (
+          <MetaRow
+            label={t.drawer.metrics.revenueBand}
+            value={properties.revenueBand}
+          />
+        )}
+        {typeof properties.foundedYear === 'number' && properties.foundedYear > 0 && (
+          <MetaRow
+            icon={<Calendar className="w-3.5 h-3.5" />}
+            label={t.drawer.metrics.foundedYear}
+            value={properties.foundedYear}
+            mono
+          />
+        )}
         <MetaRow
           label={t.drawer.metrics.status}
           value={
@@ -263,6 +287,28 @@ export function CompanyDetailCard({
           label={t.drawer.metrics.address}
           value={properties.address}
         />
+        {properties.geocodePrecision && (
+          <MetaRow
+            label={t.drawer.metrics.geocodePrecision}
+            value={getGeocodePrecisionLabel(properties.geocodePrecision, language)}
+          />
+        )}
+        {properties.sourceUrl && properties.sourceUrl.startsWith('https://') && (
+          <MetaRow
+            label={t.drawer.metrics.sourceRef}
+            value={
+              <a
+                href={properties.sourceUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 text-indigo-600 hover:text-indigo-500 dark:text-indigo-400 dark:hover:text-indigo-300 underline underline-offset-2"
+              >
+                <span>{language === 'vi' ? 'Xem nguồn' : 'View source'}</span>
+                <ExternalLink className="w-3 h-3 shrink-0" />
+              </a>
+            }
+          />
+        )}
         <MetaRow
           icon={<Compass className="w-3.5 h-3.5" />}
           label={language === 'vi' ? 'Tọa độ' : 'Coordinates'}

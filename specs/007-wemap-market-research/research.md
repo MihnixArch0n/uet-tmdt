@@ -27,16 +27,17 @@ Source: `/home/hplab/nocow/wemap_tmdt/web_docs/web-sdk/vi/`
   - Isolate via `'use client';` + `dynamic(() => import('@/components/map/BaseMap'), { ssr: false })`.
   - Add `transpilePackages: ['wemap-gl-js']` in `next.config.ts` to prevent ESM bundling surprises.
 
-## 2. Target Province Data Grounding (Thành phố Quảng Ninh, `"22"`)
+## 2. Target Province Data Grounding (Thành phố Huế, `"46"`)
 
-- Official GSO code (01/07/2025 reform): `"22"`
-- Display names: `"Thành phố Quảng Ninh"` / `"Quang Ninh City"`
-- Center: `[107.22302, 21.26405]`
-- Bounding box: `[106.43726, 20.71739, 108.08584, 21.66466]`
-- Area: `6,231.27 km²`
-- Wards / Communes / Special Zones: `54` real polygons from `dev:public/data/boundaries/wards/22.geojson`
-- Default zoom: `9.2`
-- Real OSM POIs available in `dev:public/data/pois.geojson` filtered by `regionCode === "22"` (40 real POIs mapped to `logistics` / `retail`).
+- Official GSO code (01/07/2025 reform): `"46"`
+- Display names: `"Thành phố Huế"` / `"Hue City"`
+- Center: `[107.61251, 16.37004]`
+- Bounding box: `[107.03286, 15.99615, 108.19216, 16.74393]`
+- Area: `4,947.11 km²`
+- Wards / Communes: `40` official simplified polygons (`21 Phường`, `19 Xã`) loaded from local `vietnamese-provinces-database/json/geojson/46_hue/` (with fallback to `bc210ef`).
+- Default zoom: `9.4`
+- Official GSO 2025 preliminary province demographics (`dataSource: 'official'`, loaded from local `data/gso/1..3`): population `1,190,336`, density `240.6/km²`, gender `49.8% / 50.2%`, urbanization `68.3%`, avg monthly income `5,696,620 VND`.
+- Real OSM POIs available in `bc210ef:public/data/pois.geojson` filtered by `regionCode === "46"` (`47` real POIs: 5 malls incl. `ÆON MALL Huế` & `Hué Plaza`, 31 supermarkets, 11 post offices, mapped to `retail` / `logistics`).
 
 ## 3. Decision: Local Mock Data Strategy with `dataSource` Tagging
 
