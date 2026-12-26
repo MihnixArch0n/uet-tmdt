@@ -18,6 +18,17 @@ import type {
   GeocodePrecision,
 } from '@/types/market';
 
+import {
+  isMapAlive,
+  resolveMapTextFont,
+  safeAddLayer,
+  safeRemoveLayer,
+  safeRemoveSource,
+  safeSetGeoJsonData,
+  useWeMapContext,
+  useWeMapStyleEffect,
+} from '../map/WeMapContext';
+
 const VALID_EMPLOYEE_BANDS = new Set<CompanyEmployeeBand>(['micro', 'small', 'medium', 'large']);
 const VALID_GEOCODE_PRECISIONS = new Set<GeocodePrecision>([
   'exact',
@@ -25,14 +36,6 @@ const VALID_GEOCODE_PRECISIONS = new Set<GeocodePrecision>([
   'industrial_zone',
   'ward',
 ]);
-import {
-  isMapAlive,
-  safeAddLayer,
-  safeRemoveLayer,
-  safeRemoveSource,
-  safeSetGeoJsonData,
-  useWeMapStyleEffect,
-} from '../map/WeMapContext';
 
 const SOURCE_ID = 'companies-source';
 const CLUSTER_LAYER_ID = 'company-clusters';
@@ -59,9 +62,34 @@ const INDUSTRY_COLOR_MATCH_EXPR: wemapgl.ExpressionSpecification = [
   '#6366f1',
 ];
 
+function buildCompanyRadiusExpr(selectedId: string): wemapgl.ExpressionSpecification {
+  return [
+    'case',
+    ['==', ['get', 'id'], selectedId],
+    10.5,
+    [
+      'match',
+      ['coalesce', ['get', 'employeeBand'], 'default'],
+      'large',
+      9,
+      'medium',
+      7.8,
+      'small',
+      6.8,
+      'micro',
+      5.8,
+      7.2,
+    ],
+  ];
+}
+
+function buildCompanyStrokeWidthExpr(selectedId: string): wemapgl.ExpressionSpecification {
+  return ['case', ['==', ['get', 'id'], selectedId], 3.2, 2.2];
+}
+
 export function CompanyLayer() {
+  const { map, isLoaded, styleVersion } = useWeMapContext();
   const filters = useMapStore((s) => s.filters);
-  const language = useMapStore((s) => s.language);
   const selectedEntity = useMapStore((s) => s.selectedEntity);
   const setSelectedEntity = useMapStore((s) => s.setSelectedEntity);
   const setLayerCount = useMapStore((s) => s.setLayerCount);
@@ -93,9 +121,33 @@ export function CompanyLayer() {
 
   const selectedCompanyId = selectedEntity?.type === 'company' ? selectedEntity.id : '';
 
+  useEffect(() => {
+    if (!map || !isLoaded || !isMapAlive(map)) return;
+    try {
+      if (map.getLayer(POINT_LAYER_ID)) {
+        map.setPaintProperty(
+          POINT_LAYER_ID,
+          'circle-radius',
+          buildCompanyRadiusExpr(selectedCompanyId),
+        );
+        map.setPaintProperty(
+          POINT_LAYER_ID,
+          'circle-stroke-width',
+          buildCompanyStrokeWidthExpr(selectedCompanyId),
+        );
+      }
+    } catch {
+      // Ignore transient errors during style transitions
+    }
+  }, [map, isLoaded, styleVersion, selectedCompanyId]);
+
   useWeMapStyleEffect(
     (map: wemapgl.Map) => {
       if (!filteredCompanies) return;
+
+      const initialSelected = useMapStore.getState().selectedEntity;
+      const initialSelectedCompanyId =
+        initialSelected?.type === 'company' ? initialSelected.id : '';
 
       safeSetGeoJsonData(map, SOURCE_ID, filteredCompanies, {
         cluster: true,
@@ -141,7 +193,7 @@ export function CompanyLayer() {
         filter: ['has', 'point_count'],
         layout: {
           'text-field': ['get', 'point_count_abbreviated'],
-          'text-font': ['Open Sans Bold', 'Arial Unicode MS Bold'],
+          'text-font': resolveMapTextFont(map, 'bold'),
           'text-size': 11.5,
           'text-allow-overlap': true,
         },
@@ -158,30 +210,8 @@ export function CompanyLayer() {
         filter: ['!', ['has', 'point_count']],
         paint: {
           'circle-color': INDUSTRY_COLOR_MATCH_EXPR,
-          'circle-radius': [
-            'case',
-            ['==', ['get', 'id'], selectedCompanyId],
-            10.5,
-            [
-              'match',
-              ['coalesce', ['get', 'employeeBand'], 'default'],
-              'large',
-              9,
-              'medium',
-              7.8,
-              'small',
-              6.8,
-              'micro',
-              5.8,
-              7.2,
-            ],
-          ],
-          'circle-stroke-width': [
-            'case',
-            ['==', ['get', 'id'], selectedCompanyId],
-            3.2,
-            2.2,
-          ],
+          'circle-radius': buildCompanyRadiusExpr(initialSelectedCompanyId),
+          'circle-stroke-width': buildCompanyStrokeWidthExpr(initialSelectedCompanyId),
           'circle-stroke-color': '#ffffff',
           'circle-opacity': 0.95,
         },
@@ -284,34 +314,32 @@ export function CompanyLayer() {
         const color = COMPANY_INDUSTRY_COLORS[industry] ?? '#6366f1';
         const industryLabel = getCompanyIndustryLabel(industry, lang);
         const secondaryPill = band
-          ? `<span style="padding:1px 6px;border-radius:4px;font-size:10px;font-weight:600;background:#eef2ff;color:#4338ca;">
+          ? `<span class="gis-popup-pill">
                 ${escapeHtml(getEmployeeBandLabel(band, lang))}
               </span>`
           : companyProps.legalType
-          ? `<span style="padding:1px 6px;border-radius:4px;font-size:10px;font-weight:600;background:#eef2ff;color:#4338ca;">
+          ? `<span class="gis-popup-pill">
                 ${escapeHtml(companyProps.legalType)}
               </span>`
           : '';
         const taxLabel = lang === 'vi' ? 'MST' : 'Tax';
         const revLabel = lang === 'vi' ? 'Doanh thu' : 'Revenue';
         const revLine = companyProps.revenueBand
-          ? `<div>${revLabel}: <strong style="color:#0f172a;">${escapeHtml(companyProps.revenueBand)}</strong></div>`
+          ? `<div class="gis-popup-row"><span class="gis-popup-muted">${revLabel}:</span><strong>${escapeHtml(companyProps.revenueBand)}</strong></div>`
           : '';
 
         const html = `
-          <div style="min-width:210px;max-width:265px;font-family:system-ui,sans-serif;font-size:12px;color:#0f172a;line-height:1.4;">
-            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:5px;">
-              <span style="padding:1px 7px;border-radius:999px;font-size:10px;font-weight:700;color:#ffffff;background:${color};">
+          <div class="gis-popup-card">
+            <div class="gis-popup-badges">
+              <span class="gis-popup-pill" style="color:#ffffff;background:${color};">
                 ${escapeHtml(industryLabel)}
               </span>
               ${secondaryPill}
             </div>
-            <div style="font-weight:700;font-size:13px;color:#0f172a;margin-bottom:4px;">${escapeHtml(companyProps.name)}</div>
-            <div style="font-size:11px;color:#475569;">
-              <div>${taxLabel}: <strong style="font-family:monospace;color:#0f172a;">${escapeHtml(companyProps.taxCode)}</strong></div>
-              ${revLine}
-              <div style="margin-top:3px;color:#64748b;">${escapeHtml(companyProps.address || companyProps.wardName)}</div>
-            </div>
+            <div class="gis-popup-title">${escapeHtml(companyProps.name)}</div>
+            <div class="gis-popup-row"><span class="gis-popup-muted">${taxLabel}:</span><strong style="font-family:monospace;">${escapeHtml(companyProps.taxCode)}</strong></div>
+            ${revLine}
+            <div class="gis-popup-sub">${escapeHtml(companyProps.address || companyProps.wardName)}</div>
           </div>
         `;
 
@@ -319,6 +347,7 @@ export function CompanyLayer() {
         popupRef.current = new wemapgl.Popup({
           closeButton: true,
           closeOnClick: true,
+          className: 'gis-map-popup',
           maxWidth: '280px',
           offset: 12,
         })
@@ -365,7 +394,7 @@ export function CompanyLayer() {
         safeRemoveSource(map, SOURCE_ID);
       };
     },
-    [filteredCompanies, language, selectedCompanyId, setSelectedEntity],
+    [filteredCompanies, setSelectedEntity],
   );
 
   return null;

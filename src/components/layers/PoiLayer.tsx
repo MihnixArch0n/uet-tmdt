@@ -14,10 +14,12 @@ import { useSiteScoringStore } from '@/store/useSiteScoringStore';
 import type { PoiCategory, PoiCollection, PoiProperties } from '@/types/market';
 import {
   isMapAlive,
+  resolveMapTextFont,
   safeAddLayer,
   safeRemoveLayer,
   safeRemoveSource,
   safeSetGeoJsonData,
+  useWeMapContext,
   useWeMapStyleEffect,
 } from '../map/WeMapContext';
 
@@ -44,9 +46,27 @@ const POI_COLOR_MATCH_EXPR: wemapgl.ExpressionSpecification = [
   '#64748b',
 ];
 
+function buildPoiRadiusExpr(selectedId: string): wemapgl.ExpressionSpecification {
+  return [
+    'interpolate',
+    ['linear'],
+    ['zoom'],
+    9,
+    ['case', ['==', ['get', 'id'], selectedId], 10, 5.5],
+    13,
+    ['case', ['==', ['get', 'id'], selectedId], 11, 7.5],
+    16,
+    ['case', ['==', ['get', 'id'], selectedId], 12, 9],
+  ];
+}
+
+function buildPoiStrokeWidthExpr(selectedId: string): wemapgl.ExpressionSpecification {
+  return ['case', ['==', ['get', 'id'], selectedId], 3, 2];
+}
+
 export function PoiLayer() {
+  const { map, isLoaded, styleVersion } = useWeMapContext();
   const filters = useMapStore((s) => s.filters);
-  const language = useMapStore((s) => s.language);
   const selectedEntity = useMapStore((s) => s.selectedEntity);
   const setSelectedEntity = useMapStore((s) => s.setSelectedEntity);
   const setSiteSelectionActive = useMapStore((s) => s.setSiteSelectionActive);
@@ -88,9 +108,29 @@ export function PoiLayer() {
 
   const selectedPoiId = selectedEntity?.type === 'poi' ? selectedEntity.id : '';
 
+  useEffect(() => {
+    if (!map || !isLoaded || !isMapAlive(map)) return;
+    try {
+      if (map.getLayer(POINT_LAYER_ID)) {
+        map.setPaintProperty(POINT_LAYER_ID, 'circle-radius', buildPoiRadiusExpr(selectedPoiId));
+        map.setPaintProperty(
+          POINT_LAYER_ID,
+          'circle-stroke-width',
+          buildPoiStrokeWidthExpr(selectedPoiId),
+        );
+      }
+    } catch {
+      // Ignore transient errors during style transitions
+    }
+  }, [map, isLoaded, styleVersion, selectedPoiId]);
+
   useWeMapStyleEffect(
     (map: wemapgl.Map) => {
       if (!filteredPois) return;
+
+      const initialSelected = useMapStore.getState().selectedEntity;
+      const initialSelectedPoiId =
+        initialSelected?.type === 'poi' ? initialSelected.id : '';
 
       safeSetGeoJsonData(map, SOURCE_ID, filteredPois, {
         cluster: true,
@@ -136,7 +176,7 @@ export function PoiLayer() {
         filter: ['has', 'point_count'],
         layout: {
           'text-field': ['get', 'point_count_abbreviated'],
-          'text-font': ['Open Sans Bold', 'Arial Unicode MS Bold'],
+          'text-font': resolveMapTextFont(map, 'bold'),
           'text-size': 11.5,
           'text-allow-overlap': true,
         },
@@ -152,23 +192,8 @@ export function PoiLayer() {
         filter: ['!', ['has', 'point_count']],
         paint: {
           'circle-color': POI_COLOR_MATCH_EXPR,
-          'circle-radius': [
-            'interpolate',
-            ['linear'],
-            ['zoom'],
-            9,
-            ['case', ['==', ['get', 'id'], selectedPoiId], 10, 5.5],
-            13,
-            ['case', ['==', ['get', 'id'], selectedPoiId], 11, 7.5],
-            16,
-            ['case', ['==', ['get', 'id'], selectedPoiId], 12, 9],
-          ],
-          'circle-stroke-width': [
-            'case',
-            ['==', ['get', 'id'], selectedPoiId],
-            3,
-            2,
-          ],
+          'circle-radius': buildPoiRadiusExpr(initialSelectedPoiId),
+          'circle-stroke-width': buildPoiStrokeWidthExpr(initialSelectedPoiId),
           'circle-stroke-color': '#ffffff',
           'circle-opacity': 0.95,
         },
@@ -257,26 +282,28 @@ export function PoiLayer() {
           lang === 'vi' ? 'Đánh giá bán kính 3 km' : 'Evaluate 3 km site';
 
         const container = document.createElement('div');
-        container.style.cssText =
-          'min-width:210px;max-width:260px;font-family:system-ui,sans-serif;font-size:12px;color:#0f172a;line-height:1.4;';
+        container.className = 'gis-popup-card';
+        const srcBadgeStyle =
+          poiProps.dataSource === 'official'
+            ? 'style="background:rgba(22,163,74,0.14);color:#16a34a;"'
+            : '';
         container.innerHTML = `
-          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:5px;">
-            <span style="display:inline-flex;align-items:center;gap:4px;padding:1px 7px;border-radius:999px;font-size:10px;font-weight:700;color:#ffffff;background:${catColor};">
+          <div class="gis-popup-badges">
+            <span class="gis-popup-pill" style="color:#ffffff;background:${catColor};">
               ${escapeHtml(catLabel)}
             </span>
-            <span style="padding:1px 6px;border-radius:4px;font-size:10px;font-weight:600;background:${poiProps.dataSource === 'official' ? '#dcfce7;color:#166534' : '#f1f5f9;color:#475569'};">
+            <span class="gis-popup-pill" ${srcBadgeStyle}>
               ${escapeHtml(srcLabel)}
             </span>
           </div>
-          <div style="font-weight:700;font-size:13px;color:#0f172a;margin-bottom:4px;">${escapeHtml(poiProps.name)}</div>
-          <div style="font-size:11px;color:#475569;margin-bottom:6px;">${escapeHtml(poiProps.address || poiProps.wardName)}</div>
+          <div class="gis-popup-title">${escapeHtml(poiProps.name)}</div>
+          <div class="gis-popup-sub">${escapeHtml(poiProps.address || poiProps.wardName)}</div>
         `;
 
         const btn = document.createElement('button');
         btn.type = 'button';
+        btn.className = 'gis-popup-cta';
         btn.textContent = evalLabel;
-        btn.style.cssText =
-          'width:100%;padding:5px 8px;border:none;border-radius:6px;background:#f59e0b;color:#ffffff;font-size:11px;font-weight:600;cursor:pointer;';
         btn.onclick = () => {
           const requestId = ++evalSeqRef.current;
           void evaluateSiteAtCoordinates([lng, lat], {
@@ -299,6 +326,7 @@ export function PoiLayer() {
         popupRef.current = new wemapgl.Popup({
           closeButton: true,
           closeOnClick: true,
+          className: 'gis-map-popup',
           maxWidth: '280px',
           offset: 12,
         })
@@ -345,7 +373,7 @@ export function PoiLayer() {
         safeRemoveSource(map, SOURCE_ID);
       };
     },
-    [filteredPois, language, selectedPoiId, setSelectedEntity, setSiteSelectionActive],
+    [filteredPois, setSelectedEntity, setSiteSelectionActive],
   );
 
   return null;

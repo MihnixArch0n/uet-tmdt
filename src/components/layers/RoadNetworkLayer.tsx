@@ -9,10 +9,12 @@ import { useMapStore } from '@/store/useMapStore';
 import type { RoadClass, RoadCollection, RoadProperties } from '@/types/market';
 import {
   isMapAlive,
+  resolveMapTextFont,
   safeAddLayer,
   safeRemoveLayer,
   safeRemoveSource,
   safeSetGeoJsonData,
+  useWeMapContext,
   useWeMapStyleEffect,
 } from '../map/WeMapContext';
 
@@ -25,17 +27,117 @@ const LABEL_LAYER_ID = 'roads-label';
 
 const INTERACTIVE_ROAD_LAYERS = [ARTERIAL_LAYER_ID, STREET_LAYER_ID, ALLEY_LAYER_ID];
 
+function computeLineStringMidpoint(coords: number[][]): [number, number] | null {
+  if (coords.length === 0) return null;
+  const first = coords[0];
+  if (coords.length === 1) {
+    return Number.isFinite(first[0]) && Number.isFinite(first[1])
+      ? [first[0], first[1]]
+      : null;
+  }
+
+  const toRad = Math.PI / 180;
+  const segLengths: number[] = [];
+  let total = 0;
+
+  for (let i = 1; i < coords.length; i += 1) {
+    const a = coords[i - 1];
+    const b = coords[i];
+    const dLat = (b[1] - a[1]) * toRad;
+    const dLng = (b[0] - a[0]) * toRad;
+    const sinLat = Math.sin(dLat / 2);
+    const sinLng = Math.sin(dLng / 2);
+    const h =
+      sinLat * sinLat +
+      Math.cos(a[1] * toRad) * Math.cos(b[1] * toRad) * sinLng * sinLng;
+    const dist = 2 * Math.atan2(Math.sqrt(h), Math.sqrt(Math.max(0, 1 - h)));
+    segLengths.push(dist);
+    total += dist;
+  }
+
+  if (total === 0) {
+    return Number.isFinite(first[0]) && Number.isFinite(first[1])
+      ? [first[0], first[1]]
+      : null;
+  }
+
+  const half = total / 2;
+  let acc = 0;
+  for (let i = 0; i < segLengths.length; i += 1) {
+    const segLen = segLengths[i];
+    if (acc + segLen >= half) {
+      const a = coords[i];
+      const b = coords[i + 1];
+      const t = segLen > 0 ? (half - acc) / segLen : 0;
+      const lng = a[0] + (b[0] - a[0]) * t;
+      const lat = a[1] + (b[1] - a[1]) * t;
+      return Number.isFinite(lng) && Number.isFinite(lat) ? [lng, lat] : null;
+    }
+    acc += segLen;
+  }
+
+  const last = coords[coords.length - 1];
+  return Number.isFinite(last[0]) && Number.isFinite(last[1])
+    ? [last[0], last[1]]
+    : null;
+}
+
+function buildRoadColorExpr(
+  roadClass: RoadClass,
+  selectedId: string,
+): wemapgl.ExpressionSpecification {
+  return [
+    'case',
+    ['==', ['get', 'id'], selectedId],
+    '#4f46e5',
+    ROAD_CLASS_COLORS[roadClass],
+  ];
+}
+
+function buildAlleyWidthExpr(selectedId: string): wemapgl.ExpressionSpecification {
+  return ['case', ['==', ['get', 'id'], selectedId], 3.0, 1.6];
+}
+
+function buildStreetWidthExpr(selectedId: string): wemapgl.ExpressionSpecification {
+  return [
+    'interpolate',
+    ['linear'],
+    ['zoom'],
+    8,
+    1.2,
+    14,
+    ['case', ['==', ['get', 'id'], selectedId], 4.6, 2.8],
+  ];
+}
+
+function buildArterialWidthExpr(selectedId: string): wemapgl.ExpressionSpecification {
+  return [
+    'interpolate',
+    ['linear'],
+    ['zoom'],
+    8,
+    2.2,
+    14,
+    ['case', ['==', ['get', 'id'], selectedId], 6.2, 4.4],
+  ];
+}
+
 export function RoadNetworkLayer() {
+  const { map, isLoaded, styleVersion } = useWeMapContext();
   const filters = useMapStore((s) => s.filters);
   const theme = useMapStore((s) => s.theme);
-  const language = useMapStore((s) => s.language);
   const selectedEntity = useMapStore((s) => s.selectedEntity);
   const setSelectedEntity = useMapStore((s) => s.setSelectedEntity);
   const flyTo = useMapStore((s) => s.flyTo);
   const setLayerCount = useMapStore((s) => s.setLayerCount);
 
   const [rawRoads, setRawRoads] = useState<RoadCollection | null>(null);
+  const rawRoadsRef = useRef<RoadCollection | null>(null);
   const popupRef = useRef<wemapgl.Popup | null>(null);
+
+  useEffect(() => {
+    rawRoadsRef.current = rawRoads;
+  }, [rawRoads]);
 
   useEffect(() => {
     let active = true;
@@ -61,13 +163,60 @@ export function RoadNetworkLayer() {
 
   const selectedRoadId = selectedEntity?.type === 'road' ? selectedEntity.id : '';
 
+  useEffect(() => {
+    if (!map || !isLoaded || !isMapAlive(map)) return;
+    try {
+      if (map.getLayer(CASING_LAYER_ID)) {
+        map.setPaintProperty(
+          CASING_LAYER_ID,
+          'line-color',
+          theme === 'dark' ? '#0f172a' : '#ffffff',
+        );
+      }
+      if (map.getLayer(ALLEY_LAYER_ID)) {
+        map.setPaintProperty(ALLEY_LAYER_ID, 'line-color', buildRoadColorExpr('alley', selectedRoadId));
+        map.setPaintProperty(ALLEY_LAYER_ID, 'line-width', buildAlleyWidthExpr(selectedRoadId));
+      }
+      if (map.getLayer(STREET_LAYER_ID)) {
+        map.setPaintProperty(STREET_LAYER_ID, 'line-color', buildRoadColorExpr('street', selectedRoadId));
+        map.setPaintProperty(STREET_LAYER_ID, 'line-width', buildStreetWidthExpr(selectedRoadId));
+      }
+      if (map.getLayer(ARTERIAL_LAYER_ID)) {
+        map.setPaintProperty(
+          ARTERIAL_LAYER_ID,
+          'line-color',
+          buildRoadColorExpr('arterial', selectedRoadId),
+        );
+        map.setPaintProperty(ARTERIAL_LAYER_ID, 'line-width', buildArterialWidthExpr(selectedRoadId));
+      }
+      if (map.getLayer(LABEL_LAYER_ID)) {
+        map.setPaintProperty(
+          LABEL_LAYER_ID,
+          'text-color',
+          theme === 'dark' ? '#e2e8f0' : '#1e293b',
+        );
+        map.setPaintProperty(
+          LABEL_LAYER_ID,
+          'text-halo-color',
+          theme === 'dark' ? '#0f172a' : '#ffffff',
+        );
+      }
+    } catch {
+      // Ignore transient errors during style transitions
+    }
+  }, [map, isLoaded, styleVersion, theme, selectedRoadId]);
+
   useWeMapStyleEffect(
     (map: wemapgl.Map) => {
       if (!filteredRoads) return;
 
       safeSetGeoJsonData(map, SOURCE_ID, filteredRoads);
 
-      const casingColor = theme === 'dark' ? '#0f172a' : '#ffffff';
+      const initialTheme = useMapStore.getState().theme;
+      const initialSelected = useMapStore.getState().selectedEntity;
+      const initialSelectedRoadId =
+        initialSelected?.type === 'road' ? initialSelected.id : '';
+      const casingColor = initialTheme === 'dark' ? '#0f172a' : '#ffffff';
 
       // Subtle casing under arterial & street roads for crisp figure-ground contrast
       safeAddLayer(map, {
@@ -106,18 +255,8 @@ export function RoadNetworkLayer() {
           'line-cap': 'round',
         },
         paint: {
-          'line-color': [
-            'case',
-            ['==', ['get', 'id'], selectedRoadId],
-            '#4f46e5',
-            ROAD_CLASS_COLORS.alley,
-          ],
-          'line-width': [
-            'case',
-            ['==', ['get', 'id'], selectedRoadId],
-            3.0,
-            1.6,
-          ],
+          'line-color': buildRoadColorExpr('alley', initialSelectedRoadId),
+          'line-width': buildAlleyWidthExpr(initialSelectedRoadId),
           'line-dasharray': [2, 1.5],
           'line-opacity': 0.85,
         },
@@ -134,21 +273,8 @@ export function RoadNetworkLayer() {
           'line-cap': 'round',
         },
         paint: {
-          'line-color': [
-            'case',
-            ['==', ['get', 'id'], selectedRoadId],
-            '#4f46e5',
-            ROAD_CLASS_COLORS.street,
-          ],
-          'line-width': [
-            'interpolate',
-            ['linear'],
-            ['zoom'],
-            8,
-            1.2,
-            14,
-            ['case', ['==', ['get', 'id'], selectedRoadId], 4.6, 2.8],
-          ],
+          'line-color': buildRoadColorExpr('street', initialSelectedRoadId),
+          'line-width': buildStreetWidthExpr(initialSelectedRoadId),
           'line-opacity': 0.9,
         },
       });
@@ -164,21 +290,8 @@ export function RoadNetworkLayer() {
           'line-cap': 'round',
         },
         paint: {
-          'line-color': [
-            'case',
-            ['==', ['get', 'id'], selectedRoadId],
-            '#4f46e5',
-            ROAD_CLASS_COLORS.arterial,
-          ],
-          'line-width': [
-            'interpolate',
-            ['linear'],
-            ['zoom'],
-            8,
-            2.2,
-            14,
-            ['case', ['==', ['get', 'id'], selectedRoadId], 6.2, 4.4],
-          ],
+          'line-color': buildRoadColorExpr('arterial', initialSelectedRoadId),
+          'line-width': buildArterialWidthExpr(initialSelectedRoadId),
           'line-opacity': 0.94,
         },
       });
@@ -193,13 +306,13 @@ export function RoadNetworkLayer() {
         layout: {
           'symbol-placement': 'line',
           'text-field': ['get', 'name'],
-          'text-font': ['Open Sans Regular', 'Arial Unicode MS Regular'],
+          'text-font': resolveMapTextFont(map, 'regular'),
           'text-size': 10.5,
           'text-max-angle': 30,
         },
         paint: {
-          'text-color': theme === 'dark' ? '#e2e8f0' : '#1e293b',
-          'text-halo-color': theme === 'dark' ? '#0f172a' : '#ffffff',
+          'text-color': initialTheme === 'dark' ? '#e2e8f0' : '#1e293b',
+          'text-halo-color': initialTheme === 'dark' ? '#0f172a' : '#ffffff',
           'text-halo-width': 1.2,
         },
       });
@@ -231,14 +344,15 @@ export function RoadNetworkLayer() {
         const lanesLabel = lang === 'vi' ? 'Số làn' : 'Lanes';
 
         const html = `
-          <div style="min-width:170px;font-family:system-ui,sans-serif;font-size:12px;color:#0f172a;line-height:1.4;">
-            <div style="font-weight:700;margin-bottom:3px;">${escapeHtml(props.name)}</div>
-            <div style="display:flex;align-items:center;gap:6px;margin-bottom:4px;">
+          <div class="gis-popup-card">
+            <div class="gis-popup-title">${escapeHtml(props.name)}</div>
+            <div class="gis-popup-badges">
               <span style="display:inline-block;width:12px;height:3px;border-radius:2px;background:${classColor};"></span>
-              <span style="font-size:11px;color:#475569;">${escapeHtml(classLabel)}</span>
+              <span class="gis-popup-sub" style="margin:0;">${escapeHtml(classLabel)}</span>
             </div>
-            <div style="font-size:11px;color:#64748b;">
-              ${lenLabel}: <strong style="color:#0f172a;">${Number(props.lengthKm ?? 0).toFixed(2)} km</strong> · ${lanesLabel}: <strong style="color:#0f172a;">${escapeHtml(props.lanes)}</strong>
+            <div class="gis-popup-row">
+              <span class="gis-popup-muted">${lenLabel}: <strong>${Number(props.lengthKm ?? 0).toFixed(2)} km</strong></span>
+              <span class="gis-popup-muted">${lanesLabel}: <strong>${escapeHtml(props.lanes)}</strong></span>
             </div>
           </div>
         `;
@@ -247,6 +361,7 @@ export function RoadNetworkLayer() {
           popupRef.current = new wemapgl.Popup({
             closeButton: false,
             closeOnClick: false,
+            className: 'gis-map-popup gis-map-popup-hover',
             maxWidth: '240px',
             offset: 10,
           });
@@ -279,9 +394,17 @@ export function RoadNetworkLayer() {
         const props = feature?.properties as unknown as Partial<RoadProperties> | undefined;
         if (!props?.id || !props?.name) return;
 
-        const center: [number, number] = [e.lngLat.lng, e.lngLat.lat];
+        const roadId = String(props.id);
+        const matchedRoad = rawRoadsRef.current?.features.find(
+          (f) => f.properties.id === roadId,
+        );
+        const midpoint =
+          matchedRoad?.geometry.type === 'LineString'
+            ? computeLineStringMidpoint(matchedRoad.geometry.coordinates)
+            : null;
+        const center: [number, number] = midpoint ?? [e.lngLat.lng, e.lngLat.lat];
         const roadProps: RoadProperties = {
-          id: String(props.id),
+          id: roadId,
           name: String(props.name),
           roadClass: (props.roadClass ?? 'street') as RoadClass,
           wardCode: String(props.wardCode ?? ''),
@@ -328,7 +451,7 @@ export function RoadNetworkLayer() {
         safeRemoveSource(map, SOURCE_ID);
       };
     },
-    [filteredRoads, theme, language, selectedRoadId, setSelectedEntity, flyTo],
+    [filteredRoads, setSelectedEntity, flyTo],
   );
 
   return null;

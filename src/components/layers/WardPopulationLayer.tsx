@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import wemapgl from 'wemap-gl-js';
 import {
   buildDemographicIndex,
+  getMatchingWardCodes,
   loadWardBoundaries,
   loadWardDemographics,
 } from '@/lib/marketData';
@@ -23,11 +24,13 @@ import {
   safeRemoveLayer,
   safeRemoveSource,
   safeSetGeoJsonData,
+  useWeMapContext,
   useWeMapStyleEffect,
 } from '../map/WeMapContext';
 import {
   DENSITY_COLOR_EXPR,
   DENSITY_HEIGHT_EXPR,
+  getPopulationExtrusionColorExpr,
   POPULATION_COLOR_EXPR,
   POPULATION_HEIGHT_EXPR,
   WARD_POPULATION_EXTRUSION_ID,
@@ -60,12 +63,54 @@ function formatNumber(val: number, lang: 'vi' | 'en'): string {
   return new Intl.NumberFormat(lang === 'vi' ? 'vi-VN' : 'en-US').format(val);
 }
 
+function buildPopulationFillOpacityExpr(
+  selectedCode: string,
+): wemapgl.ExpressionSpecification {
+  return [
+    'case',
+    ['!=', ['get', 'meetsFilter'], true],
+    0.12,
+    ['boolean', ['feature-state', 'hover'], false],
+    0.86,
+    ['==', ['get', 'code'], selectedCode],
+    0.84,
+    0.68,
+  ];
+}
+
+function buildPopulationOutlineColorExpr(
+  selectedCode: string,
+  theme: 'light' | 'dark',
+): wemapgl.ExpressionSpecification {
+  return [
+    'case',
+    ['==', ['get', 'code'], selectedCode],
+    '#4f46e5',
+    ['boolean', ['feature-state', 'hover'], false],
+    theme === 'dark' ? '#f8fafc' : '#0f172a',
+    theme === 'dark' ? '#475569' : '#64748b',
+  ];
+}
+
+function buildPopulationOutlineWidthExpr(
+  selectedCode: string,
+): wemapgl.ExpressionSpecification {
+  return [
+    'case',
+    ['==', ['get', 'code'], selectedCode],
+    2.8,
+    ['boolean', ['feature-state', 'hover'], false],
+    2.0,
+    0.9,
+  ];
+}
+
 export function WardPopulationLayer() {
+  const { map, isLoaded, styleVersion } = useWeMapContext();
   const renderMode = useMapStore((s) => s.populationRenderMode);
   const metricMode = useMapStore((s) => s.populationMetricMode);
   const filters = useMapStore((s) => s.filters);
   const theme = useMapStore((s) => s.theme);
-  const language = useMapStore((s) => s.language);
   const selectedEntity = useMapStore((s) => s.selectedEntity);
   const setSelectedEntity = useMapStore((s) => s.setSelectedEntity);
   const fitBounds = useMapStore((s) => s.fitBounds);
@@ -92,13 +137,14 @@ export function WardPopulationLayer() {
 
   const demoIndex = useMemo(() => buildDemographicIndex(demographics), [demographics]);
 
-  const { joinedGeoJson, matchingCount } = useMemo<{
-    joinedGeoJson: JoinedWardCollection | null;
-    matchingCount: number;
-  }>(() => {
-    if (!wards) return { joinedGeoJson: null, matchingCount: 0 };
+  const matchingCodes = useMemo(() => {
+    if (!wards) return new Set<string>();
+    return getMatchingWardCodes(wards, demographics, filters);
+  }, [wards, demographics, filters]);
 
-    let count = 0;
+  const joinedGeoJson = useMemo<JoinedWardCollection | null>(() => {
+    if (!wards) return null;
+
     const features = wards.features.map((wf, idx) => {
       const code = wf.properties.code;
       const metric = demoIndex.get(code) ?? null;
@@ -113,18 +159,7 @@ export function WardPopulationLayer() {
       const avgMonthlyIncome =
         typeof metric?.avgMonthlyIncome === 'number' ? metric.avgMonthlyIncome : -1;
 
-      const meetsWard = !filters.wardCode || code === filters.wardCode;
-      const meetsMinPop =
-        filters.minPopulation === null || (hasPopulation && population >= filters.minPopulation);
-      const meetsMinDens =
-        filters.minDensity === null || (hasDensity && density >= filters.minDensity);
-      const meetsSource =
-        filters.dataSourceFilter === 'all' ||
-        !metric ||
-        metric.dataSource === filters.dataSourceFilter;
-
-      const meetsFilter = meetsWard && meetsMinPop && meetsMinDens && meetsSource;
-      if (meetsFilter) count += 1;
+      const meetsFilter = matchingCodes.has(code);
 
       return {
         type: 'Feature' as const,
@@ -147,16 +182,13 @@ export function WardPopulationLayer() {
       };
     });
 
-    return {
-      joinedGeoJson: { type: 'FeatureCollection', features },
-      matchingCount: count,
-    };
-  }, [wards, demoIndex, filters]);
+    return { type: 'FeatureCollection', features };
+  }, [wards, demoIndex, matchingCodes]);
 
   useEffect(() => {
     if (!wards) return;
-    setLayerCount('wardPopulation', matchingCount);
-  }, [wards, matchingCount, setLayerCount]);
+    setLayerCount('wardPopulation', matchingCodes.size);
+  }, [wards, matchingCodes, setLayerCount]);
 
   const selectedWardCode =
     selectedEntity?.type === 'ward'
@@ -167,11 +199,56 @@ export function WardPopulationLayer() {
       ? selectedEntity.properties.wardCode
       : '';
 
+  useEffect(() => {
+    if (!map || !isLoaded || !isMapAlive(map)) return;
+    try {
+      if (map.getLayer(WARD_POPULATION_FILL_ID)) {
+        map.setPaintProperty(
+          WARD_POPULATION_FILL_ID,
+          'fill-opacity',
+          buildPopulationFillOpacityExpr(selectedWardCode),
+        );
+      }
+      if (map.getLayer(WARD_POPULATION_EXTRUSION_ID)) {
+        map.setPaintProperty(
+          WARD_POPULATION_EXTRUSION_ID,
+          'fill-extrusion-color',
+          getPopulationExtrusionColorExpr(metricMode, theme),
+        );
+      }
+      if (map.getLayer(WARD_POPULATION_OUTLINE_ID)) {
+        map.setPaintProperty(
+          WARD_POPULATION_OUTLINE_ID,
+          'line-color',
+          buildPopulationOutlineColorExpr(selectedWardCode, theme),
+        );
+        map.setPaintProperty(
+          WARD_POPULATION_OUTLINE_ID,
+          'line-width',
+          buildPopulationOutlineWidthExpr(selectedWardCode),
+        );
+      }
+    } catch {
+      // Ignore transient errors during style transitions
+    }
+  }, [map, isLoaded, styleVersion, renderMode, metricMode, theme, selectedWardCode]);
+
   useWeMapStyleEffect(
     (map: wemapgl.Map) => {
       if (!joinedGeoJson) return;
 
       safeSetGeoJsonData(map, WARD_POPULATION_SOURCE_ID, joinedGeoJson);
+
+      const state = useMapStore.getState();
+      const initialTheme = state.theme;
+      const initialSelectedWardCode =
+        state.selectedEntity?.type === 'ward'
+          ? state.selectedEntity.code
+          : state.selectedEntity?.type === 'company' ||
+            state.selectedEntity?.type === 'poi' ||
+            state.selectedEntity?.type === 'road'
+          ? state.selectedEntity.properties.wardCode
+          : '';
 
       const activeColorExpr =
         metricMode === 'density' ? DENSITY_COLOR_EXPR : POPULATION_COLOR_EXPR;
@@ -191,16 +268,7 @@ export function WardPopulationLayer() {
           source: WARD_POPULATION_SOURCE_ID,
           paint: {
             'fill-color': activeColorExpr,
-            'fill-opacity': [
-              'case',
-              ['!=', ['get', 'meetsFilter'], true],
-              0.12,
-              ['boolean', ['feature-state', 'hover'], false],
-              0.86,
-              ['==', ['get', 'code'], selectedWardCode],
-              0.84,
-              0.68,
-            ],
+            'fill-opacity': buildPopulationFillOpacityExpr(initialSelectedWardCode),
           },
         });
       } else {
@@ -209,7 +277,7 @@ export function WardPopulationLayer() {
           type: 'fill-extrusion',
           source: WARD_POPULATION_SOURCE_ID,
           paint: {
-            'fill-extrusion-color': activeColorExpr,
+            'fill-extrusion-color': getPopulationExtrusionColorExpr(metricMode, initialTheme),
             'fill-extrusion-height': activeHeightExpr,
             'fill-extrusion-base': 0,
             'fill-extrusion-opacity': 0.86,
@@ -222,22 +290,8 @@ export function WardPopulationLayer() {
         type: 'line',
         source: WARD_POPULATION_SOURCE_ID,
         paint: {
-          'line-color': [
-            'case',
-            ['==', ['get', 'code'], selectedWardCode],
-            '#4f46e5',
-            ['boolean', ['feature-state', 'hover'], false],
-            theme === 'dark' ? '#f8fafc' : '#0f172a',
-            theme === 'dark' ? '#475569' : '#64748b',
-          ],
-          'line-width': [
-            'case',
-            ['==', ['get', 'code'], selectedWardCode],
-            2.8,
-            ['boolean', ['feature-state', 'hover'], false],
-            2.0,
-            0.9,
-          ],
+          'line-color': buildPopulationOutlineColorExpr(initialSelectedWardCode, initialTheme),
+          'line-width': buildPopulationOutlineWidthExpr(initialSelectedWardCode),
         },
       });
 
@@ -324,21 +378,21 @@ export function WardPopulationLayer() {
             : noData;
 
         const html = `
-          <div style="min-width:190px;font-family:system-ui,sans-serif;font-size:12px;color:#0f172a;line-height:1.4;">
-            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding-bottom:4px;margin-bottom:5px;border-bottom:1px solid #e2e8f0;">
-              <strong style="font-size:12px;color:#0f172a;">${escapeHtml(props.name)}</strong>
-              <span style="font-family:monospace;font-size:10px;color:#64748b;">${escapeHtml(props.code)}</span>
+          <div class="gis-popup-card">
+            <div class="gis-popup-header">
+              <strong class="gis-popup-title" style="margin:0;">${escapeHtml(props.name)}</strong>
+              <span class="gis-popup-muted" style="font-family:monospace;">${escapeHtml(props.code)}</span>
             </div>
-            <div style="display:flex;justify-content:space-between;gap:12px;font-size:11px;">
-              <span style="color:#64748b;">${popLabel}:</span>
-              <strong style="color:#0f172a;">${escapeHtml(popText)}</strong>
+            <div class="gis-popup-row">
+              <span class="gis-popup-muted">${popLabel}:</span>
+              <strong>${escapeHtml(popText)}</strong>
             </div>
-            <div style="display:flex;justify-content:space-between;gap:12px;font-size:11px;margin-top:2px;">
-              <span style="color:#64748b;">${densLabel}:</span>
+            <div class="gis-popup-row">
+              <span class="gis-popup-muted">${densLabel}:</span>
               <strong style="color:#ea580c;">${escapeHtml(densText)}</strong>
             </div>
-            <div style="display:flex;justify-content:space-between;gap:12px;font-size:11px;margin-top:2px;">
-              <span style="color:#64748b;">${urbLabel}:</span>
+            <div class="gis-popup-row">
+              <span class="gis-popup-muted">${urbLabel}:</span>
               <strong style="color:#059669;">${escapeHtml(urbText)}</strong>
             </div>
           </div>
@@ -348,6 +402,7 @@ export function WardPopulationLayer() {
           popupRef.current = new wemapgl.Popup({
             closeButton: false,
             closeOnClick: false,
+            className: 'gis-map-popup gis-map-popup-hover',
             maxWidth: '260px',
             offset: 12,
           });
@@ -433,9 +488,6 @@ export function WardPopulationLayer() {
       joinedGeoJson,
       renderMode,
       metricMode,
-      theme,
-      language,
-      selectedWardCode,
       setSelectedEntity,
       fitBounds,
     ],
