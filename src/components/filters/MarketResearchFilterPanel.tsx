@@ -444,7 +444,7 @@ export function MarketResearchFilterPanel() {
                 <input
                   type="range"
                   min={0}
-                  max={10000}
+                  max={14000}
                   step={100}
                   value={filters.minDensity ?? 0}
                   onChange={(e) => handleDensityChange(e.target.value)}

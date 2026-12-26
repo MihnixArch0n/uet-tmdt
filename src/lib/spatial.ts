@@ -409,6 +409,20 @@ function computeRingPopulations(
   return result;
 }
 
+const EARTH_RADIUS_KM = 6371.0088;
+const DEG_TO_RAD = Math.PI / 180;
+
+function haversineKm(lng1: number, lat1: number, lng2: number, lat2: number): number {
+  const dLat = (lat2 - lat1) * DEG_TO_RAD;
+  const dLng = (lng2 - lng1) * DEG_TO_RAD;
+  const rLat1 = lat1 * DEG_TO_RAD;
+  const rLat2 = lat2 * DEG_TO_RAD;
+  const sinDLat = Math.sin(dLat * 0.5);
+  const sinDLng = Math.sin(dLng * 0.5);
+  const h = sinDLat * sinDLat + Math.cos(rLat1) * Math.cos(rLat2) * sinDLng * sinDLng;
+  return 2 * EARTH_RADIUS_KM * Math.asin(Math.min(1, Math.sqrt(h)));
+}
+
 function accumulateRoadMetricsByRing(
   centerPt: ReturnType<typeof turf.point>,
   roadsGeoJson: RoadCollection | null,
@@ -430,12 +444,42 @@ function accumulateRoadMetricsByRing(
   }
 
   const MAX_SUBSEG_KM = 0.15;
+  const centerLng = centerPt.geometry.coordinates[0];
+  const centerLat = centerPt.geometry.coordinates[1];
+  const padDeg = 0.035; // ~3.8 km buffer in degrees for fast pure-JS bbox rejection
+  const minLngBound = centerLng - padDeg;
+  const maxLngBound = centerLng + padDeg;
+  const minLatBound = centerLat - padDeg;
+  const maxLatBound = centerLat + padDeg;
 
   for (let fi = 0; fi < roadsGeoJson.features.length; fi++) {
     const feature = roadsGeoJson.features[fi];
     if (feature.geometry?.type !== 'LineString') continue;
     const coords = feature.geometry.coordinates;
     if (!Array.isArray(coords) || coords.length < 2) continue;
+
+    let roadMinLng = Infinity;
+    let roadMaxLng = -Infinity;
+    let roadMinLat = Infinity;
+    let roadMaxLat = -Infinity;
+    for (let i = 0; i < coords.length; i++) {
+      const c = coords[i];
+      if (!Array.isArray(c) || c.length < 2) continue;
+      const lng = c[0];
+      const lat = c[1];
+      if (lng < roadMinLng) roadMinLng = lng;
+      if (lng > roadMaxLng) roadMaxLng = lng;
+      if (lat < roadMinLat) roadMinLat = lat;
+      if (lat > roadMaxLat) roadMaxLat = lat;
+    }
+    if (
+      roadMaxLng < minLngBound ||
+      roadMinLng > maxLngBound ||
+      roadMaxLat < minLatBound ||
+      roadMinLat > maxLatBound
+    ) {
+      continue;
+    }
 
     const roadId = feature.properties?.id ?? `road-${fi}`;
 
@@ -445,9 +489,9 @@ function accumulateRoadMetricsByRing(
       if (!isValidLngLat(a) || !isValidLngLat(b)) continue;
 
       // Quick reject: if both vertices are way outside 3km + segment length, skip fine sampling
-      const dA = turf.distance(centerPt, a, { units: 'kilometers' });
-      const dB = turf.distance(centerPt, b, { units: 'kilometers' });
-      const segLen = turf.distance(a, b, { units: 'kilometers' });
+      const dA = haversineKm(centerLng, centerLat, a[0], a[1]);
+      const dB = haversineKm(centerLng, centerLat, b[0], b[1]);
+      const segLen = haversineKm(a[0], a[1], b[0], b[1]);
       if (segLen <= 0) continue;
       if (dA > 3 + segLen && dB > 3 + segLen) continue;
 
@@ -458,9 +502,7 @@ function accumulateRoadMetricsByRing(
         const t = (s + 0.5) / steps;
         const midLng = a[0] + (b[0] - a[0]) * t;
         const midLat = a[1] + (b[1] - a[1]) * t;
-        const midDist = turf.distance(centerPt, [midLng, midLat], {
-          units: 'kilometers',
-        });
+        const midDist = haversineKm(centerLng, centerLat, midLng, midLat);
         const ring = assignPoiRing(midDist);
         if (ring === null) continue;
 

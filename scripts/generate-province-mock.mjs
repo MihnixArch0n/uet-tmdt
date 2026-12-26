@@ -647,164 +647,245 @@ function pickWeightedWard() {
   return wardFeatures[0];
 }
 
-// 3. Generate ward_demographics.json (official GSO 2025 province baseline for Hue 46)
-const gsoProvince = loadGsoProvinceDemographics(provinceCode);
-const targetProvincePop = gsoProvince
-  ? gsoProvince.population
-  : provinceCode === '22'
-    ? 1430000
-    : Math.round(wardFeatures.length * 26500);
-const rawWardPops = wardFeatures.map((wf, idx) => {
-  const base = (urbanWeights[idx] / totalWeight) * targetProvincePop;
-  return Math.max(2200, Math.round(base));
-});
-const popSumRaw = rawWardPops.reduce((a, b) => a + b, 0);
-const scalePop = targetProvincePop / popSumRaw;
+// 3. Load official ward_demographics.json if present, otherwise generate mock (official GSO 2025 province baseline for Hue 46)
+const officialDemoCandidates = [
+  `/home/hplab/nocow/proj_clones/web/data/layer5/ward_demographics_${provinceCode}_official.json`,
+  ...(provinceCode === '46'
+    ? ['/home/hplab/nocow/proj_clones/web/data/layer5/ward_demographics_hue_official.json']
+    : []),
+];
+const officialDemoPath = officialDemoCandidates.find((p) => fs.existsSync(p));
+const wardByCode = new Map(wardFeatures.map((wf) => [wf.properties.code, wf]));
 
-let runningWardPop = 0;
-const wardDemoRecords = wardFeatures.map((wf, idx) => {
-  let pop;
-  if (idx === wardFeatures.length - 1) {
-    pop = Math.max(1500, targetProvincePop - runningWardPop);
-  } else {
-    pop = Math.max(1500, Math.round(rawWardPops[idx] * scalePop));
-    runningWardPop += pop;
+let wardDemographicsJson = [];
+let usedOfficialDemographics = false;
+let officialDemoRaw = null;
+let totalPopActual = 0;
+
+if (officialDemoPath) {
+  officialDemoRaw = fs.readFileSync(officialDemoPath, 'utf8');
+  const parsed = JSON.parse(officialDemoRaw);
+  if (!Array.isArray(parsed) || parsed.length !== wardFeatures.length + 1) {
+    throw new Error(
+      `Invalid official demographics array at ${officialDemoPath} (expected ${wardFeatures.length + 1} rows)`,
+    );
   }
-  const areaKm2 = wf.properties.areaKm2 > 0 ? wf.properties.areaKm2 : 1;
-  const density = Number((pop / areaKm2).toFixed(1));
-  const avgHouseholdSize = randFloat(3.1, 3.9, 2);
-  const households = Math.round(pop / avgHouseholdSize);
-  const male = randFloat(48.5, 51.3, 1);
-  const female = Number((100 - male).toFixed(1));
-  const under18 = randFloat(21.0, 27.5, 1);
-  const genZ = randFloat(11.5, 16.5, 1);
-  const workingAge = randFloat(31.0, 38.5, 1);
-  const above45 = Number((100 - under18 - genZ - workingAge).toFixed(1));
-  const isWard = wf.properties.unitType === 'Phường';
-  const urbanizationRate = isWard
-    ? randFloat(74, 96, 1)
-    : wf.properties.unitType === 'Đặc khu'
-      ? randFloat(38, 68, 1)
-      : randFloat(12, 36, 1);
-  const avgMonthlyIncome = isWard
-    ? Math.round(randInt(54, 88) * 100000)
-    : wf.properties.unitType === 'Đặc khu'
-      ? Math.round(randInt(46, 72) * 100000)
-      : Math.round(randInt(32, 54) * 100000);
-
-  return {
-    code: wf.properties.code,
-    name: wf.properties.name,
-    level: 'ward',
-    areaKm2: wf.properties.areaKm2,
-    population: pop,
-    density,
-    households,
-    genderRatio: { male, female },
-    ageGroups: { under18, genZ, workingAge, above45 },
-    urbanizationRate,
-    avgMonthlyIncome,
-    dataSource: 'mock',
-  };
-});
-
-const totalPopActual = wardDemoRecords.reduce((s, r) => s + r.population, 0);
-const totalHouseholdsActual = wardDemoRecords.reduce((s, r) => s + r.households, 0);
-const weightedAvg = (getter) =>
-  Number(
-    (
-      wardDemoRecords.reduce((s, r) => s + getter(r) * r.population, 0) /
-      totalPopActual
-    ).toFixed(1),
+  const provRows = parsed.filter((r) => r?.level === 'province');
+  const wardRows = parsed.filter((r) => r?.level === 'ward');
+  if (provRows.length !== 1 || provRows[0].code !== provinceCode) {
+    throw new Error(`Invalid official province demographics header at ${officialDemoPath}`);
+  }
+  if (wardRows.length !== wardFeatures.length) {
+    throw new Error(
+      `Official demographics ward parity mismatch at ${officialDemoPath} (${wardRows.length} vs ${wardFeatures.length})`,
+    );
+  }
+  for (const r of wardRows) {
+    if (!wardByCode.has(String(r.code ?? ''))) {
+      throw new Error(`Official demographic ward code ${r.code} missing in wards.geojson`);
+    }
+  }
+  wardDemographicsJson = parsed;
+  totalPopActual = wardRows.reduce((s, r) => s + (r.population ?? 0), 0);
+  usedOfficialDemographics = true;
+  console.log(
+    `  Loaded ${wardDemographicsJson.length} official demographics records from ${officialDemoPath} (skipped mock generation)`,
   );
-const provMale = gsoProvince ? gsoProvince.genderRatio.male : weightedAvg((r) => r.genderRatio.male);
-const provFemale = gsoProvince ? gsoProvince.genderRatio.female : Number((100 - provMale).toFixed(1));
-const provUnder18 = weightedAvg((r) => r.ageGroups.under18);
-const provGenZ = weightedAvg((r) => r.ageGroups.genZ);
-const provWorking = weightedAvg((r) => r.ageGroups.workingAge);
-
-const provinceDemoRecord = {
-  code: provinceCode,
-  name: provinceName,
-  level: 'province',
-  areaKm2: gsoProvince ? gsoProvince.areaKm2 : provinceAreaKm2,
-  population: totalPopActual,
-  density: gsoProvince
-    ? gsoProvince.density
-    : Number((totalPopActual / provinceAreaKm2).toFixed(1)),
-  households: totalHouseholdsActual,
-  genderRatio: { male: provMale, female: provFemale },
-  ageGroups: {
-    under18: provUnder18,
-    genZ: provGenZ,
-    workingAge: provWorking,
-    above45: Number((100 - provUnder18 - provGenZ - provWorking).toFixed(1)),
-  },
-  urbanizationRate: gsoProvince ? gsoProvince.urbanizationRate : weightedAvg((r) => r.urbanizationRate),
-  avgMonthlyIncome: gsoProvince
-    ? gsoProvince.avgMonthlyIncome
-    : Math.round(
-        wardDemoRecords.reduce((s, r) => s + (r.avgMonthlyIncome ?? 0) * r.population, 0) /
-          totalPopActual,
-      ),
-  dataSource: gsoProvince ? 'official' : 'mock',
-};
-
-const wardDemographicsJson = [provinceDemoRecord, ...wardDemoRecords];
-
-// 4. Generate roads.geojson (260 LineString segments)
-const roadFeatures = [];
-let roadSeq = 1;
-const totalRoads = 260;
-
-for (let i = 0; i < totalRoads; i++) {
-  const wf = i < wardFeatures.length ? wardFeatures[i] : pickWeightedWard();
-  const roadClassRoll = rng();
-  const roadClass =
-    i === 0 ? 'arterial' : roadClassRoll < 0.22 ? 'arterial' : roadClassRoll < 0.65 ? 'street' : 'alley';
-  const start = getSafePointInWard(wf);
-  const segCount = roadClass === 'arterial' ? randInt(3, 5) : roadClass === 'street' ? randInt(2, 4) : 2;
-  const stepKm = roadClass === 'arterial' ? randFloat(0.7, 1.8, 2) : roadClass === 'street' ? randFloat(0.3, 0.8, 2) : randFloat(0.12, 0.35, 2);
-
-  let bearing = rng() * 360;
-  const coords = [start];
-  let curr = start;
-  for (let s = 0; s < segCount; s++) {
-    bearing += randFloat(-28, 28, 1);
-    const dest = turf.destination(turf.point(curr), stepKm, bearing, { units: 'kilometers' }).geometry.coordinates;
-    const rounded = [roundCoord(dest[0]), roundCoord(dest[1])];
-    coords.push(rounded);
-    curr = rounded;
-  }
-
-  const line = turf.lineString(coords);
-  const lengthKm = Number(turf.length(line, { units: 'kilometers' }).toFixed(2));
-  const lanes = roadClass === 'arterial' ? pick([4, 6]) : roadClass === 'street' ? pick([2, 4]) : pick([1, 2]);
-  const surface = roadClass === 'arterial' ? 'asphalt' : roadClass === 'street' ? pick(['asphalt', 'concrete']) : pick(['concrete', 'asphalt']);
-  const baseName = i === 0 ? ROAD_TEMPLATES.arterial[0] : pick(ROAD_TEMPLATES[roadClass]);
-  const name =
-    roadClass === 'alley'
-      ? `${baseName} - ${wf.properties.name}`
-      : `${baseName}${i !== 0 && rng() > 0.65 ? ` (${wf.properties.name})` : ''}`;
-
-  roadFeatures.push({
-    type: 'Feature',
-    geometry: {
-      type: 'LineString',
-      coordinates: coords,
-    },
-    properties: {
-      id: `road-${provinceCode}-${String(roadSeq++).padStart(4, '0')}`,
-      name,
-      roadClass,
-      wardCode: wf.properties.code,
-      wardName: wf.properties.name,
-      lengthKm,
-      lanes,
-      surface,
-      dataSource: 'mock',
-    },
+} else {
+  const gsoProvince = loadGsoProvinceDemographics(provinceCode);
+  const targetProvincePop = gsoProvince
+    ? gsoProvince.population
+    : provinceCode === '22'
+      ? 1430000
+      : Math.round(wardFeatures.length * 26500);
+  const rawWardPops = wardFeatures.map((wf, idx) => {
+    const base = (urbanWeights[idx] / totalWeight) * targetProvincePop;
+    return Math.max(2200, Math.round(base));
   });
+  const popSumRaw = rawWardPops.reduce((a, b) => a + b, 0);
+  const scalePop = targetProvincePop / popSumRaw;
+
+  let runningWardPop = 0;
+  const wardDemoRecords = wardFeatures.map((wf, idx) => {
+    let pop;
+    if (idx === wardFeatures.length - 1) {
+      pop = Math.max(1500, targetProvincePop - runningWardPop);
+    } else {
+      pop = Math.max(1500, Math.round(rawWardPops[idx] * scalePop));
+      runningWardPop += pop;
+    }
+    const areaKm2 = wf.properties.areaKm2 > 0 ? wf.properties.areaKm2 : 1;
+    const density = Number((pop / areaKm2).toFixed(1));
+    const avgHouseholdSize = randFloat(3.1, 3.9, 2);
+    const households = Math.round(pop / avgHouseholdSize);
+    const male = randFloat(48.5, 51.3, 1);
+    const female = Number((100 - male).toFixed(1));
+    const under18 = randFloat(21.0, 27.5, 1);
+    const genZ = randFloat(11.5, 16.5, 1);
+    const workingAge = randFloat(31.0, 38.5, 1);
+    const above45 = Number((100 - under18 - genZ - workingAge).toFixed(1));
+    const isWard = wf.properties.unitType === 'Phường';
+    const urbanizationRate = isWard
+      ? randFloat(74, 96, 1)
+      : wf.properties.unitType === 'Đặc khu'
+        ? randFloat(38, 68, 1)
+        : randFloat(12, 36, 1);
+    const avgMonthlyIncome = isWard
+      ? Math.round(randInt(54, 88) * 100000)
+      : wf.properties.unitType === 'Đặc khu'
+        ? Math.round(randInt(46, 72) * 100000)
+        : Math.round(randInt(32, 54) * 100000);
+
+    return {
+      code: wf.properties.code,
+      name: wf.properties.name,
+      level: 'ward',
+      areaKm2: wf.properties.areaKm2,
+      population: pop,
+      density,
+      households,
+      genderRatio: { male, female },
+      ageGroups: { under18, genZ, workingAge, above45 },
+      urbanizationRate,
+      avgMonthlyIncome,
+      dataSource: 'mock',
+    };
+  });
+
+  totalPopActual = wardDemoRecords.reduce((s, r) => s + r.population, 0);
+  const totalHouseholdsActual = wardDemoRecords.reduce((s, r) => s + r.households, 0);
+  const weightedAvg = (getter) =>
+    Number(
+      (
+        wardDemoRecords.reduce((s, r) => s + getter(r) * r.population, 0) /
+        totalPopActual
+      ).toFixed(1),
+    );
+  const provMale = gsoProvince ? gsoProvince.genderRatio.male : weightedAvg((r) => r.genderRatio.male);
+  const provFemale = gsoProvince ? gsoProvince.genderRatio.female : Number((100 - provMale).toFixed(1));
+  const provUnder18 = weightedAvg((r) => r.ageGroups.under18);
+  const provGenZ = weightedAvg((r) => r.ageGroups.genZ);
+  const provWorking = weightedAvg((r) => r.ageGroups.workingAge);
+
+  const provinceDemoRecord = {
+    code: provinceCode,
+    name: provinceName,
+    level: 'province',
+    areaKm2: gsoProvince ? gsoProvince.areaKm2 : provinceAreaKm2,
+    population: totalPopActual,
+    density: gsoProvince
+      ? gsoProvince.density
+      : Number((totalPopActual / provinceAreaKm2).toFixed(1)),
+    households: totalHouseholdsActual,
+    genderRatio: { male: provMale, female: provFemale },
+    ageGroups: {
+      under18: provUnder18,
+      genZ: provGenZ,
+      workingAge: provWorking,
+      above45: Number((100 - provUnder18 - provGenZ - provWorking).toFixed(1)),
+    },
+    urbanizationRate: gsoProvince ? gsoProvince.urbanizationRate : weightedAvg((r) => r.urbanizationRate),
+    avgMonthlyIncome: gsoProvince
+      ? gsoProvince.avgMonthlyIncome
+      : Math.round(
+          wardDemoRecords.reduce((s, r) => s + (r.avgMonthlyIncome ?? 0) * r.population, 0) /
+            totalPopActual,
+        ),
+    dataSource: gsoProvince ? 'official' : 'mock',
+  };
+
+  wardDemographicsJson = [provinceDemoRecord, ...wardDemoRecords];
+}
+
+// 4. Load official roads.geojson if present, otherwise generate 260 mock LineString segments
+const officialRoadCandidates = [
+  `/home/hplab/nocow/proj_clones/web/data/layer3/roads_${provinceCode}_official.geojson`,
+  ...(provinceCode === '46'
+    ? ['/home/hplab/nocow/proj_clones/web/data/layer3/roads_hue_official.geojson']
+    : []),
+];
+const officialRoadsPath = officialRoadCandidates.find((p) => fs.existsSync(p));
+
+let roadFeatures = [];
+let usedOfficialRoads = false;
+let officialRoadsRaw = null;
+if (officialRoadsPath) {
+  officialRoadsRaw = fs.readFileSync(officialRoadsPath, 'utf8');
+  const officialFc = JSON.parse(officialRoadsRaw);
+  if (officialFc?.type !== 'FeatureCollection' || !Array.isArray(officialFc.features)) {
+    throw new Error(`Invalid official roads GeoJSON at ${officialRoadsPath}`);
+  }
+  for (const rf of officialFc.features) {
+    const p = rf?.properties || {};
+    if (
+      rf?.geometry?.type !== 'LineString' ||
+      !Array.isArray(rf.geometry.coordinates) ||
+      rf.geometry.coordinates.length < 2
+    ) {
+      throw new Error(`Invalid official road geometry for ${p.id ?? 'unknown'}`);
+    }
+    if (!wardByCode.has(String(p.wardCode ?? ''))) {
+      throw new Error(`Official road ${p.id ?? 'unknown'} references unknown wardCode ${p.wardCode}`);
+    }
+    roadFeatures.push(rf);
+  }
+  usedOfficialRoads = true;
+  console.log(
+    `  Loaded ${roadFeatures.length} official roads from ${officialRoadsPath} (skipped mock generation)`,
+  );
+} else {
+  let roadSeq = 1;
+  const totalRoads = 260;
+
+  for (let i = 0; i < totalRoads; i++) {
+    const wf = i < wardFeatures.length ? wardFeatures[i] : pickWeightedWard();
+    const roadClassRoll = rng();
+    const roadClass =
+      i === 0 ? 'arterial' : roadClassRoll < 0.22 ? 'arterial' : roadClassRoll < 0.65 ? 'street' : 'alley';
+    const start = getSafePointInWard(wf);
+    const segCount = roadClass === 'arterial' ? randInt(3, 5) : roadClass === 'street' ? randInt(2, 4) : 2;
+    const stepKm = roadClass === 'arterial' ? randFloat(0.7, 1.8, 2) : roadClass === 'street' ? randFloat(0.3, 0.8, 2) : randFloat(0.12, 0.35, 2);
+
+    let bearing = rng() * 360;
+    const coords = [start];
+    let curr = start;
+    for (let s = 0; s < segCount; s++) {
+      bearing += randFloat(-28, 28, 1);
+      const dest = turf.destination(turf.point(curr), stepKm, bearing, { units: 'kilometers' }).geometry.coordinates;
+      const rounded = [roundCoord(dest[0]), roundCoord(dest[1])];
+      coords.push(rounded);
+      curr = rounded;
+    }
+
+    const line = turf.lineString(coords);
+    const lengthKm = Number(turf.length(line, { units: 'kilometers' }).toFixed(2));
+    const lanes = roadClass === 'arterial' ? pick([4, 6]) : roadClass === 'street' ? pick([2, 4]) : pick([1, 2]);
+    const surface = roadClass === 'arterial' ? 'asphalt' : roadClass === 'street' ? pick(['asphalt', 'concrete']) : pick(['concrete', 'asphalt']);
+    const baseName = i === 0 ? ROAD_TEMPLATES.arterial[0] : pick(ROAD_TEMPLATES[roadClass]);
+    const name =
+      roadClass === 'alley'
+        ? `${baseName} - ${wf.properties.name}`
+        : `${baseName}${i !== 0 && rng() > 0.65 ? ` (${wf.properties.name})` : ''}`;
+
+    roadFeatures.push({
+      type: 'Feature',
+      geometry: {
+        type: 'LineString',
+        coordinates: coords,
+      },
+      properties: {
+        id: `road-${provinceCode}-${String(roadSeq++).padStart(4, '0')}`,
+        name,
+        roadClass,
+        wardCode: wf.properties.code,
+        wardName: wf.properties.name,
+        lengthKm,
+        lanes,
+        surface,
+        dataSource: 'mock',
+      },
+    });
+  }
 }
 
 const roadsGeoJson = {
@@ -812,71 +893,111 @@ const roadsGeoJson = {
   features: roadFeatures,
 };
 
-// 5. Generate pois.geojson (official OSM POIs from git history + 180 mock POIs)
-const oldPoisAll = readGitJson(`${FALLBACK_GIT_REF}:public/data/pois.geojson`);
-const oldProvincePois = oldPoisAll.features.filter((f) => f.properties?.regionCode === provinceCode);
-
-const mapOldPoiCategory = (cat) => {
-  if (cat === 'mall' || cat === 'supermarket') return 'retail';
-  return 'logistics';
-};
+// 5. Load official pois.geojson if present, otherwise generate official OSM POIs from git + 180 mock POIs
+const officialPoiCandidates = [
+  `/home/hplab/nocow/proj_clones/web/data/layer4/pois_${provinceCode}_official.geojson`,
+  ...(provinceCode === '46'
+    ? ['/home/hplab/nocow/proj_clones/web/data/layer4/pois_hue_official.geojson']
+    : []),
+];
+const officialPoisPath = officialPoiCandidates.find((p) => fs.existsSync(p));
 
 const poiFeatures = [];
-for (const rawPoi of oldProvincePois) {
-  const { ward, snappedCoords } = findContainingWard(rawPoi.geometry.coordinates, wardFeatures);
-  const newCat = mapOldPoiCategory(rawPoi.properties.category);
-  poiFeatures.push({
-    type: 'Feature',
-    geometry: {
-      type: 'Point',
-      coordinates: snappedCoords,
-    },
-    properties: {
-      id: String(rawPoi.properties.id),
-      name: String(rawPoi.properties.name),
-      category: newCat,
-      subCategory: String(rawPoi.properties.category),
-      ...(rawPoi.properties.brand ? { brand: String(rawPoi.properties.brand) } : {}),
-      address: `${ward.properties.name}, ${provinceName}`,
-      wardCode: ward.properties.code,
-      wardName: ward.properties.name,
-      regionCode: provinceCode,
-      dataSource: 'official',
-    },
-  });
-}
+let usedOfficialPois = false;
+let officialPoisRaw = null;
+if (officialPoisPath) {
+  officialPoisRaw = fs.readFileSync(officialPoisPath, 'utf8');
+  const officialFc = JSON.parse(officialPoisRaw);
+  if (officialFc?.type !== 'FeatureCollection' || !Array.isArray(officialFc.features)) {
+    throw new Error(`Invalid official POIs GeoJSON at ${officialPoisPath}`);
+  }
+  for (const pf of officialFc.features) {
+    const p = pf?.properties || {};
+    const coords = pf?.geometry?.coordinates;
+    if (
+      pf?.geometry?.type !== 'Point' ||
+      !Array.isArray(coords) ||
+      coords.length < 2 ||
+      !Number.isFinite(coords[0]) ||
+      !Number.isFinite(coords[1])
+    ) {
+      throw new Error(`Invalid official POI geometry for ${p.id ?? 'unknown'}`);
+    }
+    const wf = wardByCode.get(String(p.wardCode ?? ''));
+    if (!wf || !turf.booleanPointInPolygon(turf.point([coords[0], coords[1]]), wf)) {
+      throw new Error(`Official POI ${p.id ?? 'unknown'} outside assigned ward ${p.wardCode}`);
+    }
+    poiFeatures.push(pf);
+  }
+  usedOfficialPois = true;
+  console.log(
+    `  Loaded ${poiFeatures.length} official POIs from ${officialPoisPath} (skipped mock generation)`,
+  );
+} else {
+  const oldPoisAll = readGitJson(`${FALLBACK_GIT_REF}:public/data/pois.geojson`);
+  const oldProvincePois = oldPoisAll.features.filter((f) => f.properties?.regionCode === provinceCode);
 
-const mockPoiTarget = 180;
-const poiCategories = Object.keys(POI_CATALOG);
-let poiSeq = 1;
-for (let i = 0; i < mockPoiTarget; i++) {
-  const wf = pickWeightedWard();
-  const category = poiCategories[i % poiCategories.length];
-  const tpl = pick(POI_CATALOG[category]);
-  const baseName = pick(tpl.names);
-  const brand = pick(tpl.brands);
-  const coords = getSafePointInWard(wf);
-  const shortWard = wf.properties.name.replace(/^(Phường|Xã|Đặc khu)\s+/i, '');
+  const mapOldPoiCategory = (cat) => {
+    if (cat === 'mall' || cat === 'supermarket') return 'retail';
+    return 'logistics';
+  };
 
-  poiFeatures.push({
-    type: 'Feature',
-    geometry: {
-      type: 'Point',
-      coordinates: coords,
-    },
-    properties: {
-      id: `poi-mock-${provinceCode}-${String(poiSeq++).padStart(4, '0')}`,
-      name: `${baseName} ${shortWard}`,
-      category,
-      subCategory: tpl.sub,
-      ...(brand ? { brand } : {}),
-      address: `Số ${randInt(1, 240)}, ${wf.properties.name}, ${provinceName}`,
-      wardCode: wf.properties.code,
-      wardName: wf.properties.name,
-      regionCode: provinceCode,
-      dataSource: 'mock',
-    },
-  });
+  for (const rawPoi of oldProvincePois) {
+    const { ward, snappedCoords } = findContainingWard(rawPoi.geometry.coordinates, wardFeatures);
+    const newCat = mapOldPoiCategory(rawPoi.properties.category);
+    poiFeatures.push({
+      type: 'Feature',
+      geometry: {
+        type: 'Point',
+        coordinates: snappedCoords,
+      },
+      properties: {
+        id: String(rawPoi.properties.id),
+        name: String(rawPoi.properties.name),
+        category: newCat,
+        subCategory: String(rawPoi.properties.category),
+        ...(rawPoi.properties.brand ? { brand: String(rawPoi.properties.brand) } : {}),
+        address: `${ward.properties.name}, ${provinceName}`,
+        wardCode: ward.properties.code,
+        wardName: ward.properties.name,
+        regionCode: provinceCode,
+        dataSource: 'official',
+      },
+    });
+  }
+
+  const mockPoiTarget = 180;
+  const poiCategories = Object.keys(POI_CATALOG);
+  let poiSeq = 1;
+  for (let i = 0; i < mockPoiTarget; i++) {
+    const wf = pickWeightedWard();
+    const category = poiCategories[i % poiCategories.length];
+    const tpl = pick(POI_CATALOG[category]);
+    const baseName = pick(tpl.names);
+    const brand = pick(tpl.brands);
+    const coords = getSafePointInWard(wf);
+    const shortWard = wf.properties.name.replace(/^(Phường|Xã|Đặc khu)\s+/i, '');
+
+    poiFeatures.push({
+      type: 'Feature',
+      geometry: {
+        type: 'Point',
+        coordinates: coords,
+      },
+      properties: {
+        id: `poi-mock-${provinceCode}-${String(poiSeq++).padStart(4, '0')}`,
+        name: `${baseName} ${shortWard}`,
+        category,
+        subCategory: tpl.sub,
+        ...(brand ? { brand } : {}),
+        address: `Số ${randInt(1, 240)}, ${wf.properties.name}, ${provinceName}`,
+        wardCode: wf.properties.code,
+        wardName: wf.properties.name,
+        regionCode: provinceCode,
+        dataSource: 'mock',
+      },
+    });
+  }
 }
 
 const poisGeoJson = {
@@ -885,7 +1006,6 @@ const poisGeoJson = {
 };
 
 // 6. Load official companies.geojson if present, otherwise generate ~300 mock Point features
-const wardByCode = new Map(wardFeatures.map((wf) => [wf.properties.code, wf]));
 const officialCompanyCandidates = [
   `/home/hplab/nocow/proj_clones/web/data/layer6/companies_${provinceCode}_official.geojson`,
   ...(provinceCode === '46'
@@ -896,8 +1016,10 @@ const officialCompaniesPath = officialCompanyCandidates.find((p) => fs.existsSyn
 
 let companyFeatures = [];
 let usedOfficialCompanies = false;
+let officialCompaniesRaw = null;
 if (officialCompaniesPath) {
-  const officialFc = JSON.parse(fs.readFileSync(officialCompaniesPath, 'utf8'));
+  officialCompaniesRaw = fs.readFileSync(officialCompaniesPath, 'utf8');
+  const officialFc = JSON.parse(officialCompaniesRaw);
   if (officialFc?.type !== 'FeatureCollection' || !Array.isArray(officialFc.features)) {
     throw new Error(`Invalid official companies GeoJSON at ${officialCompaniesPath}`);
   }
@@ -1029,7 +1151,20 @@ for (const pf of poiFeatures) {
   });
 }
 
+const GENERIC_ROAD_NAME_RE =
+  /^(Đường nội bộ|Đường dân sinh|Kiệt không tên|Ngõ không tên|Tuyến trục chính|Tuyến nhánh|Hẻm không tên|Unnamed)/i;
+const roadSearchBest = new Map();
 for (const rf of roadFeatures) {
+  const p = rf.properties;
+  if (!p.name || GENERIC_ROAD_NAME_RE.test(String(p.name).trim())) continue;
+  const dedupKey = `${normalizeText(p.name)}|${p.wardCode}|${p.roadClass}`;
+  const prev = roadSearchBest.get(dedupKey);
+  if (!prev || (p.lengthKm ?? 0) > (prev.properties.lengthKm ?? 0)) {
+    roadSearchBest.set(dedupKey, rf);
+  }
+}
+
+for (const rf of roadSearchBest.values()) {
   const p = rf.properties;
   const midIdx = Math.floor(rf.geometry.coordinates.length / 2);
   const center = rf.geometry.coordinates[midIdx];
@@ -1080,22 +1215,31 @@ for (const cf of companyFeatures) {
 
 // ── Write Output Files ──────────────────────────────────────────────────────
 const outputs = [
-  ['province.geojson', provinceGeoJson],
-  ['wards.geojson', wardsGeoJson],
-  ['roads.geojson', roadsGeoJson],
-  ['pois.geojson', poisGeoJson],
-  ['ward_demographics.json', wardDemographicsJson],
-  ['companies.geojson', companiesGeoJson],
-  ['search_index.json', searchIndex],
+  ['province.geojson', provinceGeoJson, null],
+  ['wards.geojson', wardsGeoJson, null],
+  ['roads.geojson', roadsGeoJson, officialRoadsRaw],
+  ['pois.geojson', poisGeoJson, officialPoisRaw],
+  ['ward_demographics.json', wardDemographicsJson, officialDemoRaw],
+  ['companies.geojson', companiesGeoJson, officialCompaniesRaw],
+  ['search_index.json', searchIndex, null],
 ];
 
-for (const [filename, payload] of outputs) {
+for (const [filename, payload, rawOverride] of outputs) {
   const filePath = path.join(DATA_DIR, filename);
-  const content = JSON.stringify(payload);
+  const content = rawOverride ?? JSON.stringify(payload);
   fs.writeFileSync(filePath, content, 'utf8');
   const kb = (Buffer.byteLength(content, 'utf8') / 1024).toFixed(1);
-  console.log(`  ✓ ${filename.padEnd(24)} ${kb.padStart(7)} KB`);
+  console.log(`  ✓ ${filename.padEnd(24)} ${kb.padStart(7)} KB${rawOverride ? ' (official preserved)' : ''}`);
 }
+
+const officialPoiCount = poiFeatures.filter((f) => f.properties.dataSource === 'official').length;
+const mockPoiCount = poiFeatures.length - officialPoiCount;
+const officialRoadCount = roadFeatures.filter((f) => f.properties.dataSource === 'official').length;
+const mockRoadCount = roadFeatures.length - officialRoadCount;
+const officialCompanyCount = companyFeatures.filter((f) => f.properties.dataSource === 'official').length;
+const mockCompanyCount = companyFeatures.length - officialCompanyCount;
+const demoProvOfficial = wardDemographicsJson.find((d) => d.level === 'province')?.dataSource === 'official';
+const demoWardOfficialCount = demoWards.filter((d) => d.dataSource === 'official').length;
 
 if (writeConfig) {
   const configPath = path.join(ROOT, 'src', 'config', 'province.ts');
@@ -1131,9 +1275,11 @@ export const ACTIVE_PROVINCE: ProvinceConfig = {
 }
 
 console.log(
-  `\nValidation PASSED: ${wardFeatures.length}/${demoWards.length} wards | ` +
-    `${poiContained}/${poiFeatures.length} POIs inside ward (${oldProvincePois.length} official OSM + ${mockPoiTarget} mock) | ` +
-    `${companyContained}/${companyFeatures.length} companies inside ward (${usedOfficialCompanies ? 'official' : 'mock'}) | ` +
-    `${roadFeatures.length} roads | ${searchIndex.length} search entries | ` +
+  `\nValidation PASSED: ${wardFeatures.length}/${demoWards.length} wards ` +
+    `(demographics: ${demoProvOfficial ? 'official' : 'mock'} province, ${demoWardOfficialCount} official/${demoWards.length - demoWardOfficialCount} mock wards; usedOfficial=${usedOfficialDemographics}) | ` +
+    `${poiContained}/${poiFeatures.length} POIs inside ward (${officialPoiCount} official + ${mockPoiCount} mock; usedOfficial=${usedOfficialPois}) | ` +
+    `${companyContained}/${companyFeatures.length} companies inside ward (${officialCompanyCount} official + ${mockCompanyCount} mock; usedOfficial=${usedOfficialCompanies}) | ` +
+    `${roadFeatures.length} roads (${officialRoadCount} official + ${mockRoadCount} mock; usedOfficial=${usedOfficialRoads}) | ` +
+    `${searchIndex.length} search entries (${roadSearchBest.size} indexed roads) | ` +
     `Total pop: ${totalPopActual.toLocaleString('en-US')}`,
 );

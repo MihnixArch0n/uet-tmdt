@@ -225,11 +225,11 @@ export const translations: Record<Language, TranslationDictionary> = {
         },
         roads: {
           label: 'Mạng lưới giao thông',
-          description: 'Tuyến trục chính, đường phố và ngõ nhánh (dữ liệu mẫu)',
+          description: 'Tuyến trục chính, đường phố và ngõ nhánh chính thức từ OSM',
         },
         pois: {
           label: 'Điểm tiện ích & Logistics (POI)',
-          description: '47 điểm OSM chính thức + 180 điểm mẫu theo 6 nhóm ngành',
+          description: 'Điểm OSM & logistics/bán lẻ xác minh chính thức theo 6 nhóm ngành',
         },
         wardPopulation: {
           label: 'Mật độ & dân số phường/xã',
@@ -461,11 +461,11 @@ export const translations: Record<Language, TranslationDictionary> = {
         },
         roads: {
           label: 'Road Network',
-          description: 'Arterial, street, and alley segments (mock dataset)',
+          description: 'Official OSM arterial, street, and alley segments',
         },
         pois: {
           label: 'POIs & Logistics',
-          description: '47 official OSM POIs + 180 mock POIs across 6 categories',
+          description: 'Official OSM & verified logistics/retail POIs across 6 categories',
         },
         wardPopulation: {
           label: 'Ward Population',
