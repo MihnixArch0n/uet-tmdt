@@ -42,7 +42,7 @@ As a market analyst, I want to independently toggle and style 6 data layers insi
 
 ### User Story 3 — Unified Entity Search, Multi-Criteria Filtering & DetailDrawer (Priority: P1)
 
-As an analyst, I want to search across province, wards, roads, POIs, and companies using Vietnamese accented or unaccented queries, filter entities by ward/category/industry/employee band/road class/population/data source, and inspect any clicked entity in `DetailDrawer`.
+As an analyst, I want to search across province, wards, roads, POIs, and companies using Vietnamese accented or unaccented queries, filter entities by ward/category/industry/road class/population/density, and inspect any clicked entity in `DetailDrawer`.
 
 **Why this priority**: Enables rapid drill-down and structured exploration without legacy national EBI or Compare Mode clutter.
 
@@ -50,7 +50,7 @@ As an analyst, I want to search across province, wards, roads, POIs, and compani
 
 **Acceptance Scenarios**:
 1. **Given** `search_index.json` is loaded, **When** the user types an accented or unaccented query, **Then** Fuse.js returns categorized matches across `province | ward | company | poi | road` and clicking a result flies the camera and opens `DetailDrawer`.
-2. **Given** the user activates filters (e.g., `wardCode`, `poiCategories`, `companyIndustries`, `employeeBands`, `roadClasses`, `minPopulation`, `minDensity`, `dataSourceFilter`), **When** filters update, **Then** map features, `layerCounts`, and matching ward highlights update reactively.
+2. **Given** the user activates filters (e.g., `wardCode`, `poiCategories`, `companyIndustries`, `roadClasses`, `minPopulation`, `minDensity`), **When** filters update, **Then** map features, `layerCounts`, and matching ward highlights update reactively.
 3. **Given** the user clicks any map feature, **When** `selectedEntity` is set, **Then** `DetailDrawer` renders tailored metrics and Recharts visualizations for `province`, `ward`, `company`, `poi`, or `road` including its `official`/`mock` data source indicator.
 
 ---

@@ -226,18 +226,14 @@ export type CompanyFeature = GeoJsonFeature<GeoJsonPoint, CompanyProperties>;
 export type CompanyCollection = GeoJsonFeatureCollection<GeoJsonPoint, CompanyProperties>;
 
 // ── Filters, Counts & Selected Entity ───────────────────────────────────────
-export type DataSourceFilter = 'all' | DataSourceKind;
-
 export interface MarketResearchFilters {
   searchQuery: string;
   wardCode: string | null;
   poiCategories: PoiCategory[];
   companyIndustries: CompanyIndustry[];
-  employeeBands: CompanyEmployeeBand[];
   roadClasses: RoadClass[];
   minPopulation: number | null;
   minDensity: number | null;
-  dataSourceFilter: DataSourceFilter;
 }
 
 export const DEFAULT_MARKET_FILTERS: MarketResearchFilters = {
@@ -245,11 +241,9 @@ export const DEFAULT_MARKET_FILTERS: MarketResearchFilters = {
   wardCode: null,
   poiCategories: [],
   companyIndustries: [],
-  employeeBands: [],
   roadClasses: [],
   minPopulation: null,
   minDensity: null,
-  dataSourceFilter: 'all',
 };
 
 export interface LayerCounts {

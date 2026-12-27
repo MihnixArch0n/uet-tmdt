@@ -195,13 +195,9 @@ describe('marketData.ts — filters, normalization & summary aggregators', () =>
     assert.deepEqual([...byWardCode], ['01001']);
   });
 
-  it('filters roads, POIs, and companies by class/category/industry/band/dataSource', () => {
+  it('filters roads, POIs, and companies by class/category/industry/ward', () => {
     assert.equal(
       filterRoads(roads, { ...DEFAULT_MARKET_FILTERS, roadClasses: ['arterial'] }).features.length,
-      1,
-    );
-    assert.equal(
-      filterPois(pois, { ...DEFAULT_MARKET_FILTERS, dataSourceFilter: 'official' }).features.length,
       1,
     );
     assert.equal(
@@ -212,7 +208,6 @@ describe('marketData.ts — filters, normalization & summary aggregators', () =>
       filterCompanies(companies, {
         ...DEFAULT_MARKET_FILTERS,
         companyIndustries: ['logistics_port'],
-        employeeBands: ['large'],
       }).features.length,
       1,
     );
@@ -220,7 +215,7 @@ describe('marketData.ts — filters, normalization & summary aggregators', () =>
       filterCompanies(companies, {
         ...DEFAULT_MARKET_FILTERS,
         companyIndustries: ['logistics_port'],
-        employeeBands: ['micro'],
+        wardCode: '01002',
       }).features.length,
       0,
     );
@@ -276,14 +271,8 @@ describe('marketData.ts — filters, normalization & summary aggregators', () =>
       ],
     };
 
-    // No employeeBand filter -> keeps record with null employeeBand
+    // Keeps record with null employeeBand safely
     assert.equal(filterCompanies(officialCompanies, DEFAULT_MARKET_FILTERS).features.length, 1);
-    // Active employeeBand filter -> excludes record with null employeeBand
-    assert.equal(
-      filterCompanies(officialCompanies, { ...DEFAULT_MARKET_FILTERS, employeeBands: ['small'] })
-        .features.length,
-      0,
-    );
 
     const datasets = { province, wards, roads, pois, wardDemographics, companies: officialCompanies };
     const prov = computeProvinceSummary(datasets);

@@ -81,14 +81,14 @@ describe('useMapStore — 6-layer independent visibility & state', () => {
       wardCode: '06673',
       poiCategories: ['logistics', 'retail'],
       minDensity: 1500,
-      dataSourceFilter: 'official',
+      roadClasses: ['arterial'],
     });
 
     const filtered = useMapStore.getState().filters;
     assert.equal(filtered.wardCode, '06673');
     assert.deepEqual(filtered.poiCategories, ['logistics', 'retail']);
     assert.equal(filtered.minDensity, 1500);
-    assert.equal(filtered.dataSourceFilter, 'official');
+    assert.deepEqual(filtered.roadClasses, ['arterial']);
     assert.deepEqual(filtered.companyIndustries, []);
 
     useMapStore.getState().resetFilters();

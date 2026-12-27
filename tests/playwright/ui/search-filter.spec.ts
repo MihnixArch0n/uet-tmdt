@@ -60,18 +60,13 @@ test.describe('Local SearchBar & MarketResearchFilterPanel', () => {
     await dashboard.filterToggleButton.click();
     await expect(dashboard.filterPanel).toBeVisible();
 
-    // Filter to Mock only — all 6 official Huế layers should yield 0 POIs
-    await dashboard.filterPanel.getByRole('button', { name: /Mẫu|Mock/i }).click();
-    await page.waitForTimeout(300);
+    // Data source (mock) and employee band controls have been removed from the filter panel
     await expect(
-      dashboard.layerControlPanel.locator('label', { has: page.getByTestId('layer-toggle-pois') }),
-    ).toContainText(/\b0\b/, { timeout: 5_000 });
-
-    // Reset filters
-    await dashboard.filterPanel.getByRole('button', { name: /Đặt lại|Reset/i }).click();
-    await expect(dashboard.layerControlPanel).toContainText(countPattern(poisCount), {
-      timeout: 5_000,
-    });
+      dashboard.filterPanel.getByRole('button', { name: /Mẫu|Mock/i }),
+    ).toHaveCount(0);
+    await expect(
+      dashboard.filterPanel.getByText(/Nguồn dữ liệu|Data source|Quy mô nhân sự|Employee bands/i),
+    ).toHaveCount(0);
 
     // Filter to Logistics POI category and verify exact dynamic count
     await dashboard.filterPanel

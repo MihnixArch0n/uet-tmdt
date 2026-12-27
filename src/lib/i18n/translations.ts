@@ -86,11 +86,9 @@ export interface TranslationDictionary {
     allWards: string;
     poiCategories: string;
     companyIndustries: string;
-    employeeBands: string;
     roadClasses: string;
     minPopulation: string;
     minDensity: string;
-    dataSource: string;
   };
   drawer: {
     close: string;
@@ -378,11 +376,9 @@ export const translations: Record<Language, TranslationDictionary> = {
       allWards: 'Toàn bộ phường/xã',
       poiCategories: 'Nhóm POI',
       companyIndustries: 'Ngành nghề doanh nghiệp',
-      employeeBands: 'Quy mô nhân sự',
       roadClasses: 'Cấp đường giao thông',
       minPopulation: 'Dân số tối thiểu',
       minDensity: 'Mật độ tối thiểu (người/km²)',
-      dataSource: 'Nguồn dữ liệu',
     },
     drawer: {
       close: 'Đóng bảng chi tiết',
@@ -704,11 +700,9 @@ export const translations: Record<Language, TranslationDictionary> = {
       allWards: 'All wards',
       poiCategories: 'POI categories',
       companyIndustries: 'Company industries',
-      employeeBands: 'Employee bands',
       roadClasses: 'Road classes',
       minPopulation: 'Min population',
       minDensity: 'Min density (ppl/km²)',
-      dataSource: 'Data source',
     },
     drawer: {
       close: 'Close detail drawer',

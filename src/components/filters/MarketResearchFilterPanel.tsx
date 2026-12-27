@@ -4,12 +4,9 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, Filter, RotateCcw, SlidersHorizontal, X } from 'lucide-react';
 import {
   ALL_COMPANY_INDUSTRIES,
-  ALL_EMPLOYEE_BANDS,
   ALL_POI_CATEGORIES,
   ALL_ROAD_CLASSES,
-  type CompanyEmployeeBand,
   type CompanyIndustry,
-  type DataSourceFilter,
   type MarketResearchFilters,
   type PoiCategory,
   type RoadClass,
@@ -19,14 +16,12 @@ import { useTranslation } from '@/lib/i18n/useTranslation';
 import {
   COMPANY_INDUSTRY_COLORS,
   getCompanyIndustryLabel,
-  getEmployeeBandLabel,
   getPoiCategoryLabel,
   getRoadClassLabel,
   POI_CATEGORY_COLORS,
   ROAD_CLASS_COLORS,
 } from '@/lib/i18n/categoryTranslations';
 import { findWardByCode, listWardsSorted } from '@/lib/boundaries';
-import { loadCompanies } from '@/lib/marketData';
 import { cn } from '@/lib/utils';
 
 function toggleItem<T>(list: T[], item: T): T[] {
@@ -38,11 +33,9 @@ function countActiveFilters(filters: MarketResearchFilters): number {
   if (filters.wardCode) count += 1;
   if (filters.poiCategories.length > 0) count += filters.poiCategories.length;
   if (filters.companyIndustries.length > 0) count += filters.companyIndustries.length;
-  if (filters.employeeBands.length > 0) count += filters.employeeBands.length;
   if (filters.roadClasses.length > 0) count += filters.roadClasses.length;
   if (filters.minDensity !== null && filters.minDensity > 0) count += 1;
   if (filters.minPopulation !== null && filters.minPopulation > 0) count += 1;
-  if (filters.dataSourceFilter !== 'all') count += 1;
   return count;
 }
 
@@ -86,7 +79,6 @@ export function MarketResearchFilterTrigger() {
 
 export function MarketResearchFilterPanelDrawer() {
   const [wards, setWards] = useState<Array<{ code: string; name: string; unitType: string }>>([]);
-  const [bandCounts, setBandCounts] = useState<Record<CompanyEmployeeBand, number> | null>(null);
 
   const setActiveRightPanel = useMapStore((s) => s.setActiveRightPanel);
   const filters = useMapStore((s) => s.filters);
@@ -105,22 +97,6 @@ export function MarketResearchFilterPanelDrawer() {
         if (mounted) setWards(items);
       })
       .catch((err) => console.error('Failed to load ward list for filter panel:', err));
-    loadCompanies()
-      .then((collection) => {
-        if (!mounted) return;
-        const counts: Record<CompanyEmployeeBand, number> = {
-          micro: 0,
-          small: 0,
-          medium: 0,
-          large: 0,
-        };
-        for (const feature of collection.features) {
-          const band = feature.properties.employeeBand;
-          if (band) counts[band] = (counts[band] ?? 0) + 1;
-        }
-        setBandCounts(counts);
-      })
-      .catch((err) => console.error('Failed to load companies for employee band counts:', err));
     return () => {
       mounted = false;
     };
@@ -155,10 +131,6 @@ export function MarketResearchFilterPanelDrawer() {
     setFilters({ companyIndustries: toggleItem(filters.companyIndustries, industry) });
   };
 
-  const handleToggleBand = (band: CompanyEmployeeBand) => {
-    setFilters({ employeeBands: toggleItem(filters.employeeBands, band) });
-  };
-
   const handleToggleRoad = (roadClass: RoadClass) => {
     setFilters({ roadClasses: toggleItem(filters.roadClasses, roadClass) });
   };
@@ -176,24 +148,12 @@ export function MarketResearchFilterPanelDrawer() {
     }
   };
 
-  const totalWithEmployeeBand = useMemo(() => {
-    if (!bandCounts) return null;
-    return ALL_EMPLOYEE_BANDS.reduce((sum, band) => sum + (bandCounts[band] ?? 0), 0);
-  }, [bandCounts]);
-
-  const employeeBandsUnavailable = totalWithEmployeeBand === 0;
   const totalFilteredCount =
     (layerCounts.roads ?? 0) +
     (layerCounts.pois ?? 0) +
     (layerCounts.companies ?? 0) +
     (layerCounts.wardBoundaries ?? 0);
   const isEmptyFilteredResult = activeFilterCount > 0 && totalFilteredCount === 0;
-
-  const dataSourceOptions: Array<{ value: DataSourceFilter; label: string }> = [
-    { value: 'all', label: t.dataSource.all },
-    { value: 'official', label: t.dataSource.official },
-    { value: 'mock', label: t.dataSource.mock },
-  ];
 
   return (
     <div
@@ -251,13 +211,9 @@ export function MarketResearchFilterPanelDrawer() {
             <div className="flex items-start gap-2 min-w-0">
               <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
               <p className="text-[11px] leading-relaxed text-amber-900 dark:text-amber-200">
-                {filters.dataSourceFilter === 'mock'
-                  ? language === 'vi'
-                    ? 'Không có đối tượng khớp bộ lọc hiện tại — bộ dữ liệu chính thức có 0 bản ghi mẫu.'
-                    : 'No features match the active filters — official datasets contain 0 mock records.'
-                  : language === 'vi'
-                    ? 'Không có đối tượng khớp với tổ hợp bộ lọc hiện tại.'
-                    : 'No features match the current filter combination.'}
+                {language === 'vi'
+                  ? 'Không có đối tượng khớp với tổ hợp bộ lọc hiện tại.'
+                  : 'No features match the current filter combination.'}
               </p>
             </div>
             <button
@@ -294,35 +250,7 @@ export function MarketResearchFilterPanelDrawer() {
           </select>
         </section>
 
-        {/* 2. Data Source Filter */}
-        <section className="space-y-1.5">
-          <div className="font-semibold text-zinc-700 dark:text-zinc-300">
-            {t.filters.dataSource}
-          </div>
-          <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-zinc-100 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700">
-            {dataSourceOptions.map((opt) => {
-              const active = filters.dataSourceFilter === opt.value;
-              return (
-                <button
-                  key={opt.value}
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() => setFilters({ dataSourceFilter: opt.value })}
-                  className={cn(
-                    'py-1.5 px-2 rounded-lg text-[11px] font-semibold transition-all cursor-pointer truncate',
-                    active
-                      ? 'bg-white dark:bg-zinc-900 text-indigo-600 dark:text-indigo-400 shadow-xs'
-                      : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200',
-                  )}
-                >
-                  {opt.label}
-                </button>
-              );
-            })}
-          </div>
-        </section>
-
-        {/* 3. POI Category Multi-Select Chips */}
+        {/* 2. POI Category Multi-Select Chips */}
         <section className="space-y-1.5">
           <div className="flex items-center justify-between">
             <span className="font-semibold text-zinc-700 dark:text-zinc-300">
@@ -366,7 +294,7 @@ export function MarketResearchFilterPanelDrawer() {
           </div>
         </section>
 
-        {/* 4. Company Industry Multi-Select Chips */}
+        {/* 3. Company Industry Multi-Select Chips */}
         <section className="space-y-1.5">
           <div className="flex items-center justify-between">
             <span className="font-semibold text-zinc-700 dark:text-zinc-300">
@@ -410,50 +338,7 @@ export function MarketResearchFilterPanelDrawer() {
           </div>
         </section>
 
-        {/* 5. Employee Band Pills */}
-        <section className="space-y-1.5">
-          <div className="font-semibold text-zinc-700 dark:text-zinc-300">
-            {t.filters.employeeBands}
-          </div>
-          <div className="grid grid-cols-2 gap-1.5">
-            {ALL_EMPLOYEE_BANDS.map((band) => {
-              const active = filters.employeeBands.includes(band);
-              const unavailableHint =
-                language === 'vi'
-                  ? 'Dữ liệu đăng ký thuế chính thức chưa công bố quy mô nhân sự'
-                  : 'Official tax registry does not publish headcount bands';
-              return (
-                <button
-                  key={band}
-                  type="button"
-                  disabled={employeeBandsUnavailable}
-                  aria-pressed={active}
-                  title={employeeBandsUnavailable ? unavailableHint : undefined}
-                  onClick={() => handleToggleBand(band)}
-                  className={cn(
-                    'px-2.5 py-1.5 rounded-xl border text-[11px] font-medium text-center transition-all',
-                    employeeBandsUnavailable
-                      ? 'opacity-50 cursor-not-allowed bg-zinc-100 dark:bg-zinc-800/40 text-zinc-400 dark:text-zinc-500 border-zinc-200 dark:border-zinc-800'
-                      : active
-                        ? 'bg-violet-600 text-white border-violet-600 cursor-pointer'
-                        : 'bg-zinc-50 dark:bg-zinc-800/70 text-zinc-700 dark:text-zinc-300 border-zinc-200 dark:border-zinc-700 hover:border-violet-400 cursor-pointer',
-                  )}
-                >
-                  {getEmployeeBandLabel(band, language)}
-                </button>
-              );
-            })}
-          </div>
-          {employeeBandsUnavailable && (
-            <p className="text-[11px] text-zinc-500 dark:text-zinc-400 leading-snug">
-              {language === 'vi'
-                ? 'Dữ liệu đăng ký thuế chính thức chưa công bố quy mô nhân sự'
-                : 'Official tax registry does not publish headcount bands'}
-            </p>
-          )}
-        </section>
-
-        {/* 6. Road Class Toggles */}
+        {/* 4. Road Class Toggles */}
         <section className="space-y-1.5">
           <div className="font-semibold text-zinc-700 dark:text-zinc-300">
             {t.filters.roadClasses}
@@ -486,7 +371,7 @@ export function MarketResearchFilterPanelDrawer() {
           </div>
         </section>
 
-        {/* 7. Minimum Population Density Slider & Input */}
+        {/* 5. Minimum Population Density Slider & Input */}
         <section className="space-y-2">
           <div className="flex items-center justify-between gap-2">
             <label

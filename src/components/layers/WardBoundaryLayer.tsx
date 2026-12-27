@@ -117,8 +117,7 @@ export function WardBoundaryLayer() {
     filters.wardCode ||
       filters.minPopulation !== null ||
       filters.minDensity !== null ||
-      filters.searchQuery.trim() ||
-      filters.dataSourceFilter !== 'all',
+      filters.searchQuery.trim(),
   );
 
   const matchingCodes = useMemo(() => {
