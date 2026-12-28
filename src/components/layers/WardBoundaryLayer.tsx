@@ -15,25 +15,83 @@ import type {
 } from '@/types/market';
 import {
   isMapAlive,
+  resolveMapTextFont,
   safeAddLayer,
   safeRemoveLayer,
   safeRemoveSource,
   safeSetGeoJsonData,
+  useWeMapContext,
   useWeMapStyleEffect,
 } from '../map/WeMapContext';
 
 const SOURCE_ID = 'ward-boundaries-source';
+const LABEL_SOURCE_ID = 'ward-boundaries-label-source';
 const FILL_LAYER_ID = 'ward-boundaries-fill';
 const LINE_LAYER_ID = 'ward-boundaries-line';
 const LABEL_LAYER_ID = 'ward-boundaries-label';
 
+function buildWardFillColorExpr(selectedCode: string): wemapgl.ExpressionSpecification {
+  return [
+    'case',
+    ['==', ['get', 'code'], selectedCode],
+    '#4f46e5',
+    ['boolean', ['feature-state', 'hover'], false],
+    '#6366f1',
+    '#3b82f6',
+  ];
+}
+
+function buildWardFillOpacityExpr(
+  selectedCode: string,
+  showWardPopulation: boolean,
+): number | wemapgl.ExpressionSpecification {
+  if (showWardPopulation) return 0;
+  return [
+    'case',
+    ['!=', ['get', 'matchesFilter'], true],
+    0.01,
+    ['==', ['get', 'code'], selectedCode],
+    0.16,
+    ['boolean', ['feature-state', 'hover'], false],
+    0.14,
+    0.03,
+  ];
+}
+
+function buildWardLineColorExpr(
+  selectedCode: string,
+  theme: 'light' | 'dark',
+): wemapgl.ExpressionSpecification {
+  const defaultStroke = theme === 'dark' ? '#64748b' : '#475569';
+  const hoverStroke = theme === 'dark' ? '#e2e8f0' : '#0f172a';
+  return [
+    'case',
+    ['==', ['get', 'code'], selectedCode],
+    '#4f46e5',
+    ['boolean', ['feature-state', 'hover'], false],
+    hoverStroke,
+    defaultStroke,
+  ];
+}
+
+function buildWardLineWidthExpr(selectedCode: string): wemapgl.ExpressionSpecification {
+  return [
+    'case',
+    ['==', ['get', 'code'], selectedCode],
+    2.6,
+    ['boolean', ['feature-state', 'hover'], false],
+    1.9,
+    1.0,
+  ];
+}
+
 export function WardBoundaryLayer() {
+  const { map, isLoaded, styleVersion } = useWeMapContext();
   const theme = useMapStore((s) => s.theme);
   const filters = useMapStore((s) => s.filters);
   const selectedEntity = useMapStore((s) => s.selectedEntity);
   const showWardPopulation = useMapStore((s) => s.layers.wardPopulation);
   const setSelectedEntity = useMapStore((s) => s.setSelectedEntity);
-  const fitBounds = useMapStore((s) => s.fitBounds);
   const setLayerCount = useMapStore((s) => s.setLayerCount);
 
   const [rawWards, setRawWards] = useState<WardBoundaryCollection | null>(null);
@@ -58,8 +116,7 @@ export function WardBoundaryLayer() {
     filters.wardCode ||
       filters.minPopulation !== null ||
       filters.minDensity !== null ||
-      filters.searchQuery.trim() ||
-      filters.dataSourceFilter !== 'all',
+      filters.searchQuery.trim(),
   );
 
   const matchingCodes = useMemo(() => {
@@ -99,42 +156,75 @@ export function WardBoundaryLayer() {
       ? selectedEntity.properties.wardCode
       : '';
 
+  useEffect(() => {
+    if (!map || !isLoaded || !isMapAlive(map)) return;
+    try {
+      if (map.getLayer(FILL_LAYER_ID)) {
+        map.setPaintProperty(FILL_LAYER_ID, 'fill-color', buildWardFillColorExpr(selectedWardCode));
+        map.setPaintProperty(
+          FILL_LAYER_ID,
+          'fill-opacity',
+          buildWardFillOpacityExpr(selectedWardCode, showWardPopulation),
+        );
+      }
+      if (map.getLayer(LINE_LAYER_ID)) {
+        map.setPaintProperty(
+          LINE_LAYER_ID,
+          'line-color',
+          buildWardLineColorExpr(selectedWardCode, theme),
+        );
+        map.setPaintProperty(LINE_LAYER_ID, 'line-width', buildWardLineWidthExpr(selectedWardCode));
+      }
+      if (map.getLayer(LABEL_LAYER_ID)) {
+        map.setPaintProperty(
+          LABEL_LAYER_ID,
+          'text-color',
+          theme === 'dark' ? '#cbd5e1' : '#334155',
+        );
+        map.setPaintProperty(
+          LABEL_LAYER_ID,
+          'text-halo-color',
+          theme === 'dark' ? '#0f172a' : '#ffffff',
+        );
+      }
+    } catch {
+      // Ignore transient errors during style transitions
+    }
+  }, [map, isLoaded, styleVersion, theme, selectedWardCode, showWardPopulation]);
+
   useWeMapStyleEffect(
     (map: wemapgl.Map) => {
       if (!indexedWards) return;
 
       safeSetGeoJsonData(map, SOURCE_ID, indexedWards);
+      // Keep symbol labels on a dedicated source so feature-state hover updates on
+      // SOURCE_ID never invalidate SymbolBucket paint state in wemap-gl-js.
+      safeSetGeoJsonData(map, LABEL_SOURCE_ID, indexedWards);
 
-      const defaultStroke = theme === 'dark' ? '#64748b' : '#475569';
-      const hoverStroke = theme === 'dark' ? '#e2e8f0' : '#0f172a';
-      const labelColor = theme === 'dark' ? '#cbd5e1' : '#334155';
-      const labelHalo = theme === 'dark' ? '#0f172a' : '#ffffff';
+      const state = useMapStore.getState();
+      const initialTheme = state.theme;
+      const initialShowWardPopulation = state.layers.wardPopulation;
+      const initialSelectedWardCode =
+        state.selectedEntity?.type === 'ward'
+          ? state.selectedEntity.code
+          : state.selectedEntity?.type === 'company' ||
+            state.selectedEntity?.type === 'poi' ||
+            state.selectedEntity?.type === 'road'
+          ? state.selectedEntity.properties.wardCode
+          : '';
+      const labelColor = initialTheme === 'dark' ? '#cbd5e1' : '#334155';
+      const labelHalo = initialTheme === 'dark' ? '#0f172a' : '#ffffff';
 
       safeAddLayer(map, {
         id: FILL_LAYER_ID,
         type: 'fill',
         source: SOURCE_ID,
         paint: {
-          'fill-color': [
-            'case',
-            ['==', ['get', 'code'], selectedWardCode],
-            '#4f46e5',
-            ['boolean', ['feature-state', 'hover'], false],
-            '#6366f1',
-            '#3b82f6',
-          ],
-          'fill-opacity': showWardPopulation
-            ? 0
-            : [
-                'case',
-                ['!=', ['get', 'matchesFilter'], true],
-                0.01,
-                ['==', ['get', 'code'], selectedWardCode],
-                0.16,
-                ['boolean', ['feature-state', 'hover'], false],
-                0.14,
-                0.03,
-              ],
+          'fill-color': buildWardFillColorExpr(initialSelectedWardCode),
+          'fill-opacity': buildWardFillOpacityExpr(
+            initialSelectedWardCode,
+            initialShowWardPopulation,
+          ),
         },
       });
 
@@ -146,22 +236,8 @@ export function WardBoundaryLayer() {
           'line-join': 'round',
         },
         paint: {
-          'line-color': [
-            'case',
-            ['==', ['get', 'code'], selectedWardCode],
-            '#4f46e5',
-            ['boolean', ['feature-state', 'hover'], false],
-            hoverStroke,
-            defaultStroke,
-          ],
-          'line-width': [
-            'case',
-            ['==', ['get', 'code'], selectedWardCode],
-            2.6,
-            ['boolean', ['feature-state', 'hover'], false],
-            1.9,
-            1.0,
-          ],
+          'line-color': buildWardLineColorExpr(initialSelectedWardCode, initialTheme),
+          'line-width': buildWardLineWidthExpr(initialSelectedWardCode),
           'line-opacity': [
             'case',
             ['!=', ['get', 'matchesFilter'], true],
@@ -174,11 +250,11 @@ export function WardBoundaryLayer() {
       safeAddLayer(map, {
         id: LABEL_LAYER_ID,
         type: 'symbol',
-        source: SOURCE_ID,
+        source: LABEL_SOURCE_ID,
         minzoom: 10.6,
         layout: {
           'text-field': ['get', 'name'],
-          'text-font': ['Open Sans Regular', 'Arial Unicode MS Regular'],
+          'text-font': resolveMapTextFont(map, 'regular'),
           'text-size': 11,
           'text-max-width': 8,
           'text-allow-overlap': false,
@@ -238,6 +314,7 @@ export function WardBoundaryLayer() {
 
       const onClick = (e: wemapgl.MapMouseEvent & { features?: wemapgl.GeoJSONFeature[] }) => {
         if (useMapStore.getState().isSiteSelectionActive) return;
+        if (useMapStore.getState().layers.wardPopulation) return;
 
         // Avoid intercepting clicks on higher-priority point/road layers
         const topLayers = [
@@ -270,24 +347,6 @@ export function WardBoundaryLayer() {
           ...(unitType ? { unitType } : {}),
           areaKm2,
         });
-
-        // Parse bbox safely (WeMap serializes nested arrays as JSON strings in queryRenderedFeatures)
-        let bbox: [number, number, number, number] | null = null;
-        if (Array.isArray(props.bbox) && props.bbox.length === 4) {
-          bbox = props.bbox as [number, number, number, number];
-        } else if (typeof props.bbox === 'string') {
-          try {
-            const parsed = JSON.parse(props.bbox);
-            if (Array.isArray(parsed) && parsed.length === 4) {
-              bbox = parsed as [number, number, number, number];
-            }
-          } catch {
-            // ignore
-          }
-        }
-        if (bbox) {
-          fitBounds(bbox, { duration: 750 });
-        }
       };
 
       map.on('mousemove', FILL_LAYER_ID, onMouseMove);
@@ -307,10 +366,11 @@ export function WardBoundaryLayer() {
         safeRemoveLayer(map, LABEL_LAYER_ID);
         safeRemoveLayer(map, LINE_LAYER_ID);
         safeRemoveLayer(map, FILL_LAYER_ID);
+        safeRemoveSource(map, LABEL_SOURCE_ID);
         safeRemoveSource(map, SOURCE_ID);
       };
     },
-    [indexedWards, theme, selectedWardCode, showWardPopulation, setSelectedEntity, fitBounds],
+    [indexedWards, setSelectedEntity],
   );
 
   return null;

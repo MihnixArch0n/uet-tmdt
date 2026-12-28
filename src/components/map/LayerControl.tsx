@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useRef } from 'react';
 import {
   Activity,
   Box,
@@ -45,7 +45,17 @@ const ALL_LAYER_KEYS: LayerKey[] = [
 ];
 
 export function LayerControl() {
-  const [isCollapsed, setIsCollapsed] = useState(false);
+  const isCollapsed = useMapStore((s) => s.isLayerControlCollapsed);
+  const setLayerControlCollapsed = useMapStore((s) => s.setLayerControlCollapsed);
+  const didInitCollapseRef = useRef(false);
+
+  useEffect(() => {
+    if (didInitCollapseRef.current) return;
+    didInitCollapseRef.current = true;
+    if (typeof window !== 'undefined' && window.innerWidth < 768) {
+      setLayerControlCollapsed(true);
+    }
+  }, [setLayerControlCollapsed]);
 
   const layers = useMapStore((s) => s.layers);
   const layerCounts = useMapStore((s) => s.layerCounts);
@@ -213,7 +223,7 @@ export function LayerControl() {
         </div>
         <button
           type="button"
-          onClick={() => setIsCollapsed((prev) => !prev)}
+          onClick={() => setLayerControlCollapsed(!isCollapsed)}
           aria-expanded={!isCollapsed}
           aria-label={collapseLabel}
           title={collapseLabel}
@@ -228,7 +238,7 @@ export function LayerControl() {
       </div>
 
       {!isCollapsed && (
-        <div className="space-y-2.5 mt-2 max-h-[calc(100vh-11rem)] overflow-y-auto pr-0.5">
+        <div className="space-y-2.5 mt-2 max-h-[calc(100vh-19rem)] overflow-y-auto pr-0.5">
           {/* Quick Actions */}
           <div className="flex items-center gap-1.5">
             <button

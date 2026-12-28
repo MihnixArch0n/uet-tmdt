@@ -37,12 +37,17 @@ interface SiteScoringStore {
     slot: SiteSlot,
     status: ReverseGeocodeStatus,
     text: string | null,
+    expectedCenter?: [number, number],
   ) => void;
   startCompareMode: () => void;
   exitCompareMode: () => void;
   setActiveCompareSlot: (slot: SiteSlot) => void;
   swapSites: () => void;
-  recomputeAllSites: (weights: Partial<SiteWeights>, locale?: 'vi' | 'en') => void;
+  recomputeAllSites: (
+    weights: Partial<SiteWeights>,
+    locale?: 'vi' | 'en',
+    preset?: SitePresetId,
+  ) => void;
   clearSiteAnalysis: () => void;
 }
 
@@ -93,7 +98,7 @@ function toSiteAnalysisSummary(
   };
 }
 
-export const useSiteScoringStore = create<SiteScoringStore>((set) => ({
+export const useSiteScoringStore = create<SiteScoringStore>((set, get) => ({
   weights: { ...DEFAULT_SITE_WEIGHTS },
   preset: 'default',
   detailedResult: null,
@@ -164,12 +169,30 @@ export const useSiteScoringStore = create<SiteScoringStore>((set) => ({
     }));
   },
 
-  setSlotAddress: (slot, status, text) =>
-    set(
-      slot === 'A'
+  setSlotAddress: (slot, status, text, expectedCenter) =>
+    set((state) => {
+      let targetSlot: SiteSlot = slot;
+      if (expectedCenter) {
+        const matchesCenter = (site: ConcentricSiteAnalysisResult | null) =>
+          Boolean(
+            site &&
+              site.center[0] === expectedCenter[0] &&
+              site.center[1] === expectedCenter[1],
+          );
+        const primarySite = slot === 'A' ? state.siteA : state.siteB;
+        if (!matchesCenter(primarySite)) {
+          const otherSlot: SiteSlot = slot === 'A' ? 'B' : 'A';
+          const otherSite = otherSlot === 'A' ? state.siteA : state.siteB;
+          if (!matchesCenter(otherSite)) {
+            return state;
+          }
+          targetSlot = otherSlot;
+        }
+      }
+      return targetSlot === 'A'
         ? { addressA: { status, text } }
-        : { addressB: { status, text } },
-    ),
+        : { addressB: { status, text } };
+    }),
 
   startCompareMode: () =>
     set((state) => ({
@@ -185,47 +208,48 @@ export const useSiteScoringStore = create<SiteScoringStore>((set) => ({
 
   setActiveCompareSlot: (activeCompareSlot) => set({ activeCompareSlot }),
 
-  swapSites: () =>
-    set((state) => {
-      const nextSiteA = state.siteB;
-      const nextSiteB = state.siteA;
-      useMapStore
-        .getState()
-        .setSiteAnalysisResult(
-          nextSiteA ? toSiteAnalysisSummary(nextSiteA) : null,
-        );
-      return {
-        siteA: nextSiteA,
-        siteB: nextSiteB,
-        detailedResult: nextSiteA,
-        addressA: state.addressB,
-        addressB: state.addressA,
-      };
-    }),
+  swapSites: () => {
+    const state = get();
+    const nextSiteA = state.siteB;
+    const nextSiteB = state.siteA;
+    set({
+      siteA: nextSiteA,
+      siteB: nextSiteB,
+      detailedResult: nextSiteA,
+      addressA: state.addressB,
+      addressB: state.addressA,
+    });
+    useMapStore
+      .getState()
+      .setSiteAnalysisResult(
+        nextSiteA ? toSiteAnalysisSummary(nextSiteA) : null,
+      );
+  },
 
-  recomputeAllSites: (weights, locale) =>
-    set((state) => {
-      const resolvedLocale = locale ?? useMapStore.getState().language;
-      const nextWeights = clampSiteWeights(state.weights, weights);
-      const nextSiteA = state.siteA
-        ? recomputeConcentricSiteScore(state.siteA, nextWeights, resolvedLocale)
-        : null;
-      const nextSiteB = state.siteB
-        ? recomputeConcentricSiteScore(state.siteB, nextWeights, resolvedLocale)
-        : null;
+  recomputeAllSites: (weights, locale, preset) => {
+    const state = get();
+    const resolvedLocale = locale ?? useMapStore.getState().language;
+    const nextWeights = clampSiteWeights(state.weights, weights);
+    const nextSiteA = state.siteA
+      ? recomputeConcentricSiteScore(state.siteA, nextWeights, resolvedLocale)
+      : null;
+    const nextSiteB = state.siteB
+      ? recomputeConcentricSiteScore(state.siteB, nextWeights, resolvedLocale)
+      : null;
 
-      useMapStore
-        .getState()
-        .setSiteAnalysisResult(
-          nextSiteA ? toSiteAnalysisSummary(nextSiteA) : null,
-        );
-
-      return {
-        siteA: nextSiteA,
-        siteB: nextSiteB,
-        detailedResult: nextSiteA,
-      };
-    }),
+    set({
+      weights: nextWeights,
+      ...(preset ? { preset } : {}),
+      siteA: nextSiteA,
+      siteB: nextSiteB,
+      detailedResult: nextSiteA,
+    });
+    useMapStore
+      .getState()
+      .setSiteAnalysisResult(
+        nextSiteA ? toSiteAnalysisSummary(nextSiteA) : null,
+      );
+  },
 
   clearSiteAnalysis: () => {
     useMapStore.getState().setSiteAnalysisResult(null);

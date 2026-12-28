@@ -18,6 +18,17 @@ import type {
   GeocodePrecision,
 } from '@/types/market';
 
+import {
+  isMapAlive,
+  resolveMapTextFont,
+  safeAddLayer,
+  safeRemoveLayer,
+  safeRemoveSource,
+  safeSetGeoJsonData,
+  useWeMapContext,
+  useWeMapStyleEffect,
+} from '../map/WeMapContext';
+
 const VALID_EMPLOYEE_BANDS = new Set<CompanyEmployeeBand>(['micro', 'small', 'medium', 'large']);
 const VALID_GEOCODE_PRECISIONS = new Set<GeocodePrecision>([
   'exact',
@@ -25,14 +36,6 @@ const VALID_GEOCODE_PRECISIONS = new Set<GeocodePrecision>([
   'industrial_zone',
   'ward',
 ]);
-import {
-  isMapAlive,
-  safeAddLayer,
-  safeRemoveLayer,
-  safeRemoveSource,
-  safeSetGeoJsonData,
-  useWeMapStyleEffect,
-} from '../map/WeMapContext';
 
 const SOURCE_ID = 'companies-source';
 const CLUSTER_LAYER_ID = 'company-clusters';
@@ -59,15 +62,49 @@ const INDUSTRY_COLOR_MATCH_EXPR: wemapgl.ExpressionSpecification = [
   '#6366f1',
 ];
 
+function buildCompanyRadiusExpr(selectedId: string): wemapgl.ExpressionSpecification {
+  return [
+    'case',
+    ['==', ['get', 'id'], selectedId],
+    10.5,
+    [
+      'match',
+      ['coalesce', ['get', 'employeeBand'], 'default'],
+      'large',
+      9,
+      'medium',
+      7.8,
+      'small',
+      6.8,
+      'micro',
+      5.8,
+      7.2,
+    ],
+  ];
+}
+
+function buildCompanyStrokeWidthExpr(selectedId: string): wemapgl.ExpressionSpecification {
+  return ['case', ['==', ['get', 'id'], selectedId], 3.2, 2.2];
+}
+
 export function CompanyLayer() {
+  const { map, isLoaded, styleVersion } = useWeMapContext();
   const filters = useMapStore((s) => s.filters);
-  const language = useMapStore((s) => s.language);
   const selectedEntity = useMapStore((s) => s.selectedEntity);
+  const isSiteSelectionActive = useMapStore((s) => s.isSiteSelectionActive);
   const setSelectedEntity = useMapStore((s) => s.setSelectedEntity);
   const setLayerCount = useMapStore((s) => s.setLayerCount);
 
   const [rawCompanies, setRawCompanies] = useState<CompanyCollection | null>(null);
   const popupRef = useRef<wemapgl.Popup | null>(null);
+
+  useEffect(() => {
+    if (!isSiteSelectionActive) return;
+    if (popupRef.current) {
+      popupRef.current.remove();
+      popupRef.current = null;
+    }
+  }, [isSiteSelectionActive]);
 
   useEffect(() => {
     let active = true;
@@ -93,9 +130,33 @@ export function CompanyLayer() {
 
   const selectedCompanyId = selectedEntity?.type === 'company' ? selectedEntity.id : '';
 
+  useEffect(() => {
+    if (!map || !isLoaded || !isMapAlive(map)) return;
+    try {
+      if (map.getLayer(POINT_LAYER_ID)) {
+        map.setPaintProperty(
+          POINT_LAYER_ID,
+          'circle-radius',
+          buildCompanyRadiusExpr(selectedCompanyId),
+        );
+        map.setPaintProperty(
+          POINT_LAYER_ID,
+          'circle-stroke-width',
+          buildCompanyStrokeWidthExpr(selectedCompanyId),
+        );
+      }
+    } catch {
+      // Ignore transient errors during style transitions
+    }
+  }, [map, isLoaded, styleVersion, selectedCompanyId]);
+
   useWeMapStyleEffect(
     (map: wemapgl.Map) => {
       if (!filteredCompanies) return;
+
+      const initialSelected = useMapStore.getState().selectedEntity;
+      const initialSelectedCompanyId =
+        initialSelected?.type === 'company' ? initialSelected.id : '';
 
       safeSetGeoJsonData(map, SOURCE_ID, filteredCompanies, {
         cluster: true,
@@ -141,7 +202,7 @@ export function CompanyLayer() {
         filter: ['has', 'point_count'],
         layout: {
           'text-field': ['get', 'point_count_abbreviated'],
-          'text-font': ['Open Sans Bold', 'Arial Unicode MS Bold'],
+          'text-font': resolveMapTextFont(map, 'bold'),
           'text-size': 11.5,
           'text-allow-overlap': true,
         },
@@ -158,30 +219,8 @@ export function CompanyLayer() {
         filter: ['!', ['has', 'point_count']],
         paint: {
           'circle-color': INDUSTRY_COLOR_MATCH_EXPR,
-          'circle-radius': [
-            'case',
-            ['==', ['get', 'id'], selectedCompanyId],
-            10.5,
-            [
-              'match',
-              ['coalesce', ['get', 'employeeBand'], 'default'],
-              'large',
-              9,
-              'medium',
-              7.8,
-              'small',
-              6.8,
-              'micro',
-              5.8,
-              7.2,
-            ],
-          ],
-          'circle-stroke-width': [
-            'case',
-            ['==', ['get', 'id'], selectedCompanyId],
-            3.2,
-            2.2,
-          ],
+          'circle-radius': buildCompanyRadiusExpr(initialSelectedCompanyId),
+          'circle-stroke-width': buildCompanyStrokeWidthExpr(initialSelectedCompanyId),
           'circle-stroke-color': '#ffffff',
           'circle-opacity': 0.95,
         },
@@ -272,6 +311,7 @@ export function CompanyLayer() {
           ...(props.sourceUrl ? { sourceUrl: String(props.sourceUrl) } : {}),
         };
 
+        removePopup();
         setSelectedEntity({
           type: 'company',
           id: companyProps.id,
@@ -279,61 +319,108 @@ export function CompanyLayer() {
           properties: companyProps,
           coordinates: [lng, lat],
         });
+      };
+
+      const onPointHover = (
+        e: wemapgl.MapMouseEvent & { features?: wemapgl.GeoJSONFeature[] },
+      ) => {
+        if (useMapStore.getState().isSiteSelectionActive) {
+          removePopup();
+          map.getCanvas().style.cursor = 'crosshair';
+          return;
+        }
+        const feature = e.features?.[0];
+        if (!feature || feature.geometry.type !== 'Point') {
+          removePopup();
+          return;
+        }
+
+        const props = feature.properties as unknown as Partial<CompanyProperties> | undefined;
+        if (!props?.id || !props?.name || !props?.industry) {
+          removePopup();
+          return;
+        }
+
+        const [lng, lat] = (feature.geometry as { type: 'Point'; coordinates: [number, number] })
+          .coordinates;
+        if (!Number.isFinite(lng) || !Number.isFinite(lat)) {
+          removePopup();
+          return;
+        }
+
+        map.getCanvas().style.cursor = 'pointer';
+
+        const industry = props.industry as CompanyIndustry;
+        const band =
+          typeof props.employeeBand === 'string' &&
+          VALID_EMPLOYEE_BANDS.has(props.employeeBand as CompanyEmployeeBand)
+            ? (props.employeeBand as CompanyEmployeeBand)
+            : null;
+        const legalType = props.legalType ? String(props.legalType) : '';
+        const taxCode = String(props.taxCode ?? '');
+        const revenueBand = props.revenueBand ? String(props.revenueBand) : '';
+        const subtitle = String(props.address || props.wardName || '');
 
         const lang = useMapStore.getState().language;
         const color = COMPANY_INDUSTRY_COLORS[industry] ?? '#6366f1';
         const industryLabel = getCompanyIndustryLabel(industry, lang);
         const secondaryPill = band
-          ? `<span style="padding:1px 6px;border-radius:4px;font-size:10px;font-weight:600;background:#eef2ff;color:#4338ca;">
+          ? `<span class="gis-popup-pill">
                 ${escapeHtml(getEmployeeBandLabel(band, lang))}
               </span>`
-          : companyProps.legalType
-          ? `<span style="padding:1px 6px;border-radius:4px;font-size:10px;font-weight:600;background:#eef2ff;color:#4338ca;">
-                ${escapeHtml(companyProps.legalType)}
+          : legalType
+          ? `<span class="gis-popup-pill">
+                ${escapeHtml(legalType)}
               </span>`
           : '';
         const taxLabel = lang === 'vi' ? 'MST' : 'Tax';
         const revLabel = lang === 'vi' ? 'Doanh thu' : 'Revenue';
-        const revLine = companyProps.revenueBand
-          ? `<div>${revLabel}: <strong style="color:#0f172a;">${escapeHtml(companyProps.revenueBand)}</strong></div>`
+        const revLine = revenueBand
+          ? `<div class="gis-popup-row"><span class="gis-popup-muted">${revLabel}:</span><strong>${escapeHtml(revenueBand)}</strong></div>`
           : '';
 
         const html = `
-          <div style="min-width:210px;max-width:265px;font-family:system-ui,sans-serif;font-size:12px;color:#0f172a;line-height:1.4;">
-            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:5px;">
-              <span style="padding:1px 7px;border-radius:999px;font-size:10px;font-weight:700;color:#ffffff;background:${color};">
+          <div class="gis-popup-card">
+            <div class="gis-popup-badges">
+              <span class="gis-popup-pill" style="color:#ffffff;background:${color};">
                 ${escapeHtml(industryLabel)}
               </span>
               ${secondaryPill}
             </div>
-            <div style="font-weight:700;font-size:13px;color:#0f172a;margin-bottom:4px;">${escapeHtml(companyProps.name)}</div>
-            <div style="font-size:11px;color:#475569;">
-              <div>${taxLabel}: <strong style="font-family:monospace;color:#0f172a;">${escapeHtml(companyProps.taxCode)}</strong></div>
-              ${revLine}
-              <div style="margin-top:3px;color:#64748b;">${escapeHtml(companyProps.address || companyProps.wardName)}</div>
-            </div>
+            <div class="gis-popup-title">${escapeHtml(props.name)}</div>
+            <div class="gis-popup-row"><span class="gis-popup-muted">${taxLabel}:</span><strong style="font-family:monospace;">${escapeHtml(taxCode)}</strong></div>
+            ${revLine}
+            <div class="gis-popup-sub">${escapeHtml(subtitle)}</div>
           </div>
         `;
 
-        removePopup();
-        popupRef.current = new wemapgl.Popup({
-          closeButton: true,
-          closeOnClick: true,
-          maxWidth: '280px',
-          offset: 12,
-        })
-          .setLngLat([lng, lat])
-          .setHTML(html)
-          .addTo(map);
+        if (!isMapAlive(map)) return;
+        if (!popupRef.current) {
+          popupRef.current = new wemapgl.Popup({
+            closeButton: false,
+            closeOnClick: false,
+            className: 'gis-map-popup gis-map-popup-hover',
+            maxWidth: '260px',
+            offset: 12,
+          });
+        }
+        popupRef.current.setLngLat([lng, lat]).setHTML(html).addTo(map);
       };
 
-      const onEnter = () => {
+      const onPointLeave = () => {
+        removePopup();
+        map.getCanvas().style.cursor = useMapStore.getState().isSiteSelectionActive
+          ? 'crosshair'
+          : '';
+      };
+
+      const onClusterEnter = () => {
         if (!useMapStore.getState().isSiteSelectionActive) {
           map.getCanvas().style.cursor = 'pointer';
         }
       };
 
-      const onLeave = () => {
+      const onClusterLeave = () => {
         if (!useMapStore.getState().isSiteSelectionActive) {
           map.getCanvas().style.cursor = '';
         }
@@ -341,20 +428,22 @@ export function CompanyLayer() {
 
       map.on('click', CLUSTER_LAYER_ID, onClusterClick);
       map.on('click', POINT_LAYER_ID, onCompanyClick);
-      [CLUSTER_LAYER_ID, POINT_LAYER_ID].forEach((id) => {
-        map.on('mouseenter', id, onEnter);
-        map.on('mouseleave', id, onLeave);
-      });
+      map.on('mouseenter', POINT_LAYER_ID, onPointHover);
+      map.on('mousemove', POINT_LAYER_ID, onPointHover);
+      map.on('mouseleave', POINT_LAYER_ID, onPointLeave);
+      map.on('mouseenter', CLUSTER_LAYER_ID, onClusterEnter);
+      map.on('mouseleave', CLUSTER_LAYER_ID, onClusterLeave);
 
       return () => {
         removePopup();
         if (isMapAlive(map)) {
           map.off('click', CLUSTER_LAYER_ID, onClusterClick);
           map.off('click', POINT_LAYER_ID, onCompanyClick);
-          [CLUSTER_LAYER_ID, POINT_LAYER_ID].forEach((id) => {
-            map.off('mouseenter', id, onEnter);
-            map.off('mouseleave', id, onLeave);
-          });
+          map.off('mouseenter', POINT_LAYER_ID, onPointHover);
+          map.off('mousemove', POINT_LAYER_ID, onPointHover);
+          map.off('mouseleave', POINT_LAYER_ID, onPointLeave);
+          map.off('mouseenter', CLUSTER_LAYER_ID, onClusterEnter);
+          map.off('mouseleave', CLUSTER_LAYER_ID, onClusterLeave);
           map.getCanvas().style.cursor = useMapStore.getState().isSiteSelectionActive
             ? 'crosshair'
             : '';
@@ -365,7 +454,7 @@ export function CompanyLayer() {
         safeRemoveSource(map, SOURCE_ID);
       };
     },
-    [filteredCompanies, language, selectedCompanyId, setSelectedEntity],
+    [filteredCompanies, setSelectedEntity],
   );
 
   return null;

@@ -67,10 +67,9 @@ function normalizeDemographics(
       : null,
     ageGroups: raw.ageGroups
       ? {
-          under18: raw.ageGroups.under18 ?? null,
-          genZ: raw.ageGroups.genZ ?? null,
-          workingAge: raw.ageGroups.workingAge ?? null,
-          above45: raw.ageGroups.above45 ?? null,
+          age0To14: raw.ageGroups.age0To14 ?? null,
+          age15To64: raw.ageGroups.age15To64 ?? null,
+          age65Plus: raw.ageGroups.age65Plus ?? null,
         }
       : null,
     urbanizationRate: raw.urbanizationRate ?? null,
@@ -92,6 +91,7 @@ function resolveTargetWardCode(selectedEntity: SelectedEntity | null): string | 
   if (selectedEntity.type === 'company') return selectedEntity.properties.wardCode;
   if (selectedEntity.type === 'poi') return selectedEntity.properties.wardCode;
   if (selectedEntity.type === 'road') return selectedEntity.properties.wardCode;
+  if (selectedEntity.type === 'place') return selectedEntity.wardCode ?? null;
   return null;
 }
 

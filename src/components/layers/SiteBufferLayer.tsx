@@ -76,13 +76,13 @@ export function SiteBufferLayer() {
   );
   const scoreA = siteA?.suitabilityScore ?? siteAnalysisResult?.totalScore ?? 0;
 
-  const centerB = siteB?.center ?? null;
+  const centerB = isCompareMode ? (siteB?.center ?? null) : null;
   const centerBLng = centerB?.[0];
   const centerBLat = centerB?.[1];
-  const isExcludedB = Boolean(siteB?.isExclusionTriggered);
-  const scoreB = siteB?.suitabilityScore ?? 0;
+  const isExcludedB = Boolean(isCompareMode && siteB?.isExclusionTriggered);
+  const scoreB = isCompareMode ? (siteB?.suitabilityScore ?? 0) : 0;
 
-  const showBadges = Boolean(isCompareMode || siteB);
+  const showBadges = Boolean(isCompareMode && (centerA || centerB));
 
   const ringsAGeoJson = useMemo(() => {
     if (centerALng === undefined || centerALat === undefined) return null;

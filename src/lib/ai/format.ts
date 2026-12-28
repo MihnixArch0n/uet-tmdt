@@ -19,7 +19,8 @@ export function formatMetricOrMissing(
   if (value === null || value === undefined || Number.isNaN(value)) {
     return noDataLabel(language);
   }
-  return `${value.toLocaleString('en-US')}${suffix}`;
+  const locale = language === 'vi' ? 'vi-VN' : 'en-US';
+  return `${value.toLocaleString(locale)}${suffix}`;
 }
 
 /**

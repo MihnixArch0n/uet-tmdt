@@ -35,7 +35,7 @@ const SAMPLE_WARD: WardDemographicMetric = {
   density: 3840,
   households: 12800,
   genderRatio: { male: 49.6, female: 50.4 },
-  ageGroups: { under18: 22.0, genZ: 18.5, workingAge: 45.0, above45: 14.5 },
+  ageGroups: { age0To14: 23.4, age15To64: 66.1, age65Plus: 10.5 },
   urbanizationRate: 92.4,
   avgMonthlyIncome: 8250000,
   dataSource: 'mock',
@@ -62,7 +62,8 @@ describe('demographicHelpers — null safety & formatters', () => {
     assert.equal(formatDensity(3840, 'en'), '3,840 ppl/km²');
     assert.equal(formatAreaKm2(12.5, 'en'), '12.50 km²');
     assert.equal(formatRoadLengthKm(4.25, 'en'), '4.25 km');
-    assert.equal(formatPercent(92.44, 'vi'), '92.4%');
+    assert.equal(formatPercent(92.44, 'vi'), '92,4%');
+    assert.equal(formatPercent(92.44, 'en'), '92.4%');
     assert.equal(formatCurrencyVnd(8_250_000, 'vi'), '8,25 tr VNĐ');
     assert.equal(formatCurrencyVnd(8_250_000, 'en'), '8.25 M VND');
     assert.equal(formatCurrencyVnd(450_000, 'en'), '450,000 VND');
@@ -73,9 +74,9 @@ describe('demographicHelpers — null safety & formatters', () => {
 describe('demographicHelpers — chart builders', () => {
   it('builds age & gender chart data and computes sex ratio safely', () => {
     const age = buildAgeChartData(SAMPLE_WARD, 'en');
-    assert.equal(age.length, 4);
-    assert.equal(age[1].key, 'genZ');
-    assert.equal(age[1].count, Math.round((48000 * 18.5) / 100));
+    assert.equal(age.length, 3);
+    assert.equal(age[1].key, 'age15To64');
+    assert.equal(age[1].count, Math.round((48000 * 66.1) / 100));
 
     assert.deepEqual(buildAgeChartData({ ...SAMPLE_WARD, ageGroups: null }, 'vi'), []);
 

@@ -35,15 +35,25 @@ function CompareSiteSummaryBox({
   accentClass,
   exclusionBadge,
   addressLabel,
+  numberLocale,
+  kpiLabels,
 }: {
   label: string;
   site: SiteEvaluationPayload;
   accentClass: string;
   exclusionBadge: string;
   addressLabel: string;
+  numberLocale: string;
+  kpiLabels: {
+    pop: string;
+    companies: string;
+    road: string;
+    logistics: string;
+    competitors: string;
+  };
 }) {
   return (
-    <div className="rounded-lg bg-white/85 dark:bg-zinc-900/75 border border-zinc-200/80 dark:border-zinc-800 p-2 space-y-1 min-w-0">
+    <div className="rounded-lg bg-white/85 dark:bg-zinc-900/75 border border-zinc-200/80 dark:border-zinc-800 p-2.5 space-y-1.5 min-w-0">
       <div className="flex items-center justify-between gap-1.5 flex-wrap">
         <span className={`inline-flex items-center gap-1 text-[10px] font-bold ${accentClass}`}>
           {label}
@@ -75,6 +85,48 @@ function CompareSiteSummaryBox({
       <div className="text-[10px] text-zinc-500 dark:text-zinc-400 truncate">
         {site.resolvedRegionName ??
           `${site.center[1].toFixed(4)}, ${site.center[0].toFixed(4)}`}
+      </div>
+      <div className="grid grid-cols-3 gap-x-2 gap-y-1 pt-1.5 border-t border-zinc-200/70 dark:border-zinc-800/80 text-[10px]">
+        <div className="min-w-0">
+          <span className="text-[9px] text-zinc-500 dark:text-zinc-400 block truncate">
+            {kpiLabels.pop}
+          </span>
+          <span className="font-bold text-zinc-900 dark:text-zinc-100 tabular-nums">
+            ~{site.estimatedPopulation.toLocaleString(numberLocale)}
+          </span>
+        </div>
+        <div className="min-w-0">
+          <span className="text-[9px] text-zinc-500 dark:text-zinc-400 block truncate">
+            {kpiLabels.companies}
+          </span>
+          <span className="font-bold text-indigo-600 dark:text-indigo-400 tabular-nums">
+            {site.companyCount.toLocaleString(numberLocale)}
+          </span>
+        </div>
+        <div className="min-w-0">
+          <span className="text-[9px] text-zinc-500 dark:text-zinc-400 block truncate">
+            {kpiLabels.road}
+          </span>
+          <span className="font-bold text-sky-600 dark:text-sky-400 tabular-nums">
+            {site.roadLengthKm.toFixed(1)} km
+          </span>
+        </div>
+        <div className="min-w-0">
+          <span className="text-[9px] text-zinc-500 dark:text-zinc-400 block truncate">
+            {kpiLabels.logistics}
+          </span>
+          <span className="font-bold text-zinc-900 dark:text-zinc-100 tabular-nums">
+            {site.logisticsHubCount.toLocaleString(numberLocale)}
+          </span>
+        </div>
+        <div className="min-w-0">
+          <span className="text-[9px] text-zinc-500 dark:text-zinc-400 block truncate">
+            {kpiLabels.competitors}
+          </span>
+          <span className="font-bold text-zinc-900 dark:text-zinc-100 tabular-nums">
+            {site.competitorCount.toLocaleString(numberLocale)}
+          </span>
+        </div>
       </div>
     </div>
   );
@@ -123,6 +175,8 @@ export function ContextSummaryCard({
 }: ContextSummaryCardProps) {
   const { language } = useTranslation();
   const copy = AI_DIALOG_COPY[language];
+  const numberLocale = language === 'vi' ? 'vi-VN' : 'en-US';
+  const currency = language === 'vi' ? 'VNĐ' : 'VND';
   const { demographics, companySummary, poiSummary, roadSummary } = regionContext;
 
   const tierLabel =
@@ -130,22 +184,29 @@ export function ContextSummaryCard({
 
   const populationValue =
     demographics.population !== null
-      ? `${demographics.population.toLocaleString('en-US')}${
+      ? `${demographics.population.toLocaleString(numberLocale)}${
           demographics.density !== null
-            ? ` (${demographics.density.toLocaleString('en-US')} ${copy.densityUnit})`
+            ? ` (${demographics.density.toLocaleString(numberLocale)} ${copy.densityUnit})`
             : ''
         }`
       : '';
 
   const incomeValue =
     demographics.avgMonthlyIncome !== null
-      ? `${demographics.avgMonthlyIncome.toLocaleString('en-US')} VND`
+      ? `${demographics.avgMonthlyIncome.toLocaleString(numberLocale)} ${currency}`
       : '';
 
-  const roadValue = `${roadSummary.totalLengthKm.toFixed(1)} km (${roadSummary.totalSegments})`;
-  const poiValue = `${poiSummary.totalPois} (${poiSummary.logisticsCount} / ${poiSummary.retailCount})`;
-  const companyValue = `${companySummary.totalCompanies}`;
-  const logRetValue = `${poiSummary.logisticsCount} / ${poiSummary.retailCount}`;
+  const roadValue = `${roadSummary.totalLengthKm.toFixed(1)} km (${roadSummary.totalSegments.toLocaleString(numberLocale)})`;
+  const poiValue = `${poiSummary.totalPois.toLocaleString(numberLocale)} (${poiSummary.logisticsCount.toLocaleString(numberLocale)} / ${poiSummary.retailCount.toLocaleString(numberLocale)})`;
+  const companyValue = `${companySummary.totalCompanies.toLocaleString(numberLocale)}`;
+  const logRetValue = `${poiSummary.logisticsCount.toLocaleString(numberLocale)} / ${poiSummary.retailCount.toLocaleString(numberLocale)}`;
+  const compareKpiLabels = {
+    pop: copy.sitePopulationLabel,
+    companies: copy.siteCompaniesLabel,
+    road: copy.siteRoadLabel,
+    logistics: copy.siteLogisticsLabel,
+    competitors: copy.siteCompetitorsLabel,
+  };
 
   return (
     <section
@@ -225,10 +286,6 @@ export function ContextSummaryCard({
         />
       </div>
 
-      <p className="text-[10px] text-zinc-500 dark:text-zinc-400 leading-relaxed">
-        {copy.mockDataNote}
-      </p>
-
       {/* 3-Concentric-Ring Site Evaluation Sub-Card */}
       {siteEvaluation && (
         <div
@@ -291,6 +348,8 @@ export function ContextSummaryCard({
                 accentClass="text-indigo-600 dark:text-indigo-400"
                 exclusionBadge={copy.siteExclusionBadge}
                 addressLabel={copy.siteAddressLabel}
+                numberLocale={numberLocale}
+                kpiLabels={compareKpiLabels}
               />
               <CompareSiteSummaryBox
                 label={copy.compareSiteBLabel}
@@ -298,81 +357,85 @@ export function ContextSummaryCard({
                 accentClass="text-emerald-600 dark:text-emerald-400"
                 exclusionBadge={copy.siteExclusionBadge}
                 addressLabel={copy.siteAddressLabel}
+                numberLocale={numberLocale}
+                kpiLabels={compareKpiLabels}
               />
             </div>
           ) : (
-            siteEvaluation.resolvedAddress && (
-              <div className="flex items-center gap-1.5 text-[11px] text-zinc-700 dark:text-zinc-300 min-w-0">
-                <MapPin className="w-3.5 h-3.5 text-amber-500 shrink-0" />
-                <span className="font-semibold shrink-0">{copy.siteAddressLabel}:</span>
-                <span className="truncate" title={siteEvaluation.resolvedAddress}>
-                  {siteEvaluation.resolvedAddress}
-                </span>
-                {siteEvaluation.resolvedRegionName && (
-                  <span className="text-zinc-500 dark:text-zinc-400 shrink-0">
-                    ({siteEvaluation.resolvedRegionName})
+            <>
+              {siteEvaluation.resolvedAddress && (
+                <div className="flex items-center gap-1.5 text-[11px] text-zinc-700 dark:text-zinc-300 min-w-0">
+                  <MapPin className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                  <span className="font-semibold shrink-0">{copy.siteAddressLabel}:</span>
+                  <span className="truncate" title={siteEvaluation.resolvedAddress}>
+                    {siteEvaluation.resolvedAddress}
                   </span>
-                )}
-              </div>
-            )
-          )}
+                  {siteEvaluation.resolvedRegionName && (
+                    <span className="text-zinc-500 dark:text-zinc-400 shrink-0">
+                      ({siteEvaluation.resolvedRegionName})
+                    </span>
+                  )}
+                </div>
+              )}
 
-          <div className="grid grid-cols-2 sm:grid-cols-6 gap-2 text-[11px]">
-            <div className="rounded-lg bg-white/80 dark:bg-zinc-900/70 border border-zinc-200/70 dark:border-zinc-800 px-2 py-1.5">
-              <span className="text-[10px] text-zinc-500 dark:text-zinc-400 block truncate">
-                {copy.siteScoreLabel}
-              </span>
-              <span
-                className={`font-bold tabular-nums ${
-                  siteEvaluation.isExclusionTriggered
-                    ? 'text-rose-600 dark:text-rose-400'
-                    : 'text-amber-600 dark:text-amber-400'
-                }`}
-              >
-                {siteEvaluation.suitabilityScore}/100
-              </span>
-            </div>
-            <div className="rounded-lg bg-white/80 dark:bg-zinc-900/70 border border-zinc-200/70 dark:border-zinc-800 px-2 py-1.5">
-              <span className="text-[10px] text-zinc-500 dark:text-zinc-400 block truncate">
-                {copy.sitePopulationLabel}
-              </span>
-              <span className="font-bold text-zinc-900 dark:text-zinc-100 tabular-nums">
-                ~{siteEvaluation.estimatedPopulation.toLocaleString('en-US')}
-              </span>
-            </div>
-            <div className="rounded-lg bg-white/80 dark:bg-zinc-900/70 border border-zinc-200/70 dark:border-zinc-800 px-2 py-1.5">
-              <span className="text-[10px] text-zinc-500 dark:text-zinc-400 block truncate">
-                {copy.siteCompaniesLabel}
-              </span>
-              <span className="font-bold text-indigo-600 dark:text-indigo-400 tabular-nums">
-                {siteEvaluation.companyCount}
-              </span>
-            </div>
-            <div className="rounded-lg bg-white/80 dark:bg-zinc-900/70 border border-zinc-200/70 dark:border-zinc-800 px-2 py-1.5">
-              <span className="text-[10px] text-zinc-500 dark:text-zinc-400 block truncate">
-                {copy.siteRoadLabel}
-              </span>
-              <span className="font-bold text-sky-600 dark:text-sky-400 tabular-nums">
-                {siteEvaluation.roadLengthKm.toFixed(1)} km
-              </span>
-            </div>
-            <div className="rounded-lg bg-white/80 dark:bg-zinc-900/70 border border-zinc-200/70 dark:border-zinc-800 px-2 py-1.5">
-              <span className="text-[10px] text-zinc-500 dark:text-zinc-400 block truncate">
-                {copy.siteLogisticsLabel}
-              </span>
-              <span className="font-bold text-zinc-900 dark:text-zinc-100 tabular-nums">
-                {siteEvaluation.logisticsHubCount}
-              </span>
-            </div>
-            <div className="rounded-lg bg-white/80 dark:bg-zinc-900/70 border border-zinc-200/70 dark:border-zinc-800 px-2 py-1.5">
-              <span className="text-[10px] text-zinc-500 dark:text-zinc-400 block truncate">
-                {copy.siteCompetitorsLabel}
-              </span>
-              <span className="font-bold text-zinc-900 dark:text-zinc-100 tabular-nums">
-                {siteEvaluation.competitorCount}
-              </span>
-            </div>
-          </div>
+              <div className="grid grid-cols-2 sm:grid-cols-6 gap-2 text-[11px]">
+                <div className="rounded-lg bg-white/80 dark:bg-zinc-900/70 border border-zinc-200/70 dark:border-zinc-800 px-2 py-1.5">
+                  <span className="text-[10px] text-zinc-500 dark:text-zinc-400 block truncate">
+                    {copy.siteScoreLabel}
+                  </span>
+                  <span
+                    className={`font-bold tabular-nums ${
+                      siteEvaluation.isExclusionTriggered
+                        ? 'text-rose-600 dark:text-rose-400'
+                        : 'text-amber-600 dark:text-amber-400'
+                    }`}
+                  >
+                    {siteEvaluation.suitabilityScore}/100
+                  </span>
+                </div>
+                <div className="rounded-lg bg-white/80 dark:bg-zinc-900/70 border border-zinc-200/70 dark:border-zinc-800 px-2 py-1.5">
+                  <span className="text-[10px] text-zinc-500 dark:text-zinc-400 block truncate">
+                    {copy.sitePopulationLabel}
+                  </span>
+                  <span className="font-bold text-zinc-900 dark:text-zinc-100 tabular-nums">
+                    ~{siteEvaluation.estimatedPopulation.toLocaleString(numberLocale)}
+                  </span>
+                </div>
+                <div className="rounded-lg bg-white/80 dark:bg-zinc-900/70 border border-zinc-200/70 dark:border-zinc-800 px-2 py-1.5">
+                  <span className="text-[10px] text-zinc-500 dark:text-zinc-400 block truncate">
+                    {copy.siteCompaniesLabel}
+                  </span>
+                  <span className="font-bold text-indigo-600 dark:text-indigo-400 tabular-nums">
+                    {siteEvaluation.companyCount.toLocaleString(numberLocale)}
+                  </span>
+                </div>
+                <div className="rounded-lg bg-white/80 dark:bg-zinc-900/70 border border-zinc-200/70 dark:border-zinc-800 px-2 py-1.5">
+                  <span className="text-[10px] text-zinc-500 dark:text-zinc-400 block truncate">
+                    {copy.siteRoadLabel}
+                  </span>
+                  <span className="font-bold text-sky-600 dark:text-sky-400 tabular-nums">
+                    {siteEvaluation.roadLengthKm.toFixed(1)} km
+                  </span>
+                </div>
+                <div className="rounded-lg bg-white/80 dark:bg-zinc-900/70 border border-zinc-200/70 dark:border-zinc-800 px-2 py-1.5">
+                  <span className="text-[10px] text-zinc-500 dark:text-zinc-400 block truncate">
+                    {copy.siteLogisticsLabel}
+                  </span>
+                  <span className="font-bold text-zinc-900 dark:text-zinc-100 tabular-nums">
+                    {siteEvaluation.logisticsHubCount.toLocaleString(numberLocale)}
+                  </span>
+                </div>
+                <div className="rounded-lg bg-white/80 dark:bg-zinc-900/70 border border-zinc-200/70 dark:border-zinc-800 px-2 py-1.5">
+                  <span className="text-[10px] text-zinc-500 dark:text-zinc-400 block truncate">
+                    {copy.siteCompetitorsLabel}
+                  </span>
+                  <span className="font-bold text-zinc-900 dark:text-zinc-100 tabular-nums">
+                    {siteEvaluation.competitorCount.toLocaleString(numberLocale)}
+                  </span>
+                </div>
+              </div>
+            </>
+          )}
         </div>
       )}
     </section>

@@ -203,6 +203,40 @@ describe('createOsrmRoutingProvider', () => {
     assert.ok(capturedSignal instanceof AbortSignal);
   });
 
+  it('resolves dynamic defaultLanguage callback on each getRoute call', async () => {
+    let activeLang: 'vi' | 'en' = 'vi';
+
+    const provider = createOsrmRoutingProvider(() => activeLang, {
+      fetchImpl: (async () =>
+        new Response(JSON.stringify(SAMPLE_OSRM_RESPONSE), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })) as typeof fetch,
+    });
+
+    const viRoutes = await provider.getRoute(
+      [
+        [107.585, 16.463],
+        [107.605, 16.472],
+      ],
+      { profile: 'driving' },
+    );
+    assert.equal(viRoutes[0].steps[0].instruction, 'Xuất phát trên Lê Lợi');
+    assert.equal(viRoutes[0].steps[1].instruction, 'Rẽ phải vào Hùng Vương');
+
+    activeLang = 'en';
+
+    const enRoutes = await provider.getRoute(
+      [
+        [107.585, 16.463],
+        [107.605, 16.472],
+      ],
+      { profile: 'driving' },
+    );
+    assert.equal(enRoutes[0].steps[0].instruction, 'Head out on Lê Lợi');
+    assert.equal(enRoutes[0].steps[1].instruction, 'Turn right onto Hùng Vương');
+  });
+
   it('throws descriptive errors for invalid waypoints, HTTP errors, OSRM error codes, and empty routes', async () => {
     const providerHttpErr = createOsrmRoutingProvider('vi', {
       fetchImpl: (async () =>

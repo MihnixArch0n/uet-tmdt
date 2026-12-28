@@ -16,7 +16,7 @@ const fullContext: ConsultationRegionContext = {
     density: 3840,
     households: 12800,
     genderRatio: { male: 49.5, female: 50.5 },
-    ageGroups: { under18: 21.0, genZ: 19.0, workingAge: 45.0, above45: 15.0 },
+    ageGroups: { age0To14: 23.4, age15To64: 66.1, age65Plus: 10.5 },
     urbanizationRate: 95.0,
     avgMonthlyIncome: 8900000,
     provenance: 'mock',
@@ -239,5 +239,88 @@ describe('buildFallbackReport (6-layer)', () => {
     assert.ok(reportEn.includes('Candidate Comparison: Site A vs Site B'));
     assert.ok(reportEn.includes('Recommended Winner: Site B'));
     assert.ok(reportEn.includes('Excluded < 5,000 pop'));
+  });
+
+  it('uses official all-6-layer provenance copy when all 4 data provenances are official', () => {
+    const officialContext: ConsultationRegionContext = {
+      ...fullContext,
+      code: '46',
+      name: 'Thành phố Huế',
+      level: 'province',
+      unitType: undefined,
+      demographics: { ...fullContext.demographics, provenance: 'official' },
+      companySummary: { ...fullContext.companySummary, provenance: 'official' },
+      poiSummary: {
+        ...fullContext.poiSummary,
+        officialCount: 18,
+        mockCount: 0,
+        provenance: 'official',
+      },
+      roadSummary: { ...fullContext.roadSummary, provenance: 'official' },
+    };
+
+    const reportVi = buildFallbackReport({
+      language: 'vi',
+      scenario: 'o2o_showroom',
+      regionContext: officialContext,
+      siteEvaluation: null,
+    });
+    assert.ok(reportVi.includes('Cả 6 lớp đều sử dụng dữ liệu thực chính thức'));
+    assert.ok(reportVi.includes('NQ 1675/NQ-UBTVQH15'));
+    assert.ok(reportVi.includes('GSO 2025'));
+    assert.ok(reportVi.includes('cấp tỉnh/TP'));
+    assert.ok(!reportVi.includes('cấp province'));
+    assert.ok(!reportVi.includes('dữ liệu mẫu'));
+
+    const reportEn = buildFallbackReport({
+      language: 'en',
+      scenario: 'o2o_showroom',
+      regionContext: officialContext,
+      siteEvaluation: null,
+    });
+    assert.ok(reportEn.includes('All 6 layers use official real data'));
+    assert.ok(reportEn.includes('NQ 1675/NQ-UBTVQH15'));
+    assert.ok(reportEn.includes('GSO 2025'));
+    assert.ok(reportEn.includes('province'));
+    assert.ok(!reportEn.includes('mock'));
+  });
+
+  it('uses accurate mixed provenance, VI number formatting (48.000), VNĐ currency, and translated level', () => {
+    const mixedContext: ConsultationRegionContext = {
+      ...fullContext,
+      demographics: { ...fullContext.demographics, provenance: 'mock' },
+      companySummary: { ...fullContext.companySummary, provenance: 'mock' },
+      poiSummary: { ...fullContext.poiSummary, provenance: 'official' },
+      roadSummary: { ...fullContext.roadSummary, provenance: 'official' },
+    };
+
+    const reportVi = buildFallbackReport({
+      language: 'vi',
+      scenario: 'sme_retail',
+      regionContext: mixedContext,
+      siteEvaluation: {
+        center: [107.5909, 16.4637],
+        radiusKm: 3,
+        estimatedPopulation: 92000,
+        competitorCount: 4,
+        logisticsHubCount: 3,
+        companyCount: 28,
+        roadLengthKm: 31.2,
+        roadSegmentsCount: 1200,
+        businessDensity: 0.99,
+        suitabilityScore: 78,
+        isExclusionTriggered: false,
+      },
+    });
+
+    assert.ok(reportVi.includes('48.000'));
+    assert.ok(reportVi.includes('8.900.000 VNĐ'));
+    assert.ok(!reportVi.includes('VND'));
+    assert.ok(reportVi.includes('92.000'));
+    assert.ok(reportVi.includes('1.200 đoạn'));
+    assert.ok(reportVi.includes('cấp phường/xã'));
+    assert.ok(!reportVi.includes('cấp ward'));
+    assert.ok(reportVi.includes('dữ liệu chính thức: đường giao thông, POI'));
+    assert.ok(reportVi.includes('dữ liệu mẫu đúng schema: nhân khẩu học, doanh nghiệp'));
   });
 });

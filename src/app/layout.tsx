@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
+import "wemap-gl-js/dist/wemap-gl.css";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -13,7 +14,7 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Bản Đồ Số TMĐT - E-Commerce Market Intelligence GIS",
+  title: "AtlasIQ — Phân tích Thị trường GIS Thành phố Huế",
   description: "Hệ thống phân tích thị trường & khách hàng thương mại điện tử dựa trên bản đồ số",
 };
 

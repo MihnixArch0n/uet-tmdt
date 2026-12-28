@@ -16,6 +16,8 @@ import {
 
 export type ThemeMode = 'light' | 'dark';
 export type LanguageCode = 'vi' | 'en';
+export type NavbarPopoverId = 'none' | 'filter' | 'site';
+export type RightPanelMode = 'none' | 'detail' | 'filter' | 'site';
 
 export interface CameraCommand {
   id: number;
@@ -125,6 +127,20 @@ export interface MapStoreState {
         },
   ) => void;
   clearRoutingCommand: () => void;
+
+  // Mutually Exclusive Navbar Popovers & Right Panel (Detail / Filter / Site Selection)
+  activeNavbarPopover: NavbarPopoverId;
+  setActiveNavbarPopover: (popover: NavbarPopoverId) => void;
+  activeRightPanel: RightPanelMode;
+  setActiveRightPanel: (panel: RightPanelMode) => void;
+
+  // Floating Map Overlays & Mobile Search
+  isLayerControlCollapsed: boolean;
+  setLayerControlCollapsed: (collapsed: boolean) => void;
+  isMapLegendCollapsed: boolean;
+  setMapLegendCollapsed: (collapsed: boolean) => void;
+  isMobileSearchOpen: boolean;
+  setMobileSearchOpen: (open: boolean) => void;
 }
 
 const THEME_STORAGE_KEY = 'app_theme';
@@ -138,6 +154,11 @@ function applyThemeClass(theme: ThemeMode): void {
   const root = document.documentElement;
   if (theme === 'dark') root.classList.add('dark');
   else root.classList.remove('dark');
+}
+
+function applyDocumentLanguage(language: LanguageCode): void {
+  if (typeof document === 'undefined') return;
+  document.documentElement.lang = language;
 }
 
 export const useMapStore = create<MapStoreState>((set) => ({
@@ -169,6 +190,7 @@ export const useMapStore = create<MapStoreState>((set) => ({
       return { theme: next };
     }),
   setLanguage: (language) => {
+    applyDocumentLanguage(language);
     if (typeof window !== 'undefined') {
       try {
         window.localStorage.setItem(LANG_STORAGE_KEY, language);
@@ -183,9 +205,18 @@ export const useMapStore = create<MapStoreState>((set) => ({
     try {
       const savedTheme = window.localStorage.getItem(THEME_STORAGE_KEY);
       const savedLang = window.localStorage.getItem(LANG_STORAGE_KEY);
-      const nextTheme: ThemeMode = savedTheme === 'dark' ? 'dark' : 'light';
+      const prefersDark =
+        typeof window.matchMedia === 'function' &&
+        window.matchMedia('(prefers-color-scheme: dark)').matches;
+      const nextTheme: ThemeMode =
+        savedTheme === 'dark' || savedTheme === 'light'
+          ? savedTheme
+          : prefersDark
+            ? 'dark'
+            : 'light';
       const nextLang: LanguageCode = savedLang === 'en' ? 'en' : 'vi';
       applyThemeClass(nextTheme);
+      applyDocumentLanguage(nextLang);
       set({ theme: nextTheme, language: nextLang });
     } catch {
       // Ignore storage access errors
@@ -217,8 +248,26 @@ export const useMapStore = create<MapStoreState>((set) => ({
 
   // Selected Entity
   selectedEntity: null,
-  setSelectedEntity: (selectedEntity) => set({ selectedEntity }),
-  clearSelectedEntity: () => set({ selectedEntity: null }),
+  setSelectedEntity: (selectedEntity) =>
+    set((state) => {
+      if (selectedEntity !== null) {
+        return {
+          selectedEntity,
+          activeRightPanel: 'detail',
+          activeNavbarPopover: 'none',
+          isMobileSearchOpen: false,
+        };
+      }
+      return {
+        selectedEntity: null,
+        ...(state.activeRightPanel === 'detail' ? { activeRightPanel: 'none' } : {}),
+      };
+    }),
+  clearSelectedEntity: () =>
+    set((state) => ({
+      selectedEntity: null,
+      ...(state.activeRightPanel === 'detail' ? { activeRightPanel: 'none' } : {}),
+    })),
 
   // Multi-Criteria Filters
   filters: { ...DEFAULT_MARKET_FILTERS },
@@ -298,4 +347,47 @@ export const useMapStore = create<MapStoreState>((set) => ({
             },
     }),
   clearRoutingCommand: () => set({ routingCommand: null }),
+
+  // Mutually Exclusive Navbar Popovers & Right Panel
+  activeNavbarPopover: 'none',
+  setActiveNavbarPopover: (activeNavbarPopover) =>
+    set((state) => {
+      if (activeNavbarPopover === 'filter' || activeNavbarPopover === 'site') {
+        return {
+          activeNavbarPopover,
+          activeRightPanel: activeNavbarPopover,
+          isMobileSearchOpen: false,
+        };
+      }
+      return {
+        activeNavbarPopover: 'none',
+        ...(state.activeRightPanel === 'filter' || state.activeRightPanel === 'site'
+          ? { activeRightPanel: 'none' }
+          : {}),
+      };
+    }),
+  activeRightPanel: 'none',
+  setActiveRightPanel: (panel) =>
+    set({
+      activeRightPanel: panel,
+      activeNavbarPopover: panel === 'filter' || panel === 'site' ? panel : 'none',
+      ...(panel !== 'none' ? { isMobileSearchOpen: false } : {}),
+    }),
+
+  // Floating Map Overlays & Mobile Search
+  isLayerControlCollapsed: false,
+  setLayerControlCollapsed: (isLayerControlCollapsed) => set({ isLayerControlCollapsed }),
+  isMapLegendCollapsed: false,
+  setMapLegendCollapsed: (isMapLegendCollapsed) => set({ isMapLegendCollapsed }),
+  isMobileSearchOpen: false,
+  setMobileSearchOpen: (open) =>
+    set(
+      open
+        ? {
+            isMobileSearchOpen: true,
+            activeRightPanel: 'none',
+            activeNavbarPopover: 'none',
+          }
+        : { isMobileSearchOpen: false },
+    ),
 }));

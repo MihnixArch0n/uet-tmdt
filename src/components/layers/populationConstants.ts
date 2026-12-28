@@ -73,6 +73,20 @@ export const POPULATION_COLOR_EXPR: ExpressionSpecification = [
   POPULATION_MISSING_DATA_COLOR,
 ];
 
+export function getPopulationExtrusionColorExpr(
+  metricMode: PopulationMetricMode,
+  theme: 'light' | 'dark',
+): ExpressionSpecification {
+  const activeColorExpr =
+    metricMode === 'density' ? DENSITY_COLOR_EXPR : POPULATION_COLOR_EXPR;
+  return [
+    'case',
+    ['==', ['get', 'meetsFilter'], true],
+    activeColorExpr,
+    theme === 'dark' ? '#334155' : '#cbd5e1',
+  ];
+}
+
 export const DENSITY_HEIGHT_EXPR: ExpressionSpecification = [
   'case',
   ['all', ['==', ['get', 'hasDensity'], true], ['==', ['get', 'meetsFilter'], true]],

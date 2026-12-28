@@ -149,10 +149,9 @@ export interface GenderRatio {
 }
 
 export interface AgeGroups {
-  under18: number;
-  genZ: number;
-  workingAge: number;
-  above45: number;
+  age0To14: number;
+  age15To64: number;
+  age65Plus: number;
 }
 
 export interface WardDemographicMetric {
@@ -226,18 +225,14 @@ export type CompanyFeature = GeoJsonFeature<GeoJsonPoint, CompanyProperties>;
 export type CompanyCollection = GeoJsonFeatureCollection<GeoJsonPoint, CompanyProperties>;
 
 // ── Filters, Counts & Selected Entity ───────────────────────────────────────
-export type DataSourceFilter = 'all' | DataSourceKind;
-
 export interface MarketResearchFilters {
   searchQuery: string;
   wardCode: string | null;
   poiCategories: PoiCategory[];
   companyIndustries: CompanyIndustry[];
-  employeeBands: CompanyEmployeeBand[];
   roadClasses: RoadClass[];
   minPopulation: number | null;
   minDensity: number | null;
-  dataSourceFilter: DataSourceFilter;
 }
 
 export const DEFAULT_MARKET_FILTERS: MarketResearchFilters = {
@@ -245,11 +240,9 @@ export const DEFAULT_MARKET_FILTERS: MarketResearchFilters = {
   wardCode: null,
   poiCategories: [],
   companyIndustries: [],
-  employeeBands: [],
   roadClasses: [],
   minPopulation: null,
   minDensity: null,
-  dataSourceFilter: 'all',
 };
 
 export interface LayerCounts {
@@ -294,6 +287,17 @@ export type SelectedEntity =
       name: string;
       properties: RoadProperties;
       center: [number, number];
+    }
+  | {
+      type: 'place';
+      id: string;
+      name: string;
+      address: string;
+      coordinates: [number, number];
+      wardCode?: string | null;
+      wardName?: string | null;
+      placeType?: string;
+      bbox?: [number, number, number, number];
     };
 
 // ── Summary Aggregators (for DetailDrawer & AI Consultant) ──────────────────
@@ -314,6 +318,7 @@ export interface ProvinceSummaryMetrics {
   companyCountsByIndustry: Record<CompanyIndustry, number>;
   companyCountsByBand: Record<CompanyEmployeeBand, number>;
   topWardsByPopulation: Array<{ code: string; name: string; population: number; density: number }>;
+  topWardsByDensity: Array<{ code: string; name: string; population: number; density: number }>;
 }
 
 export interface WardSummaryMetrics {

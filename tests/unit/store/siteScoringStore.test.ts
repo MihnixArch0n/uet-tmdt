@@ -217,6 +217,135 @@ describe('useSiteScoringStore — dual-slot comparison & address state', () => {
     );
   });
 
+  it('persists weights and optional preset on recomputeAllSites', () => {
+    const siteA = makeSite([107.59, 16.46], 40, 'A');
+    const siteB = makeSite([107.62, 16.48], 40, 'B');
+    useSiteScoringStore.getState().setSiteForSlot('A', siteA);
+    useSiteScoringStore.getState().setSiteForSlot('B', siteB);
+
+    const customWeights = {
+      population: 0.5,
+      businessDensity: 0.2,
+      logistics: 0.2,
+      competition: 0.1,
+    };
+    useSiteScoringStore
+      .getState()
+      .recomputeAllSites(customWeights, 'en', 'o2o_showroom');
+
+    const state = useSiteScoringStore.getState();
+    assert.deepEqual(state.weights, customWeights);
+    assert.equal(state.preset, 'o2o_showroom');
+    assert.deepEqual(state.siteA?.weights, customWeights);
+    assert.deepEqual(state.siteB?.weights, customWeights);
+
+    // Without preset argument, existing preset is preserved
+    const partialWeights = { logistics: 0.6 };
+    useSiteScoringStore.getState().recomputeAllSites(partialWeights, 'vi');
+    const afterPartial = useSiteScoringStore.getState();
+    assert.equal(afterPartial.preset, 'o2o_showroom');
+    assert.deepEqual(afterPartial.weights, {
+      ...customWeights,
+      logistics: 0.6,
+    });
+    assert.deepEqual(afterPartial.siteA?.weights, afterPartial.weights);
+    assert.deepEqual(afterPartial.siteB?.weights, afterPartial.weights);
+  });
+
+  it('guards setSlotAddress with expectedCenter across swapSites and clearSiteAnalysis', () => {
+    const centerA: [number, number] = [107.59, 16.46];
+    const centerB: [number, number] = [107.62, 16.48];
+    useSiteScoringStore.getState().setSiteForSlot('A', makeSite(centerA, 70, 'A'));
+    useSiteScoringStore.getState().setSiteForSlot('B', makeSite(centerB, 55, 'B'));
+
+    // Matching expectedCenter applies
+    useSiteScoringStore
+      .getState()
+      .setSlotAddress('A', 'resolved', 'Addr A', centerA);
+    assert.deepEqual(useSiteScoringStore.getState().addressA, {
+      status: 'resolved',
+      text: 'Addr A',
+    });
+
+    // After swapSites, a late write targeting old centerA on slot A is redirected to slot B (which now holds centerA)
+    useSiteScoringStore.getState().swapSites();
+    useSiteScoringStore
+      .getState()
+      .setSlotAddress('A', 'resolved', 'Late Addr A', centerA);
+    assert.deepEqual(useSiteScoringStore.getState().addressA, {
+      status: 'idle',
+      text: null,
+    });
+    assert.deepEqual(useSiteScoringStore.getState().addressB, {
+      status: 'resolved',
+      text: 'Late Addr A',
+    });
+    // Write targeting an unknown center is ignored completely
+    useSiteScoringStore
+      .getState()
+      .setSlotAddress('A', 'resolved', 'Unknown Center', [100, 10]);
+    assert.deepEqual(useSiteScoringStore.getState().addressA, {
+      status: 'idle',
+      text: null,
+    });
+    assert.deepEqual(useSiteScoringStore.getState().addressB, {
+      status: 'resolved',
+      text: 'Late Addr A',
+    });
+    // Matching new center on slot A (centerB) applies
+    useSiteScoringStore
+      .getState()
+      .setSlotAddress('A', 'resolved', 'Addr B', centerB);
+    assert.deepEqual(useSiteScoringStore.getState().addressA, {
+      status: 'resolved',
+      text: 'Addr B',
+    });
+    // Matching new center on slot B (centerA) applies
+    useSiteScoringStore
+      .getState()
+      .setSlotAddress('B', 'resolved', 'Updated Addr A', centerA);
+    assert.deepEqual(useSiteScoringStore.getState().addressB, {
+      status: 'resolved',
+      text: 'Updated Addr A',
+    });
+
+    // After clearSiteAnalysis, writes with expectedCenter are ignored
+    useSiteScoringStore.getState().clearSiteAnalysis();
+    useSiteScoringStore
+      .getState()
+      .setSlotAddress('A', 'resolved', 'Ghost Addr', centerB);
+    assert.deepEqual(useSiteScoringStore.getState().addressA, {
+      status: 'idle',
+      text: null,
+    });
+  });
+
+  it('retains siteB and addressB on exitCompareMode and restores them on startCompareMode', () => {
+    const siteA = makeSite([107.59, 16.46], 70, 'A');
+    const siteB = makeSite([107.62, 16.48], 55, 'B');
+    useSiteScoringStore.getState().setSiteForSlot('A', siteA);
+    useSiteScoringStore.getState().setSiteForSlot('B', siteB);
+    useSiteScoringStore.getState().setSlotAddress('B', 'resolved', 'Addr B');
+    useSiteScoringStore.getState().startCompareMode();
+
+    assert.equal(useSiteScoringStore.getState().isCompareMode, true);
+    assert.equal(useSiteScoringStore.getState().activeCompareSlot, 'B');
+
+    useSiteScoringStore.getState().exitCompareMode();
+    const exited = useSiteScoringStore.getState();
+    assert.equal(exited.isCompareMode, false);
+    assert.equal(exited.activeCompareSlot, 'A');
+    assert.equal(exited.siteB, siteB);
+    assert.deepEqual(exited.addressB, { status: 'resolved', text: 'Addr B' });
+
+    useSiteScoringStore.getState().startCompareMode();
+    const reopened = useSiteScoringStore.getState();
+    assert.equal(reopened.isCompareMode, true);
+    assert.equal(reopened.activeCompareSlot, 'B');
+    assert.equal(reopened.siteB, siteB);
+    assert.deepEqual(reopened.addressB, { status: 'resolved', text: 'Addr B' });
+  });
+
   it('clears all dual-slot, address, compare, and map summary state on clearSiteAnalysis', () => {
     useSiteScoringStore
       .getState()

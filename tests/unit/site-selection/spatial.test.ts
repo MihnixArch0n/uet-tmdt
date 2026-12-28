@@ -137,7 +137,7 @@ function makeDemo(code: string, density: number): WardDemographicMetric {
     density,
     households: Math.round((density * 100) / 3.8),
     genderRatio: { male: 50, female: 50 },
-    ageGroups: { under18: 22, genZ: 18, workingAge: 45, above45: 15 },
+    ageGroups: { age0To14: 23.4, age15To64: 66.1, age65Plus: 10.5 },
     urbanizationRate: 85,
     avgMonthlyIncome: 8_500_000,
     dataSource: 'mock',
@@ -290,11 +290,20 @@ describe('spatial.ts — 6-layer 3-Concentric-Ring Site Scoring Engine', () => {
     assert.ok(result.rings[2].roadLengthKm > 0.7 && result.rings[2].roadLengthKm < 1.3);
     assert.ok(result.businessDensity > 0);
 
-    // Check raw decayed business: 2*1.0 + 1*0.7 + 1*0.4 = 3.1
-    assert.equal(result.normalized.rawAdjustedBusiness, 3.1);
+    // Check raw decayed business density: (2*1.0 + 1*0.7 + 1*0.4) / (9 * pi)
+    const expectedDecayedDensity = 3.1 / (Math.PI * 9);
+    assert.equal(
+      result.normalized.rawAdjustedBusiness,
+      Number(expectedDecayedDensity.toFixed(4)),
+    );
     assert.equal(
       result.normalized.bNorm,
-      Number(((3.1 / SITE_SCORING_BOUNDS.businessDensity.max) * 100).toFixed(2)),
+      Number(
+        (
+          (expectedDecayedDensity / SITE_SCORING_BOUNDS.businessDensity.max) *
+          100
+        ).toFixed(2),
+      ),
     );
     // Logistics: 2*1.0 + 1*0.6 + 1*0.3 = 2.9 -> lNorm = 2.9/6 * 100 = 48.33
     assert.equal(result.normalized.rawAdjustedLogistics, 2.9);
@@ -340,6 +349,8 @@ describe('spatial.ts — 6-layer 3-Concentric-Ring Site Scoring Engine', () => {
 
     const o2o = recomputeConcentricSiteScore(base, SITE_WEIGHT_PRESETS.o2o_showroom, 'en');
     const hub = recomputeConcentricSiteScore(base, SITE_WEIGHT_PRESETS.last_mile_logistics, 'en');
+    assert.equal(o2o.normalized.bNorm, base.normalized.bNorm);
+    assert.equal(hub.normalized.bNorm, base.normalized.bNorm);
     assert.notEqual(o2o.suitabilityScore, hub.suitabilityScore);
 
     const extremePenalty = recomputeConcentricSiteScore(base, {

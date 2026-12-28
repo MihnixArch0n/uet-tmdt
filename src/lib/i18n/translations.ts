@@ -13,6 +13,7 @@ export type Language = 'vi' | 'en';
 export interface TranslationDictionary {
   app: {
     name: string;
+    pageTitle: string;
     subtitle: string;
     provinceLabel: string;
     resetView: string;
@@ -63,6 +64,10 @@ export interface TranslationDictionary {
     placeholder: string;
     noResults: string;
     clear: string;
+    localGroupLabel: string;
+    externalGroupLabel: string;
+    searchingExternal: string;
+    externalEmpty: string;
     entityTypes: {
       province: string;
       ward: string;
@@ -73,6 +78,7 @@ export interface TranslationDictionary {
   };
   filters: {
     title: string;
+    close: string;
     activeCount: string;
     reset: string;
     searchInput: string;
@@ -80,11 +86,9 @@ export interface TranslationDictionary {
     allWards: string;
     poiCategories: string;
     companyIndustries: string;
-    employeeBands: string;
     roadClasses: string;
     minPopulation: string;
     minDensity: string;
-    dataSource: string;
   };
   drawer: {
     close: string;
@@ -94,6 +98,7 @@ export interface TranslationDictionary {
       company: string;
       poi: string;
       road: string;
+      place: string;
     };
     metrics: {
       area: string;
@@ -136,13 +141,13 @@ export interface TranslationDictionary {
       topWards: string;
       male: string;
       female: string;
-      under18: string;
-      genZ: string;
-      workingAge: string;
-      above45: string;
+      age0To14: string;
+      age15To64: string;
+      age65Plus: string;
     };
     actions: {
       filterByWard: string;
+      zoomToWard: string;
       zoomToEntity: string;
       askAi: string;
       routeHere: string;
@@ -205,6 +210,46 @@ export interface TranslationDictionary {
     compareHintA: string;
     compareHintB: string;
     compareAnalyzeAi: string;
+    panel: {
+      radiusBadge: string;
+      provinceFallback: string;
+      ringBreakdownTitle: string;
+      ringHeaders: {
+        ring: string;
+        population: string;
+        companies: string;
+        roads: string;
+        logistics: string;
+        retail: string;
+      };
+      ringShort: Record<1 | 2 | 3, string>;
+      normalizedTitle: string;
+      factors: {
+        population: string;
+        businessDensity: string;
+        logistics: string;
+        competition: string;
+      };
+      presetsTitle: string;
+      resetWeights: string;
+      presets: {
+        default: string;
+        o2o_showroom: string;
+        last_mile_logistics: string;
+      };
+      weightsTitle: string;
+      weightLabels: {
+        population: string;
+        businessDensity: string;
+        logistics: string;
+        competition: string;
+      };
+      findingsTitle: string;
+      analyzeWithAi: string;
+      roadUnit: string;
+      segmentsLabel: string;
+      densityUnit: string;
+    };
   };
   ai: {
     buttonLabel: string;
@@ -232,6 +277,7 @@ export const translations: Record<Language, TranslationDictionary> = {
   vi: {
     app: {
       name: 'AtlasIQ Market Research',
+      pageTitle: 'AtlasIQ — Phân tích Thị trường GIS Thành phố Huế',
       subtitle: 'GIS 6 lớp trên nền WeMap GL JS',
       provinceLabel: 'Tỉnh/TP đang phân tích',
       resetView: 'Về toàn tỉnh',
@@ -308,6 +354,10 @@ export const translations: Record<Language, TranslationDictionary> = {
       placeholder: 'Tìm phường/xã, đường, POI, doanh nghiệp...',
       noResults: 'Không tìm thấy kết quả phù hợp',
       clear: 'Xóa tìm kiếm',
+      localGroupLabel: 'Dữ liệu 6 lớp TP. Huế',
+      externalGroupLabel: 'Địa điểm & địa chỉ TP. Huế',
+      searchingExternal: 'Đang tìm trên bản đồ Huế...',
+      externalEmpty: 'Không tìm thấy địa điểm nào khác tại TP. Huế',
       entityTypes: {
         province: 'Tỉnh/TP',
         ward: 'Phường/Xã',
@@ -318,6 +368,7 @@ export const translations: Record<Language, TranslationDictionary> = {
     },
     filters: {
       title: 'Bộ lọc đa tiêu chí',
+      close: 'Đóng bộ lọc',
       activeCount: 'tiêu chí đang bật',
       reset: 'Đặt lại',
       searchInput: 'Từ khóa lọc nhanh',
@@ -325,11 +376,9 @@ export const translations: Record<Language, TranslationDictionary> = {
       allWards: 'Toàn bộ phường/xã',
       poiCategories: 'Nhóm POI',
       companyIndustries: 'Ngành nghề doanh nghiệp',
-      employeeBands: 'Quy mô nhân sự',
       roadClasses: 'Cấp đường giao thông',
       minPopulation: 'Dân số tối thiểu',
       minDensity: 'Mật độ tối thiểu (người/km²)',
-      dataSource: 'Nguồn dữ liệu',
     },
     drawer: {
       close: 'Đóng bảng chi tiết',
@@ -339,6 +388,7 @@ export const translations: Record<Language, TranslationDictionary> = {
         company: 'Hồ sơ doanh nghiệp',
         poi: 'Điểm POI / Tiện ích',
         road: 'Đoạn tuyến giao thông',
+        place: 'Địa điểm bản đồ',
       },
       metrics: {
         area: 'Diện tích',
@@ -381,13 +431,13 @@ export const translations: Record<Language, TranslationDictionary> = {
         topWards: 'Phường/xã đông dân nhất',
         male: 'Nam',
         female: 'Nữ',
-        under18: 'Dưới 18',
-        genZ: '18–25 (Gen Z)',
-        workingAge: '26–45',
-        above45: 'Trên 45',
+        age0To14: '0–14 tuổi',
+        age15To64: '15–64 tuổi',
+        age65Plus: '65+ tuổi',
       },
       actions: {
         filterByWard: 'Lọc dữ liệu trong phường/xã này',
+        zoomToWard: 'Phóng tới xã/phường',
         zoomToEntity: 'Phóng tới vị trí',
         askAi: 'Phân tích bằng AI',
         routeHere: 'Chỉ đường tới đây',
@@ -450,6 +500,50 @@ export const translations: Record<Language, TranslationDictionary> = {
       compareHintA: 'Nhấp bản đồ để chọn hoặc thay đổi Vị trí A',
       compareHintB: 'Nhấp bản đồ để chọn hoặc thay đổi Vị trí B',
       compareAnalyzeAi: 'So sánh bằng AI',
+      panel: {
+        radiusBadge: '0–3 km',
+        provinceFallback: 'Toàn tỉnh',
+        ringBreakdownTitle: 'Chi tiết theo 3 vòng đồng tâm',
+        ringHeaders: {
+          ring: 'Vòng',
+          population: 'Dân số',
+          companies: 'DN',
+          roads: 'Đường',
+          logistics: 'Log.',
+          retail: 'Bán lẻ',
+        },
+        ringShort: {
+          1: '0–1km',
+          2: '1–2km',
+          3: '2–3km',
+        },
+        normalizedTitle: 'Điểm chuẩn hóa [0–100]',
+        factors: {
+          population: 'Dân số (D)',
+          businessDensity: 'Doanh nghiệp (B)',
+          logistics: 'Logistics (L)',
+          competition: 'Cạnh tranh (-C)',
+        },
+        presetsTitle: 'Kịch bản trọng số',
+        resetWeights: 'Đặt lại',
+        presets: {
+          default: 'Cân bằng',
+          o2o_showroom: 'Showroom O2O',
+          last_mile_logistics: 'Logistics',
+        },
+        weightsTitle: 'Tùy chỉnh trọng số [0–1]',
+        weightLabels: {
+          population: 'Dân số tiếp cận (D)',
+          businessDensity: 'Mật độ doanh nghiệp (B)',
+          logistics: 'Hạ tầng Logistics (L)',
+          competition: 'Phạt cạnh tranh bán lẻ (-C)',
+        },
+        findingsTitle: 'Nhận định định lượng',
+        analyzeWithAi: 'Phân tích sâu bằng AI',
+        roadUnit: 'km',
+        segmentsLabel: 'đoạn',
+        densityUnit: 'DN/km²',
+      },
     },
     ai: {
       buttonLabel: 'Tư vấn AI',
@@ -507,6 +601,7 @@ export const translations: Record<Language, TranslationDictionary> = {
   en: {
     app: {
       name: 'AtlasIQ Market Research',
+      pageTitle: 'AtlasIQ — Hue City GIS Market Research',
       subtitle: '6-layer GIS powered by WeMap GL JS',
       provinceLabel: 'Active province',
       resetView: 'Reset province',
@@ -583,6 +678,10 @@ export const translations: Record<Language, TranslationDictionary> = {
       placeholder: 'Search wards, roads, POIs, companies...',
       noResults: 'No matching entities found',
       clear: 'Clear search',
+      localGroupLabel: 'Hue 6-Layer Data',
+      externalGroupLabel: 'Hue Map Places & Addresses',
+      searchingExternal: 'Searching Hue map...',
+      externalEmpty: 'No additional places found in Hue City',
       entityTypes: {
         province: 'Province',
         ward: 'Ward',
@@ -593,6 +692,7 @@ export const translations: Record<Language, TranslationDictionary> = {
     },
     filters: {
       title: 'Multi-Criteria Filters',
+      close: 'Close filters',
       activeCount: 'active filters',
       reset: 'Reset',
       searchInput: 'Quick keyword filter',
@@ -600,11 +700,9 @@ export const translations: Record<Language, TranslationDictionary> = {
       allWards: 'All wards',
       poiCategories: 'POI categories',
       companyIndustries: 'Company industries',
-      employeeBands: 'Employee bands',
       roadClasses: 'Road classes',
       minPopulation: 'Min population',
       minDensity: 'Min density (ppl/km²)',
-      dataSource: 'Data source',
     },
     drawer: {
       close: 'Close detail drawer',
@@ -614,6 +712,7 @@ export const translations: Record<Language, TranslationDictionary> = {
         company: 'Company Profile',
         poi: 'Point of Interest',
         road: 'Road Segment',
+        place: 'Map Place',
       },
       metrics: {
         area: 'Area',
@@ -656,13 +755,13 @@ export const translations: Record<Language, TranslationDictionary> = {
         topWards: 'Top wards by population',
         male: 'Male',
         female: 'Female',
-        under18: 'Under 18',
-        genZ: '18–25 (Gen Z)',
-        workingAge: '26–45',
-        above45: 'Above 45',
+        age0To14: '0–14 yrs',
+        age15To64: '15–64 yrs',
+        age65Plus: '65+ yrs',
       },
       actions: {
         filterByWard: 'Filter by this ward',
+        zoomToWard: 'Zoom to ward',
         zoomToEntity: 'Zoom to location',
         askAi: 'Ask AI Consultant',
         routeHere: 'Route here',
@@ -725,6 +824,50 @@ export const translations: Record<Language, TranslationDictionary> = {
       compareHintA: 'Click map to place or update Site A',
       compareHintB: 'Click map to place or update Site B',
       compareAnalyzeAi: 'Compare with AI',
+      panel: {
+        radiusBadge: '0–3 km',
+        provinceFallback: 'Province',
+        ringBreakdownTitle: '3-Concentric-Ring Breakdown',
+        ringHeaders: {
+          ring: 'Ring',
+          population: 'Pop',
+          companies: 'Firms',
+          roads: 'Roads',
+          logistics: 'Log.',
+          retail: 'Retail',
+        },
+        ringShort: {
+          1: '0–1km',
+          2: '1–2km',
+          3: '2–3km',
+        },
+        normalizedTitle: 'Normalized Factors [0–100]',
+        factors: {
+          population: 'Population (D)',
+          businessDensity: 'Business (B)',
+          logistics: 'Logistics (L)',
+          competition: 'Competition (-C)',
+        },
+        presetsTitle: 'Weight Presets',
+        resetWeights: 'Reset',
+        presets: {
+          default: 'Balanced',
+          o2o_showroom: 'O2O Showroom',
+          last_mile_logistics: 'Logistics',
+        },
+        weightsTitle: 'Custom Weights [0–1]',
+        weightLabels: {
+          population: 'Reachable Population (D)',
+          businessDensity: 'Business Density (B)',
+          logistics: 'Logistics Access (L)',
+          competition: 'Retail Competition Penalty (-C)',
+        },
+        findingsTitle: 'Quantitative Findings',
+        analyzeWithAi: 'Deep Dive with AI',
+        roadUnit: 'km',
+        segmentsLabel: 'seg',
+        densityUnit: 'firms/km²',
+      },
     },
     ai: {
       buttonLabel: 'AI Consultant',

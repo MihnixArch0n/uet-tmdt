@@ -1,7 +1,8 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertCircle,
   Building2,
   ChevronRight,
   Compass,
@@ -10,6 +11,8 @@ import {
   Landmark,
   Loader2,
   MapPin,
+  Navigation,
+  RotateCcw,
   Route,
   Sparkles,
   Users,
@@ -33,7 +36,9 @@ import {
   POI_CATEGORY_COLORS,
   ROAD_CLASS_COLORS,
 } from '@/lib/i18n/categoryTranslations';
+import { localizeUnitType } from '@/lib/i18n/boundaryTranslations';
 import {
+  clearMarketDataCache,
   computeProvinceSummary,
   computeWardSummary,
   loadAllMarketDatasets,
@@ -48,6 +53,7 @@ import {
 import {
   CompanyDetailCard,
   DataSourceBadge,
+  ExternalPlaceDetailCard,
   PoiDetailCard,
   RoadDetailCard,
 } from './EntityDetailCards';
@@ -102,10 +108,16 @@ export function DetailDrawer() {
 
   const [datasets, setDatasets] = useState<AllMarketDatasets | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
+  const [retryNonce, setRetryNonce] = useState(0);
+  const bodyRef = useRef<HTMLDivElement>(null);
 
   const needsDatasets =
     selectedEntity?.type === 'province' || selectedEntity?.type === 'ward';
   const isLoading = needsDatasets && !datasets && !loadFailed;
+
+  useEffect(() => {
+    if (bodyRef.current) bodyRef.current.scrollTop = 0;
+  }, [selectedEntity]);
 
   useEffect(() => {
     if (!selectedEntity || datasets) return;
@@ -124,7 +136,13 @@ export function DetailDrawer() {
     return () => {
       mounted = false;
     };
-  }, [selectedEntity, datasets]);
+  }, [selectedEntity, datasets, retryNonce]);
+
+  const handleRetryLoad = () => {
+    clearMarketDataCache();
+    setLoadFailed(false);
+    setRetryNonce((n) => n + 1);
+  };
 
   const provinceSummary: ProvinceSummaryMetrics | null = useMemo(() => {
     if (selectedEntity?.type !== 'province' || !datasets) return null;
@@ -168,6 +186,15 @@ export function DetailDrawer() {
     else if (wf.properties.center) flyTo(wf.properties.center, 12.6);
   };
 
+  const handleZoomToWard = async (wardCode: string) => {
+    const loaded = datasets ?? (await loadAllMarketDatasets());
+    if (!datasets) setDatasets(loaded);
+    const wf = loaded.wards.features.find((w) => w.properties.code === wardCode);
+    if (!wf) return;
+    if (wf.properties.bbox) fitBounds(wf.properties.bbox, { duration: 850 });
+    else if (wf.properties.center) flyTo(wf.properties.center, 12.6);
+  };
+
   const handleSelectCompany = (cf: CompanyFeature) => {
     const coords: [number, number] = [cf.geometry.coordinates[0], cf.geometry.coordinates[1]];
     setSelectedEntity({
@@ -204,6 +231,8 @@ export function DetailDrawer() {
         return <MapPin className="w-3 h-3 text-amber-500" />;
       case 'road':
         return <Route className="w-3 h-3 text-rose-500" />;
+      case 'place':
+        return <MapPin className="w-3 h-3 text-sky-500" />;
     }
   })();
 
@@ -220,7 +249,7 @@ export function DetailDrawer() {
     <aside
       data-testid="detail-drawer"
       aria-label={selectedEntity.name}
-      className="fixed sm:absolute top-[4.5rem] sm:top-4 bottom-3 sm:bottom-4 right-3 sm:right-4 w-[calc(100vw-1.5rem)] sm:w-[400px] lg:w-[420px] bg-white/95 dark:bg-zinc-900/95 backdrop-blur-md rounded-2xl shadow-2xl border border-zinc-200 dark:border-zinc-800 z-20 flex flex-col overflow-hidden transition-colors"
+      className="h-full flex flex-col overflow-hidden"
     >
       {/* Header */}
       <div className="flex items-start justify-between gap-3 px-4 pt-4 pb-3 border-b border-zinc-200 dark:border-zinc-800 shrink-0">
@@ -230,11 +259,6 @@ export function DetailDrawer() {
               {badgeIcon}
               <span>{t.drawer.entityLabels[selectedEntity.type]}</span>
             </span>
-            {(selectedEntity.type === 'province' || selectedEntity.type === 'ward') && (
-              <span className="text-[10px] font-mono text-zinc-500 dark:text-zinc-400 bg-zinc-100 dark:bg-zinc-800 px-1.5 py-0.5 rounded">
-                {selectedEntity.code}
-              </span>
-            )}
             {sourceKind && <DataSourceBadge source={sourceKind} />}
           </div>
           <h2 className="text-base font-bold text-zinc-900 dark:text-zinc-100 mt-1.5 leading-snug break-words">
@@ -242,8 +266,13 @@ export function DetailDrawer() {
           </h2>
           {selectedEntity.type === 'ward' && selectedEntity.unitType && (
             <p className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-0.5">
-              {selectedEntity.unitType}
+              {localizeUnitType(selectedEntity.unitType, language)}
               {wardSummary ? ` · ${formatAreaKm2(wardSummary.areaKm2, language)}` : ''}
+            </p>
+          )}
+          {selectedEntity.type === 'place' && (selectedEntity.wardName || selectedEntity.address) && (
+            <p className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-0.5 truncate">
+              {selectedEntity.wardName || selectedEntity.address}
             </p>
           )}
         </div>
@@ -259,8 +288,32 @@ export function DetailDrawer() {
       </div>
 
       {/* Scrollable Body */}
-      <div className="flex-1 overflow-y-auto px-4 py-4 space-y-4">
-        {needsDatasets && isLoading && !datasets ? (
+      <div ref={bodyRef} className="flex-1 overflow-y-auto px-4 py-4 space-y-4">
+        {needsDatasets && loadFailed && !datasets ? (
+          <div className="rounded-xl border border-rose-200 dark:border-rose-900/60 bg-rose-50/70 dark:bg-rose-950/30 p-5 flex flex-col items-center justify-center gap-3 text-center">
+            <AlertCircle className="w-6 h-6 text-rose-500" />
+            <div className="space-y-1">
+              <p className="text-xs font-semibold text-rose-800 dark:text-rose-200">
+                {language === 'vi'
+                  ? 'Không thể tải dữ liệu thị trường'
+                  : 'Unable to load market data'}
+              </p>
+              <p className="text-[11px] text-rose-700/90 dark:text-rose-300/90">
+                {language === 'vi'
+                  ? 'Đã xảy ra lỗi khi tải 6 lớp dữ liệu. Vui lòng thử lại.'
+                  : 'An error occurred while fetching the 6 data layers. Please try again.'}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={handleRetryLoad}
+              className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold transition-colors cursor-pointer"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>{language === 'vi' ? 'Thử lại' : 'Retry'}</span>
+            </button>
+          </div>
+        ) : needsDatasets && isLoading && !datasets ? (
           <div className="py-12 flex flex-col items-center justify-center gap-2 text-xs text-zinc-500 dark:text-zinc-400">
             <Loader2 className="w-6 h-6 animate-spin text-indigo-500" />
             <span>{t.app.loadingData}</span>
@@ -302,9 +355,9 @@ export function DetailDrawer() {
                 label={t.drawer.metrics.pois}
                 value={formatCount(provinceSummary.totalPois, language)}
                 subValue={
-                  provinceSummary.mockPoiCount === 0
-                    ? `${provinceSummary.officialPoiCount} ${t.sourceBadges.official}`
-                    : `${provinceSummary.officialPoiCount} OSM · ${provinceSummary.mockPoiCount} ${t.sourceBadges.mock}`
+                  provinceSummary.mockPoiCount > 0
+                    ? `${provinceSummary.officialPoiCount} OSM · ${provinceSummary.mockPoiCount} ${t.sourceBadges.mock}`
+                    : undefined
                 }
               />
               <KpiTile
@@ -326,6 +379,7 @@ export function DetailDrawer() {
 
             <TopWardsChart
               topWards={provinceSummary.topWardsByPopulation}
+              topWardsByDensity={provinceSummary.topWardsByDensity}
               onSelectWard={(code) => void handleJumpToWard(code)}
             />
 
@@ -341,37 +395,81 @@ export function DetailDrawer() {
         {selectedEntity.type === 'ward' && wardSummary && (
           <>
             <div className="grid grid-cols-2 gap-2.5">
-              <KpiTile
-                icon={<Users className="w-3 h-3 text-indigo-500" />}
-                label={t.drawer.metrics.population}
-                value={formatCount(wardSummary.demographics?.population, language)}
-                subValue={formatDensity(wardSummary.demographics?.density, language)}
-              />
-              <KpiTile
-                icon={<Home className="w-3 h-3 text-sky-500" />}
-                label={t.drawer.metrics.households}
-                value={formatCount(wardSummary.demographics?.households, language)}
-                subValue={formatAreaKm2(wardSummary.areaKm2, language)}
-              />
-              <KpiTile
-                label={t.drawer.metrics.urbanization}
-                value={formatPercent(wardSummary.demographics?.urbanizationRate, language)}
-              />
-              <KpiTile
-                icon={<Wallet className="w-3 h-3 text-teal-500" />}
-                label={t.drawer.metrics.avgIncome}
-                value={formatCurrencyVnd(wardSummary.demographics?.avgMonthlyIncome, language)}
-              />
+              {wardSummary.demographics?.households == null &&
+              wardSummary.demographics?.urbanizationRate == null &&
+              wardSummary.demographics?.avgMonthlyIncome == null ? (
+                <>
+                  <KpiTile
+                    icon={<Users className="w-3 h-3 text-indigo-500" />}
+                    label={t.drawer.metrics.population}
+                    value={formatCount(wardSummary.demographics?.population, language)}
+                    subValue={formatDensity(wardSummary.demographics?.density, language)}
+                  />
+                  <KpiTile
+                    icon={<Landmark className="w-3 h-3 text-emerald-500" />}
+                    label={t.drawer.metrics.area}
+                    value={formatAreaKm2(wardSummary.areaKm2, language)}
+                    subValue={localizeUnitType(wardSummary.unitType, language)}
+                  />
+                  <KpiTile
+                    icon={<Building2 className="w-3 h-3 text-violet-500" />}
+                    label={t.drawer.metrics.companies}
+                    value={formatCount(wardSummary.companyCount, language)}
+                  />
+                  <KpiTile
+                    icon={<MapPin className="w-3 h-3 text-amber-500" />}
+                    label={t.drawer.metrics.pois}
+                    value={formatCount(wardSummary.poiCount, language)}
+                  />
+                </>
+              ) : (
+                <>
+                  <KpiTile
+                    icon={<Users className="w-3 h-3 text-indigo-500" />}
+                    label={t.drawer.metrics.population}
+                    value={formatCount(wardSummary.demographics?.population, language)}
+                    subValue={formatDensity(wardSummary.demographics?.density, language)}
+                  />
+                  <KpiTile
+                    icon={<Home className="w-3 h-3 text-sky-500" />}
+                    label={t.drawer.metrics.households}
+                    value={formatCount(wardSummary.demographics?.households, language)}
+                    subValue={formatAreaKm2(wardSummary.areaKm2, language)}
+                  />
+                  <KpiTile
+                    label={t.drawer.metrics.urbanization}
+                    value={formatPercent(wardSummary.demographics?.urbanizationRate, language)}
+                  />
+                  <KpiTile
+                    icon={<Wallet className="w-3 h-3 text-teal-500" />}
+                    label={t.drawer.metrics.avgIncome}
+                    value={formatCurrencyVnd(wardSummary.demographics?.avgMonthlyIncome, language)}
+                  />
+                </>
+              )}
             </div>
 
-            <button
-              type="button"
-              onClick={() => setFilters({ wardCode: wardSummary.code })}
-              className="w-full h-9 px-3 rounded-xl border border-indigo-200 dark:border-indigo-800/80 bg-indigo-50/70 dark:bg-indigo-950/40 hover:bg-indigo-100/80 dark:hover:bg-indigo-950/70 text-indigo-700 dark:text-indigo-300 text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-            >
-              <Filter className="w-3.5 h-3.5" />
-              <span>{t.drawer.actions.filterByWard}</span>
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setFilters({ wardCode: wardSummary.code })}
+                title={t.drawer.actions.filterByWard}
+                className="flex-1 min-w-0 h-9 px-3 rounded-xl border border-indigo-200 dark:border-indigo-800/80 bg-indigo-50/70 dark:bg-indigo-950/40 hover:bg-indigo-100/80 dark:hover:bg-indigo-950/70 text-indigo-700 dark:text-indigo-300 text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+              >
+                <Filter className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate">{t.drawer.actions.filterByWard}</span>
+              </button>
+              <button
+                type="button"
+                data-testid="ward-zoom-btn"
+                onClick={() => void handleZoomToWard(wardSummary.code)}
+                title={t.drawer.actions.zoomToWard}
+                className="shrink-0 h-9 px-3 rounded-xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-700 text-zinc-700 dark:text-zinc-200 text-xs font-medium flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+              >
+                <Navigation className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
+                <span>{t.drawer.actions.zoomToWard}</span>
+              </button>
+            </div>
 
             {/* Local Road Network Summary */}
             <div className="rounded-xl border border-zinc-200/80 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-900/60 p-3 space-y-2">
@@ -405,18 +503,12 @@ export function DetailDrawer() {
               </div>
             </div>
 
-            {wardSummary.demographics?.households == null &&
-            wardSummary.demographics?.genderRatio == null &&
-            wardSummary.demographics?.ageGroups == null &&
-            wardSummary.demographics?.avgMonthlyIncome == null ? (
-              <div className="rounded-xl border border-emerald-200/70 dark:border-emerald-900/60 bg-emerald-50/60 dark:bg-emerald-950/25 px-3 py-2.5 text-[11px] leading-relaxed text-emerald-900 dark:text-emerald-200">
-                {language === 'vi'
-                  ? 'Dân số & diện tích theo Nghị quyết 1675/NQ-UBTVQH15 (2025). Các chỉ tiêu giới tính, đô thị hóa và thu nhập được GSO công bố ở cấp toàn thành phố.'
-                  : 'Population & area per Resolution 1675/NQ-UBTVQH15 (2025). Gender ratio, urbanization, and income are published by GSO at the city/province level.'}
-              </div>
-            ) : (
-              <AgeGenderCharts demographics={wardSummary.demographics} />
-            )}
+            {!(
+              wardSummary.demographics?.households == null &&
+              wardSummary.demographics?.genderRatio == null &&
+              wardSummary.demographics?.ageGroups == null &&
+              wardSummary.demographics?.avgMonthlyIncome == null
+            ) && <AgeGenderCharts demographics={wardSummary.demographics} />}
 
             {/* Companies in Ward */}
             <div className="rounded-xl border border-zinc-200/80 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-900/60 overflow-hidden">
@@ -494,9 +586,9 @@ export function DetailDrawer() {
                           <span className="text-xs font-medium text-zinc-900 dark:text-zinc-100 truncate">
                             {pf.properties.name}
                           </span>
-                          {pf.properties.dataSource === 'official' && (
-                            <span className="text-[9px] font-semibold px-1 py-0 rounded bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 shrink-0">
-                              {t.sourceBadges.official}
+                          {pf.properties.dataSource === 'mock' && (
+                            <span className="text-[9px] font-semibold px-1 py-0 rounded bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 shrink-0">
+                              {t.sourceBadges.mock}
                             </span>
                           )}
                         </div>
@@ -542,6 +634,18 @@ export function DetailDrawer() {
           <RoadDetailCard
             properties={selectedEntity.properties}
             center={selectedEntity.center}
+            onJumpToWard={(code) => void handleJumpToWard(code)}
+          />
+        )}
+
+        {selectedEntity.type === 'place' && (
+          <ExternalPlaceDetailCard
+            address={selectedEntity.address}
+            coordinates={selectedEntity.coordinates}
+            wardCode={selectedEntity.wardCode}
+            wardName={selectedEntity.wardName}
+            placeType={selectedEntity.placeType}
+            entityName={selectedEntity.name}
             onJumpToWard={(code) => void handleJumpToWard(code)}
           />
         )}

@@ -1,10 +1,25 @@
 import wemapgl from 'wemap-gl-js';
+import { ACTIVE_PROVINCE } from '@/config/province';
+import {
+  isPointInProvincePolygon,
+  searchMarketEntities,
+} from '@/lib/boundaries';
 import type { LanguageCode, ThemeMode } from '@/store/useMapStore';
+import type { MarketSearchEntry } from '@/types/boundaries';
 
 export type GeocoderProvider = ReturnType<typeof wemapgl.weGeoCoderProvider>;
 export type GeocoderFeature = NonNullable<
   Awaited<ReturnType<GeocoderProvider['reverse']>>
 >;
+
+export interface ExternalPlaceResult {
+  id: string;
+  title: string;
+  subtitle: string;
+  center: [number, number];
+  bbox?: [number, number, number, number];
+  placeType?: string;
+}
 
 export const PUBLIC_NOMINATIM_BASE_URL = 'https://nominatim.openstreetmap.org';
 
@@ -176,17 +191,19 @@ function makeSvgThumb(
   label: string,
   labelColor: string,
 ): string {
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="64" viewBox="0 0 96 64">
-    <rect width="96" height="64" fill="${bg}"/>
-    <path d="M0 44 Q24 38 44 48 T96 42 L96 64 L0 64 Z" fill="${water}"/>
-    <rect x="6" y="8" width="22" height="18" rx="4" fill="${park}"/>
-    <rect x="64" y="10" width="24" height="16" rx="4" fill="${park}"/>
-    <path d="M0 24 L96 18" stroke="${roadSecondary}" stroke-width="2.5" fill="none"/>
-    <path d="M20 0 L38 64" stroke="${roadSecondary}" stroke-width="2" fill="none"/>
-    <path d="M0 36 L52 26 L96 32" stroke="${roadPrimary}" stroke-width="3.2" fill="none"/>
-    <path d="M58 0 L50 64" stroke="${roadPrimary}" stroke-width="2.4" fill="none"/>
-    <rect x="6" y="44" width="${Math.max(40, label.length * 6.5 + 10)}" height="14" rx="3" fill="${bg}" fill-opacity="0.88"/>
-    <text x="11" y="54" font-family="system-ui, sans-serif" font-size="9" font-weight="700" fill="${labelColor}">${label}</text>
+  const pillWidth = Math.min(72, Math.max(40, label.length * 6.5 + 14));
+  const pillX = (80 - pillWidth) / 2;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="80" height="80" viewBox="0 0 80 80">
+    <rect width="80" height="80" fill="${bg}"/>
+    <path d="M0 52 Q20 44 40 54 T80 48 L80 80 L0 80 Z" fill="${water}"/>
+    <rect x="6" y="8" width="20" height="18" rx="4" fill="${park}"/>
+    <rect x="52" y="10" width="22" height="16" rx="4" fill="${park}"/>
+    <path d="M0 28 L80 20" stroke="${roadSecondary}" stroke-width="2.5" fill="none"/>
+    <path d="M18 0 L34 80" stroke="${roadSecondary}" stroke-width="2" fill="none"/>
+    <path d="M0 42 L44 30 L80 38" stroke="${roadPrimary}" stroke-width="3.2" fill="none"/>
+    <path d="M52 0 L42 80" stroke="${roadPrimary}" stroke-width="2.4" fill="none"/>
+    <rect x="${pillX}" y="58" width="${pillWidth}" height="15" rx="4" fill="${bg}" fill-opacity="0.92"/>
+    <text x="40" y="69" text-anchor="middle" font-family="system-ui, sans-serif" font-size="9.5" font-weight="700" fill="${labelColor}">${label}</text>
   </svg>`;
   return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
 }
@@ -288,6 +305,489 @@ export function createGeocoderProvider(language: LanguageCode): GeocoderProvider
     });
   }
   return createPublicNominatimProvider(language);
+}
+
+function normalizeTextForCompare(value: string): string {
+  return value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/Đ/g, 'D')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function isPointInProvinceBbox(
+  coords: [number, number],
+  bbox: [number, number, number, number] = ACTIVE_PROVINCE.bbox,
+  marginDeg = 0.005,
+): boolean {
+  if (!Array.isArray(coords) || coords.length < 2) return false;
+  const [lng, lat] = coords;
+  if (!Number.isFinite(lng) || !Number.isFinite(lat)) return false;
+  const [minLng, minLat, maxLng, maxLat] = bbox;
+  if (
+    !Number.isFinite(minLng) ||
+    !Number.isFinite(minLat) ||
+    !Number.isFinite(maxLng) ||
+    !Number.isFinite(maxLat)
+  ) {
+    return false;
+  }
+  return (
+    lng >= minLng - marginDeg &&
+    lng <= maxLng + marginDeg &&
+    lat >= minLat - marginDeg &&
+    lat <= maxLat + marginDeg
+  );
+}
+
+export function formatGeocoderLabel(
+  feature: GeocoderFeature,
+): { title: string; subtitle: string } {
+  const props = feature.properties as Record<string, unknown> | undefined;
+  const rawName = typeof props?.name === 'string' ? props.name.trim() : '';
+  const propDisplayName =
+    typeof props?.display_name === 'string' ? props.display_name.trim() : '';
+  const rawAddress =
+    typeof feature.address === 'string' ? feature.address.trim() : '';
+  const rawPlaceName =
+    typeof feature.place_name === 'string' ? feature.place_name.trim() : '';
+
+  const displayName = rawAddress || propDisplayName || rawPlaceName;
+  const cleanPlaceName = rawPlaceName.split(' — ')[0]?.trim() ?? '';
+
+  let title = rawName;
+  if (!title) {
+    const source = rawAddress || propDisplayName || cleanPlaceName;
+    title = source.split(',')[0]?.trim() || cleanPlaceName || displayName;
+  }
+
+  const subtitle = displayName && displayName !== title ? displayName : '';
+  return { title, subtitle };
+}
+
+function buildShortAddress(subtitle: string, title: string): string {
+  let result = subtitle.trim();
+  if (!result) return '';
+
+  const trimmedTitle = title.trim();
+  if (
+    trimmedTitle &&
+    result.toLowerCase().startsWith(`${trimmedTitle.toLowerCase()},`)
+  ) {
+    result = result.slice(trimmedTitle.length + 1).trim();
+  }
+
+  // Strip trailing country label and postal code if present
+  result = result.replace(/,\s*(Việt Nam|Vietnam)\s*$/i, '').trim();
+  result = result.replace(/,\s*\d{5,6}\s*$/, '').trim();
+  result = result.replace(/,\s*(Việt Nam|Vietnam)\s*$/i, '').trim();
+  result = result.replace(/^,\s*|,\s*$/g, '').trim();
+
+  return result || subtitle.trim();
+}
+
+export interface BoundedHueGeocoderOptions {
+  fallbackProvider?: GeocoderProvider | null;
+  isInProvince?: (coords: [number, number]) => Promise<boolean> | boolean;
+}
+
+function isAbortError(err: unknown): boolean {
+  return err instanceof Error && err.name === 'AbortError';
+}
+
+function queryMentionsHue(query: string): boolean {
+  const normalized = normalizeTextForCompare(query);
+  return /(^|[\s,.-])hue($|[\s,.-])/.test(normalized);
+}
+
+async function defaultIsPointInHueProvince(
+  coords: [number, number],
+): Promise<boolean> {
+  if (!isPointInProvinceBbox(coords)) return false;
+  const inPolygon = await isPointInProvincePolygon(coords);
+  return inPolygon ?? true;
+}
+
+async function filterAndEnrichHueFeatures(
+  features: GeocoderFeature[],
+  checkInProvince: (coords: [number, number]) => Promise<boolean> | boolean,
+): Promise<GeocoderFeature[]> {
+  if (!Array.isArray(features) || features.length === 0) return [];
+
+  const filtered: GeocoderFeature[] = [];
+  for (const feature of features) {
+    if (!feature || !Array.isArray(feature.center) || feature.center.length < 2) {
+      continue;
+    }
+    const inside = await checkInProvince(feature.center);
+    if (!inside) continue;
+
+    const { title, subtitle } = formatGeocoderLabel(feature);
+    const shortAddress = subtitle ? buildShortAddress(subtitle, title) : '';
+    const shouldEnrich =
+      title.length > 0 &&
+      shortAddress.length > 0 &&
+      !normalizeTextForCompare(title).includes(
+        normalizeTextForCompare(shortAddress),
+      );
+
+    const enrichedPlaceName = shouldEnrich
+      ? `${title} — ${shortAddress}`
+      : feature.place_name;
+
+    const normalizedTitle = normalizeTextForCompare(title || enrichedPlaceName);
+    const [lng, lat] = feature.center;
+    const isDuplicate = filtered.some((existing) => {
+      const existingTitle = normalizeTextForCompare(
+        formatGeocoderLabel(existing).title || existing.place_name,
+      );
+      return (
+        existingTitle === normalizedTitle &&
+        Math.abs(existing.center[0] - lng) <= 0.0002 &&
+        Math.abs(existing.center[1] - lat) <= 0.0002
+      );
+    });
+    if (isDuplicate) continue;
+
+    filtered.push({
+      ...feature,
+      place_name: enrichedPlaceName,
+    });
+  }
+  return filtered;
+}
+
+async function queryProviderForHue(
+  provider: GeocoderProvider,
+  query: string,
+  viewbox: string,
+  language: LanguageCode,
+  checkInProvince: (coords: [number, number]) => Promise<boolean> | boolean,
+  searchOpts?: Parameters<GeocoderProvider['search']>[1],
+  signal?: AbortSignal | null,
+): Promise<{ features: GeocoderFeature[]; aborted: boolean }> {
+  if (signal?.aborted) {
+    return { features: [], aborted: true };
+  }
+
+  let primaryRaw: GeocoderFeature[] = [];
+  let primaryFailed = false;
+  try {
+    primaryRaw = await provider.search(
+      query,
+      {
+        ...searchOpts,
+        viewbox,
+        bounded: 1,
+        countries: 'vn',
+        language: searchOpts?.language || language,
+      },
+      signal,
+    );
+  } catch (err) {
+    if (isAbortError(err) || signal?.aborted) {
+      return { features: [], aborted: true };
+    }
+    primaryFailed = true;
+  }
+
+  if (signal?.aborted) {
+    return { features: [], aborted: true };
+  }
+
+  const primaryFiltered = await filterAndEnrichHueFeatures(
+    primaryRaw,
+    checkInProvince,
+  );
+  if (primaryFiltered.length > 0) {
+    return { features: primaryFiltered, aborted: false };
+  }
+
+  // If the bounded search returned nothing (and the provider itself didn't fail),
+  // retry once with ", Huế" (unbounded on the API side) and strictly filter to Huế.
+  const trimmed = query.trim();
+  if (!primaryFailed && trimmed.length >= 2 && !queryMentionsHue(trimmed)) {
+    try {
+      const retryRaw = await provider.search(
+        `${trimmed}, Huế`,
+        {
+          ...searchOpts,
+          viewbox,
+          bounded: 0,
+          countries: 'vn',
+          language: searchOpts?.language || language,
+        },
+        signal,
+      );
+      if (signal?.aborted) {
+        return { features: [], aborted: true };
+      }
+      const retryFiltered = await filterAndEnrichHueFeatures(
+        retryRaw,
+        checkInProvince,
+      );
+      return { features: retryFiltered, aborted: false };
+    } catch (err) {
+      if (isAbortError(err) || signal?.aborted) {
+        return { features: [], aborted: true };
+      }
+    }
+  }
+
+  return { features: [], aborted: false };
+}
+
+export function createBoundedHueGeocoderProvider(
+  language: LanguageCode,
+  innerProvider?: GeocoderProvider,
+  options?: BoundedHueGeocoderOptions,
+): GeocoderProvider {
+  const provider = innerProvider ?? createGeocoderProvider(language);
+  const fallbackProvider =
+    options?.fallbackProvider !== undefined
+      ? options.fallbackProvider
+      : !innerProvider && hasWeMapToken()
+        ? createPublicNominatimProvider(language)
+        : null;
+  const checkInProvince = options?.isInProvince ?? defaultIsPointInHueProvince;
+  const viewbox = ACTIVE_PROVINCE.bbox.join(',');
+
+  return {
+    async search(query, searchOpts, signal) {
+      const trimmed = query.trim();
+      if (!trimmed) return [];
+
+      const primaryResult = await queryProviderForHue(
+        provider,
+        trimmed,
+        viewbox,
+        language,
+        checkInProvince,
+        searchOpts,
+        signal,
+      );
+      if (primaryResult.aborted || primaryResult.features.length > 0) {
+        return primaryResult.features;
+      }
+
+      if (fallbackProvider && !signal?.aborted) {
+        const fallbackResult = await queryProviderForHue(
+          fallbackProvider,
+          trimmed,
+          viewbox,
+          language,
+          checkInProvince,
+          searchOpts,
+          signal,
+        );
+        return fallbackResult.features;
+      }
+
+      return [];
+    },
+
+    async reverse(coords, searchOpts, signal) {
+      try {
+        const result = await provider.reverse(coords, searchOpts, signal);
+        if (result) return result;
+      } catch (err) {
+        if (isAbortError(err) || signal?.aborted) return null;
+      }
+
+      if (fallbackProvider && !signal?.aborted) {
+        try {
+          return await fallbackProvider.reverse(coords, searchOpts, signal);
+        } catch {
+          return null;
+        }
+      }
+
+      return null;
+    },
+  };
+}
+
+function mapLocalEntryToGeocoderFeature(
+  entry: MarketSearchEntry,
+  language: LanguageCode,
+): GeocoderFeature {
+  const title =
+    language === 'en' && entry.nameEn ? entry.nameEn : entry.name;
+  const subtitle = entry.subtitle?.trim() ?? '';
+  const placeName = subtitle ? `${title} — ${subtitle}` : title;
+
+  return {
+    id: `local-${entry.entityType}-${entry.code}`,
+    place_name: placeName,
+    address: subtitle || title,
+    center: entry.center,
+    bbox: entry.bbox,
+    place_type: [entry.entityType],
+    engine: 'local-hue',
+    properties: {
+      name: title,
+      display_name: subtitle ? `${title}, ${subtitle}` : title,
+      entityType: entry.entityType,
+      code: entry.code,
+      source: 'local',
+    },
+  };
+}
+
+function isDuplicateRoutingFeature(
+  candidate: GeocoderFeature,
+  existingList: GeocoderFeature[],
+): boolean {
+  const candidateTitle = normalizeTextForCompare(
+    formatGeocoderLabel(candidate).title || candidate.place_name,
+  );
+  if (!candidateTitle) return false;
+  const [cLng, cLat] = candidate.center;
+
+  return existingList.some((existing) => {
+    const [eLng, eLat] = existing.center;
+    if (Math.abs(cLng - eLng) > 0.0004 || Math.abs(cLat - eLat) > 0.0004) {
+      return false;
+    }
+    const existingTitle = normalizeTextForCompare(
+      formatGeocoderLabel(existing).title || existing.place_name,
+    );
+    return (
+      existingTitle === candidateTitle ||
+      existingTitle.includes(candidateTitle) ||
+      candidateTitle.includes(existingTitle)
+    );
+  });
+}
+
+export interface HueRoutingGeocoderOptions extends BoundedHueGeocoderOptions {
+  externalProvider?: GeocoderProvider;
+  localSearch?: (
+    query: string,
+    limit: number,
+  ) => Promise<MarketSearchEntry[]>;
+}
+
+/**
+ * Combined Thành phố Huế geocoder for `WeRouting`:
+ * searches local 6-layer entities first (wards, POIs, companies, roads),
+ * then appends deduplicated external Hue places from the upgraded geocoder.
+ */
+export function createHueRoutingGeocoderProvider(
+  language: LanguageCode,
+  options?: HueRoutingGeocoderOptions,
+): GeocoderProvider {
+  const boundedExternal = createBoundedHueGeocoderProvider(
+    language,
+    options?.externalProvider,
+    {
+      fallbackProvider: options?.fallbackProvider,
+      isInProvince: options?.isInProvince,
+    },
+  );
+  const runLocalSearch =
+    options?.localSearch ??
+    ((q: string, limit: number) =>
+      searchMarketEntities(q, {
+        limit,
+        entityTypes: ['ward', 'poi', 'company', 'road'],
+      }));
+
+  return {
+    async search(query, searchOpts, signal) {
+      const trimmed = query.trim();
+      if (!trimmed || signal?.aborted) return [];
+
+      const maxTotal = Math.max(searchOpts?.limit ?? 8, 6);
+      const localLimit = Math.min(5, maxTotal);
+
+      const localPromise = runLocalSearch(trimmed, localLimit).catch(
+        () => [] as MarketSearchEntry[],
+      );
+      const externalPromise =
+        trimmed.length >= 2
+          ? boundedExternal
+              .search(trimmed, { ...searchOpts, limit: 6 }, signal)
+              .catch(() => [] as GeocoderFeature[])
+          : Promise.resolve([] as GeocoderFeature[]);
+
+      const [localEntries, externalFeatures] = await Promise.all([
+        localPromise,
+        externalPromise,
+      ]);
+
+      if (signal?.aborted) return [];
+
+      const combined: GeocoderFeature[] = localEntries.map((entry) =>
+        mapLocalEntryToGeocoderFeature(entry, language),
+      );
+
+      for (const ext of externalFeatures) {
+        if (combined.length >= maxTotal) break;
+        if (isDuplicateRoutingFeature(ext, combined)) continue;
+        combined.push(ext);
+      }
+
+      return combined.slice(0, maxTotal);
+    },
+
+    async reverse(coords, searchOpts, signal) {
+      return boundedExternal.reverse(coords, searchOpts, signal);
+    },
+  };
+}
+
+export async function searchHueExternalPlaces(
+  query: string,
+  language: LanguageCode,
+  signal?: AbortSignal,
+  options?: { limit?: number; provider?: GeocoderProvider },
+): Promise<ExternalPlaceResult[]> {
+  const trimmed = query.trim();
+  if (trimmed.length < 2) return [];
+
+  const boundedProvider = createBoundedHueGeocoderProvider(
+    language,
+    options?.provider,
+  );
+  const features = await boundedProvider.search(
+    trimmed,
+    { limit: options?.limit ?? 5, language },
+    signal,
+  );
+
+  const results: ExternalPlaceResult[] = [];
+  for (const feature of features) {
+    if (!feature || !Array.isArray(feature.center) || feature.center.length < 2) {
+      continue;
+    }
+    const { title, subtitle } = formatGeocoderLabel(feature);
+    if (!title) continue;
+
+    const normalizedTitle = normalizeTextForCompare(title);
+    const [lng, lat] = feature.center;
+    const isDuplicate = results.some(
+      (existing) =>
+        normalizeTextForCompare(existing.title) === normalizedTitle &&
+        Math.abs(existing.center[0] - lng) <= 0.0002 &&
+        Math.abs(existing.center[1] - lat) <= 0.0002,
+    );
+    if (isDuplicate) continue;
+
+    results.push({
+      id: String(feature.id ?? `${lng.toFixed(5)},${lat.toFixed(5)}`),
+      title,
+      subtitle,
+      center: [lng, lat],
+      bbox: feature.bbox,
+      placeType: feature.place_type?.[0],
+    });
+  }
+
+  return results;
 }
 
 export function escapeHtml(value: string | number | null | undefined): string {

@@ -30,10 +30,9 @@ export interface ConsultationDemographics {
   households: number | null;
   genderRatio: { male: number | null; female: number | null } | null;
   ageGroups: {
-    under18: number | null;
-    genZ: number | null;
-    workingAge: number | null;
-    above45: number | null;
+    age0To14: number | null;
+    age15To64: number | null;
+    age65Plus: number | null;
   } | null;
   urbanizationRate: number | null;
   avgMonthlyIncome: number | null;

@@ -133,15 +133,20 @@ describe('public/data/ — 7 static 6-layer datasets', () => {
     }
   });
 
-  it('pois.geojson contains 100% official records across all 6 categories, 100% inside ward polygons', () => {
+  it('pois.geojson contains 100% official records across all 6 categories, 100% inside ward polygons, and >= 8 POIs per ward', () => {
     assert.equal(pois.type, 'FeatureCollection');
     assert.ok(pois.features.length > 0);
     const seenCats = new Set<string>();
+    const seenIds = new Set<string>();
+    const poiCountByWard = new Map<string, number>();
 
     for (const pf of pois.features) {
       assert.equal(pf.geometry.type, 'Point');
       const [lng, lat] = pf.geometry.coordinates;
       assert.ok(Number.isFinite(lng) && Number.isFinite(lat));
+      assert.ok(pf.properties.id.length > 0);
+      assert.ok(!seenIds.has(pf.properties.id), `Duplicate POI id ${pf.properties.id}`);
+      seenIds.add(pf.properties.id);
       assert.equal(pf.properties.dataSource, 'official', `POI ${pf.properties.id} must be official`);
       assert.ok((ALL_POI_CATEGORIES as readonly string[]).includes(pf.properties.category));
       assert.ok(wardByCode.has(pf.properties.wardCode));
@@ -150,10 +155,23 @@ describe('public/data/ — 7 static 6-layer datasets', () => {
         `POI ${pf.properties.id} (${pf.properties.name}) outside ward ${pf.properties.wardCode}`,
       );
       seenCats.add(pf.properties.category);
+      poiCountByWard.set(
+        pf.properties.wardCode,
+        (poiCountByWard.get(pf.properties.wardCode) ?? 0) + 1,
+      );
     }
 
     for (const cat of ALL_POI_CATEGORIES) {
       assert.ok(seenCats.has(cat), `Missing POI category ${cat}`);
+    }
+
+    const MIN_POIS_PER_WARD = 8;
+    for (const wf of wards.features) {
+      const count = poiCountByWard.get(wf.properties.code) ?? 0;
+      assert.ok(
+        count >= MIN_POIS_PER_WARD,
+        `Ward ${wf.properties.code} (${wf.properties.name}) has only ${count} POIs (expected >= ${MIN_POIS_PER_WARD})`,
+      );
     }
   });
 

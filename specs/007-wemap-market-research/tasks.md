@@ -24,7 +24,7 @@
 ### Track B: Shell, Search, Filters & Analytics UI (`ui-analytics`)
 - [x] T012 [P] [US3] Update `src/components/layout/Navbar.tsx` (single-province badge, reset view, theme, language, site selection, AI button) removing Compare/national controls
 - [x] T013 [P] [US3] Rewrite `src/components/search/SearchBar.tsx` using Fuse.js over `search_index.json` across `province | ward | company | poi | road`
-- [x] T014 [P] [US3] Replace legacy filter panel with 6-layer `src/components/filters/MarketResearchFilterPanel.tsx` (`wardCode`, `poiCategories`, `companyIndustries`, `employeeBands`, `roadClasses`, `minPopulation`, `minDensity`, `dataSourceFilter`)
+- [x] T014 [P] [US3] Replace legacy filter panel with 6-layer `src/components/filters/MarketResearchFilterPanel.tsx` (`wardCode`, `poiCategories`, `companyIndustries`, `roadClasses`, `minPopulation`, `minDensity`)
 - [x] T015 [P] [US3] Rewrite `src/components/analytics/DetailDrawer.tsx` and Recharts charts for all 5 entity types (`province | ward | company | poi | road`) with `dataSource` badge and null safety
 - [x] T016 [P] [US1] Wire `src/app/page.tsx`, `src/app/layout.tsx`, and `src/app/globals.css` with SSR-safe dynamic `BaseMap` and clean removal of legacy EBI/Compare components
 

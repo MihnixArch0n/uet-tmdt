@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { ChevronDown, ChevronUp } from 'lucide-react';
 import {
   COMPANY_INDUSTRY_COLORS,
@@ -26,7 +26,17 @@ import {
 } from '@/components/layers/populationConstants';
 
 export function MapLegend() {
-  const [isCollapsed, setIsCollapsed] = useState(false);
+  const isCollapsed = useMapStore((s) => s.isMapLegendCollapsed);
+  const setMapLegendCollapsed = useMapStore((s) => s.setMapLegendCollapsed);
+  const didInitCollapseRef = useRef(false);
+
+  useEffect(() => {
+    if (didInitCollapseRef.current) return;
+    didInitCollapseRef.current = true;
+    if (typeof window !== 'undefined' && window.innerWidth < 768) {
+      setMapLegendCollapsed(true);
+    }
+  }, [setMapLegendCollapsed]);
 
   const showWardPopulation = useMapStore((s) => s.layers.wardPopulation);
   const showRoads = useMapStore((s) => s.layers.roads);
@@ -53,7 +63,7 @@ export function MapLegend() {
     >
       <button
         type="button"
-        onClick={() => setIsCollapsed((prev) => !prev)}
+        onClick={() => setMapLegendCollapsed(!isCollapsed)}
         className="w-full flex items-center justify-between gap-2 text-[11px] font-bold text-zinc-900 dark:text-zinc-100 cursor-pointer"
       >
         <span>{t.layers.legendTitle}</span>

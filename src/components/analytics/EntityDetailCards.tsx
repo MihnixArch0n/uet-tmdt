@@ -33,6 +33,7 @@ import {
   getEmployeeBandLabel,
   getGeocodePrecisionLabel,
   getPoiCategoryLabel,
+  getPoiSubCategoryLabel,
   getRoadClassLabel,
   POI_CATEGORY_COLORS,
   ROAD_CLASS_COLORS,
@@ -41,15 +42,9 @@ import { formatCoordinates, formatRoadLengthKm } from './demographicHelpers';
 
 export function DataSourceBadge({ source }: { source: DataSourceKind }) {
   const { t } = useTranslation();
-  const isOfficial = source === 'official';
+  if (source === 'official') return null;
   return (
-    <span
-      className={`inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold border whitespace-nowrap ${
-        isOfficial
-          ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800/70'
-          : 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800/70'
-      }`}
-    >
+    <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold border whitespace-nowrap bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800/70">
       {t.sourceBadges[source]}
     </span>
   );
@@ -91,8 +86,8 @@ function EntityActionBar({
   onJumpToWard,
 }: {
   coords: [number, number];
-  wardCode: string;
-  wardName: string;
+  wardCode?: string | null;
+  wardName?: string | null;
   entityName?: string;
   onJumpToWard: (code: string) => void;
 }) {
@@ -107,7 +102,10 @@ function EntityActionBar({
     const origin = siteA
       ? {
           coords: siteA.center,
-          label: addressA.text || siteA.resolvedRegionName || 'Site A',
+          label:
+            addressA.text ||
+            siteA.resolvedRegionName ||
+            (language === 'vi' ? 'Vị trí A' : 'Site A'),
         }
       : undefined;
     dispatchRoutingCommand({
@@ -115,7 +113,7 @@ function EntityActionBar({
       ...(origin ? { origin } : {}),
       destination: {
         coords,
-        label: entityName || wardName,
+        label: entityName || wardName || (language === 'vi' ? 'Điểm đến' : 'Destination'),
       },
     });
   };
@@ -133,20 +131,15 @@ function EntityActionBar({
       if (!result) return;
 
       const scoring = useSiteScoringStore.getState();
-      scoring.setSiteForSlot('A', result);
-      scoring.setSlotAddress('A', 'loading', null);
+      const targetSlot = scoring.isCompareMode ? scoring.activeCompareSlot : 'A';
+      scoring.setSiteForSlot(targetSlot, result);
+      scoring.setSlotAddress(targetSlot, 'loading', null);
+      useMapStore.getState().setActiveRightPanel('site');
 
       void reversePromise.then((rev) => {
-        const current = useSiteScoringStore.getState().siteA;
-        if (
-          current &&
-          current.center[0] === coords[0] &&
-          current.center[1] === coords[1]
-        ) {
-          useSiteScoringStore
-            .getState()
-            .setSlotAddress('A', rev.status, rev.address);
-        }
+        useSiteScoringStore
+          .getState()
+          .setSlotAddress(targetSlot, rev.status, rev.address, coords);
       });
 
       flyTo(coords, 13.5, { pitch: 0 });
@@ -165,24 +158,26 @@ function EntityActionBar({
   return (
     <div className="space-y-2.5">
       {/* Parent Ward Jump Button */}
-      <button
-        type="button"
-        onClick={() => onJumpToWard(wardCode)}
-        className="w-full px-3 py-2.5 rounded-xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800/70 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 hover:border-indigo-300 dark:hover:border-indigo-700 transition-all flex items-center justify-between gap-2 text-left cursor-pointer"
-      >
-        <div className="flex items-center gap-2 min-w-0">
-          <Landmark className="w-4 h-4 text-emerald-500 shrink-0" />
-          <div className="min-w-0">
-            <div className="text-[10px] text-zinc-500 dark:text-zinc-400">
-              {t.drawer.metrics.ward}
-            </div>
-            <div className="text-xs font-semibold text-zinc-900 dark:text-zinc-100 truncate">
-              {wardName}
+      {wardCode && wardName && (
+        <button
+          type="button"
+          onClick={() => onJumpToWard(wardCode)}
+          className="w-full px-3 py-2.5 rounded-xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800/70 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 hover:border-indigo-300 dark:hover:border-indigo-700 transition-all flex items-center justify-between gap-2 text-left cursor-pointer"
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            <Landmark className="w-4 h-4 text-emerald-500 shrink-0" />
+            <div className="min-w-0">
+              <div className="text-[10px] text-zinc-500 dark:text-zinc-400">
+                {t.drawer.metrics.ward}
+              </div>
+              <div className="text-xs font-semibold text-zinc-900 dark:text-zinc-100 truncate">
+                {wardName}
+              </div>
             </div>
           </div>
-        </div>
-        <ChevronRight className="w-4 h-4 text-zinc-400 shrink-0" />
-      </button>
+          <ChevronRight className="w-4 h-4 text-zinc-400 shrink-0" />
+        </button>
+      )}
 
       {/* Primary Action Buttons */}
       <div className="grid grid-cols-1 gap-2">
@@ -206,7 +201,7 @@ function EntityActionBar({
         <div className="grid grid-cols-2 gap-2">
           <button
             type="button"
-            data-testid="route-to-entity-btn"
+            data-testid="entity-route-here-btn"
             onClick={handleRouteHere}
             className="w-full h-9 px-3 rounded-xl border border-sky-200 dark:border-sky-800/70 bg-sky-50 dark:bg-sky-950/40 hover:bg-sky-100 dark:hover:bg-sky-950/70 text-sky-700 dark:text-sky-300 text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
           >
@@ -390,7 +385,7 @@ export function PoiDetailCard({
         />
         <MetaRow
           label={t.drawer.metrics.subCategory}
-          value={properties.subCategory}
+          value={getPoiSubCategoryLabel(properties.subCategory, language)}
         />
         {properties.brand && (
           <MetaRow
@@ -477,6 +472,65 @@ export function RoadDetailCard({
         wardCode={properties.wardCode}
         wardName={properties.wardName}
         entityName={properties.name}
+        onJumpToWard={onJumpToWard}
+      />
+    </div>
+  );
+}
+
+export function ExternalPlaceDetailCard({
+  address,
+  coordinates,
+  wardCode,
+  wardName,
+  placeType,
+  entityName,
+  onJumpToWard,
+}: {
+  address: string;
+  coordinates: [number, number];
+  wardCode?: string | null;
+  wardName?: string | null;
+  placeType?: string;
+  entityName?: string;
+  onJumpToWard: (code: string) => void;
+}) {
+  const { t, language } = useTranslation();
+  const formattedPlaceType = placeType
+    ? (() => {
+        const humanized = placeType.trim().replace(/_/g, ' ');
+        return humanized ? humanized.charAt(0).toUpperCase() + humanized.slice(1) : null;
+      })()
+    : null;
+
+  return (
+    <div className="space-y-4">
+      <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-900/60 px-3.5 py-1">
+        <MetaRow
+          icon={<MapPin className="w-3.5 h-3.5" />}
+          label={t.drawer.metrics.address}
+          value={address}
+        />
+        {formattedPlaceType && (
+          <MetaRow
+            icon={<Tag className="w-3.5 h-3.5" />}
+            label={language === 'vi' ? 'Loại địa điểm' : 'Place Type'}
+            value={formattedPlaceType}
+          />
+        )}
+        <MetaRow
+          icon={<Compass className="w-3.5 h-3.5" />}
+          label={language === 'vi' ? 'Tọa độ' : 'Coordinates'}
+          value={formatCoordinates(coordinates)}
+          mono
+        />
+      </div>
+
+      <EntityActionBar
+        coords={coordinates}
+        wardCode={wardCode}
+        wardName={wardName}
+        entityName={entityName}
         onJumpToWard={onJumpToWard}
       />
     </div>

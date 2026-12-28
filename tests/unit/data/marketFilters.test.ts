@@ -86,7 +86,7 @@ const wardDemographics: WardDemographicMetric[] = [
     density: 590,
     households: 15000,
     genderRatio: { male: 50, female: 50 },
-    ageGroups: { under18: 22, genZ: 18, workingAge: 45, above45: 15 },
+    ageGroups: { age0To14: 23.4, age15To64: 66.1, age65Plus: 10.5 },
     urbanizationRate: 65,
     avgMonthlyIncome: 7500000,
     dataSource: 'mock',
@@ -100,7 +100,7 @@ const wardDemographics: WardDemographicMetric[] = [
     density: 5000,
     households: 12500,
     genderRatio: { male: 49, female: 51 },
-    ageGroups: { under18: 20, genZ: 20, workingAge: 46, above45: 14 },
+    ageGroups: { age0To14: 22.0, age15To64: 68.0, age65Plus: 10.0 },
     urbanizationRate: 95,
     avgMonthlyIncome: 8500000,
     dataSource: 'mock',
@@ -114,7 +114,7 @@ const wardDemographics: WardDemographicMetric[] = [
     density: 100,
     households: 2500,
     genderRatio: { male: 51, female: 49 },
-    ageGroups: { under18: 25, genZ: 16, workingAge: 42, above45: 17 },
+    ageGroups: { age0To14: 25.0, age15To64: 63.0, age65Plus: 12.0 },
     urbanizationRate: 15,
     avgMonthlyIncome: 4800000,
     dataSource: 'mock',
@@ -195,13 +195,9 @@ describe('marketData.ts — filters, normalization & summary aggregators', () =>
     assert.deepEqual([...byWardCode], ['01001']);
   });
 
-  it('filters roads, POIs, and companies by class/category/industry/band/dataSource', () => {
+  it('filters roads, POIs, and companies by class/category/industry/ward', () => {
     assert.equal(
       filterRoads(roads, { ...DEFAULT_MARKET_FILTERS, roadClasses: ['arterial'] }).features.length,
-      1,
-    );
-    assert.equal(
-      filterPois(pois, { ...DEFAULT_MARKET_FILTERS, dataSourceFilter: 'official' }).features.length,
       1,
     );
     assert.equal(
@@ -212,7 +208,6 @@ describe('marketData.ts — filters, normalization & summary aggregators', () =>
       filterCompanies(companies, {
         ...DEFAULT_MARKET_FILTERS,
         companyIndustries: ['logistics_port'],
-        employeeBands: ['large'],
       }).features.length,
       1,
     );
@@ -220,7 +215,7 @@ describe('marketData.ts — filters, normalization & summary aggregators', () =>
       filterCompanies(companies, {
         ...DEFAULT_MARKET_FILTERS,
         companyIndustries: ['logistics_port'],
-        employeeBands: ['micro'],
+        wardCode: '01002',
       }).features.length,
       0,
     );
@@ -276,14 +271,8 @@ describe('marketData.ts — filters, normalization & summary aggregators', () =>
       ],
     };
 
-    // No employeeBand filter -> keeps record with null employeeBand
+    // Keeps record with null employeeBand safely
     assert.equal(filterCompanies(officialCompanies, DEFAULT_MARKET_FILTERS).features.length, 1);
-    // Active employeeBand filter -> excludes record with null employeeBand
-    assert.equal(
-      filterCompanies(officialCompanies, { ...DEFAULT_MARKET_FILTERS, employeeBands: ['small'] })
-        .features.length,
-      0,
-    );
 
     const datasets = { province, wards, roads, pois, wardDemographics, companies: officialCompanies };
     const prov = computeProvinceSummary(datasets);
@@ -295,5 +284,56 @@ describe('marketData.ts — filters, normalization & summary aggregators', () =>
     assert.ok(ward);
     assert.equal(ward.companyCount, 1);
     assert.deepEqual(ward.companyCountsByBand, { micro: 0, small: 0, medium: 0, large: 0 });
+  });
+
+  it('computes topWardsByDensity independently from topWardsByPopulation', () => {
+    const manyDemographics: WardDemographicMetric[] = Array.from({ length: 8 }, (_, idx) => ({
+      code: `pop-${idx + 1}`,
+      name: `Phường Lớn ${idx + 1}`,
+      level: 'ward' as const,
+      areaKm2: 50,
+      population: 50000 - idx * 1000,
+      density: 1000 - idx * 20,
+      households: null,
+      genderRatio: null,
+      ageGroups: null,
+      urbanizationRate: null,
+      avgMonthlyIncome: null,
+      dataSource: 'official' as const,
+    }));
+
+    // Small high-density ward NOT in top 8 by population
+    manyDemographics.push({
+      code: 'dense-small',
+      name: 'Phường Trung Tâm',
+      level: 'ward',
+      areaKm2: 1.5,
+      population: 22500,
+      density: 15000,
+      households: null,
+      genderRatio: null,
+      ageGroups: null,
+      urbanizationRate: null,
+      avgMonthlyIncome: null,
+      dataSource: 'official',
+    });
+
+    const prov = computeProvinceSummary({
+      province,
+      wards,
+      roads,
+      pois,
+      wardDemographics: manyDemographics,
+      companies,
+    });
+
+    assert.equal(prov.topWardsByPopulation.length, 8);
+    assert.equal(
+      prov.topWardsByPopulation.some((w) => w.code === 'dense-small'),
+      false,
+    );
+    assert.equal(prov.topWardsByDensity.length, 8);
+    assert.equal(prov.topWardsByDensity[0]?.code, 'dense-small');
+    assert.equal(prov.topWardsByDensity[0]?.density, 15000);
   });
 });

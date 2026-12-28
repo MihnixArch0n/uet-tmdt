@@ -10,7 +10,11 @@
  *      - PL.V02.02-04.json (province genderRatio & urbanizationRate)
  *      - PL.V14.11.json    (province avgMonthlyIncome)
  *      - PL.V08.01.json    (checked only to confirm it is retail sales, not households/ageGroups)
- *   3. Canonical ward boundaries:
+ *   3. Official NSO Intercensal Population and Housing Survey 01/4/2024 (PDF):
+ *      - Dieu-tra-Dan-so-giua-ky-2024-31.12-2.pdf
+ *      - Table 3 (p. 119): province households (311,862)
+ *      - Table 5 (p. 123): province ageGroups 0-14 / 15-64 / 65+ (23.4% / 66.1% / 10.5%)
+ *   4. Canonical ward boundaries:
  *      - public/data/wards.geojson (exact FK code, order, and Vietnamese name parity)
  *
  * Outputs (byte-for-byte deterministic):
@@ -24,7 +28,7 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 
-const RETRIEVAL_DATE = '2026-12-26';
+const RETRIEVAL_DATE = '2026-12-29';
 const PROVINCE_CODE = '46';
 const PROVINCE_NAME = 'Thành phố Huế';
 const EXPECTED_WARD_COUNT = 40;
@@ -39,6 +43,7 @@ const PATHS = {
   gsoV020204: '/home/hplab/nocow/proj_clones/web/data/gso/2/PL.V02.02-04.json',
   gsoV1411: '/home/hplab/nocow/proj_clones/web/data/gso/3/PL.V14.11.json',
   gsoV0801: '/home/hplab/nocow/proj_clones/web/data/gso/4/PL.V08.01.json',
+  nsoIps2024Pdf: '/home/hplab/nocow/proj_clones/web/data/gso/Dieu-tra-Dan-so-giua-ky-2024-31.12-2.pdf',
   archiveDir: '/home/hplab/nocow/proj_clones/web/data/layer5',
   archiveJson: '/home/hplab/nocow/proj_clones/web/data/layer5/ward_demographics_hue_official.json',
   archiveDocs: '/home/hplab/nocow/proj_clones/web/data/layer5/DATA_SOURCES.md',
@@ -345,6 +350,68 @@ function parseGsoTables() {
   };
 }
 
+function parseNsoIps2024Pdf(pdfPath) {
+  assert.ok(fs.existsSync(pdfPath), `Missing NSO IPS 2024 PDF at ${pdfPath}`);
+  const pyScript = `
+import json, re, sys, pymupdf
+doc = pymupdf.open(sys.argv[1])
+out = {}
+for p_idx in range(115, 126):
+    txt = doc[p_idx].get_text()
+    if "Biểu 3" in txt and "Thừa Thiên Huế" in txt:
+        tabs = doc[p_idx].find_tables()
+        for t in tabs.tables:
+            for row in t.extract():
+                for cell in row:
+                    if cell and "Thừa Thiên Huế" in cell:
+                        for line in cell.splitlines():
+                            if "Thừa Thiên Huế" in line:
+                                nums = re.findall(r"\\d+", line.replace("Thừa Thiên Huế", ""))
+                                if len(nums) >= 3:
+                                    out["householdsTotal"] = int(nums[0])
+                                    out["householdsUrban"] = int(nums[1])
+                                    out["householdsRural"] = int(nums[2])
+                                    out["table3Page"] = p_idx + 1
+    if "Biểu 5" in txt and "Thừa Thiên Huế" in txt:
+        tabs = doc[p_idx].find_tables()
+        for t in tabs.tables:
+            for row in t.extract():
+                for cell in row:
+                    if cell and "Thừa Thiên Huế" in cell:
+                        for line in cell.splitlines():
+                            if "Thừa Thiên Huế" in line:
+                                nums = [float(x.replace(",", ".")) for x in re.findall(r"\\d+,\\d+", line)]
+                                if len(nums) >= 8:
+                                    out["sexRatioTotal"] = nums[0]
+                                    out["dependencyRatio"] = nums[3]
+                                    out["age0To14"] = nums[4]
+                                    out["age15To64"] = nums[5]
+                                    out["age65Plus"] = nums[6]
+                                    out["agingIndex"] = nums[7]
+                                    out["table5Page"] = p_idx + 1
+print(json.dumps(out))
+`;
+  const stdout = execFileSync('python3', ['-c', pyScript, pdfPath], {
+    encoding: 'utf8',
+    maxBuffer: 4 * 1024 * 1024,
+  });
+  const lines = stdout.trim().split('\n').filter(Boolean);
+  const parsed = JSON.parse(lines[lines.length - 1]);
+  assert.ok(Number.isInteger(parsed.householdsTotal) && parsed.householdsTotal > 0, 'Failed to parse Hue households from NSO IPS 2024 Table 3');
+  assert.ok(
+    typeof parsed.age0To14 === 'number' &&
+    typeof parsed.age15To64 === 'number' &&
+    typeof parsed.age65Plus === 'number',
+    'Failed to parse Hue ageGroups from NSO IPS 2024 Table 5',
+  );
+  assert.equal(
+    Number((parsed.age0To14 + parsed.age15To64 + parsed.age65Plus).toFixed(1)),
+    100.0,
+    `Age groups do not sum to 100.0: ${parsed.age0To14} + ${parsed.age15To64} + ${parsed.age65Plus}`,
+  );
+  return parsed;
+}
+
 function validateSchemaAndParity(records, wardsGeoFeatures) {
   assert.equal(records.length, EXPECTED_WARD_COUNT + 1, `Expected ${EXPECTED_WARD_COUNT + 1} rows`);
 
@@ -357,16 +424,27 @@ function validateSchemaAndParity(records, wardsGeoFeatures) {
     assert.ok(typeof rec.areaKm2 === 'number' && Number.isFinite(rec.areaKm2) && rec.areaKm2 > 0);
     assert.ok(typeof rec.population === 'number' && Number.isInteger(rec.population) && rec.population > 0);
     assert.ok(typeof rec.density === 'number' && Number.isFinite(rec.density) && rec.density > 0);
-    assert.equal(rec.households, null, `Row ${rec.code} households must be null (not published)`);
-    assert.equal(rec.ageGroups, null, `Row ${rec.code} ageGroups must be null (not published)`);
 
     if (rec.level === 'province') {
       assert.equal(idx, 0, 'Province row must be at index 0');
+      assert.ok(typeof rec.households === 'number' && Number.isInteger(rec.households) && rec.households > 0);
       assert.ok(rec.genderRatio && typeof rec.genderRatio.male === 'number' && typeof rec.genderRatio.female === 'number');
       assert.equal(Number((rec.genderRatio.male + rec.genderRatio.female).toFixed(1)), 100.0);
+      assert.ok(
+        rec.ageGroups &&
+        typeof rec.ageGroups.age0To14 === 'number' &&
+        typeof rec.ageGroups.age15To64 === 'number' &&
+        typeof rec.ageGroups.age65Plus === 'number',
+      );
+      assert.equal(
+        Number((rec.ageGroups.age0To14 + rec.ageGroups.age15To64 + rec.ageGroups.age65Plus).toFixed(1)),
+        100.0,
+      );
       assert.ok(typeof rec.urbanizationRate === 'number' && rec.urbanizationRate > 0 && rec.urbanizationRate <= 100);
       assert.ok(typeof rec.avgMonthlyIncome === 'number' && Number.isInteger(rec.avgMonthlyIncome) && rec.avgMonthlyIncome > 0);
     } else {
+      assert.equal(rec.households, null, `Ward ${rec.code} households must be null (not published)`);
+      assert.equal(rec.ageGroups, null, `Ward ${rec.code} ageGroups must be null (not published)`);
       assert.equal(rec.genderRatio, null, `Ward ${rec.code} genderRatio must be null`);
       assert.equal(rec.urbanizationRate, null, `Ward ${rec.code} urbanizationRate must be null`);
       assert.equal(rec.avgMonthlyIncome, null, `Ward ${rec.code} avgMonthlyIncome must be null`);
@@ -409,6 +487,7 @@ function buildDataSourcesMarkdown({
   xlsxRefUrl,
   records,
   gso,
+  ips2024,
   nameNormalizations,
   sha256Hex,
   byteLength,
@@ -441,6 +520,11 @@ function buildDataSourcesMarkdown({
     `   - \`gso/3/PL.V14.11.json\` — ${gso.v1411.label} (\`${gso.v1411.year}\`, updated \`${gso.v1411.updated}\`): overall monthly average income per capita \`${gso.v1411.avgIncomeThousands.toFixed(2)}\` thousand VND = **${fmtInt(province.avgMonthlyIncome)} VND/month**.`,
     `   - \`gso/4/PL.V08.01.json\` — Checked and confirmed to be **${gso.v0801.label}** (\`${gso.v0801.year}\`: \`${gso.v0801.retailSalesBillionVnd.toFixed(1)}\` billion VND for Huế), **not** households or age-group statistics.`,
     '   - *Note:* Raw GSO PXWeb JSON-stat exports contained a single trailing NUL byte (`\\u0000`), stripped cleanly before parsing.',
+    '3. **NSO Intercensal Population and Housing Survey 01/4/2024 (Điều tra Dân số và Nhà ở giữa kỳ 2024):**',
+    '   - Local archive: `gso/Dieu-tra-Dan-so-giua-ky-2024-31.12-2.pdf`',
+    '   - Official URL: https://www.nso.gov.vn/wp-content/uploads/2024/12/Dieu-tra-Dan-so-giua-ky-2024-31.12-2.pdf',
+    `   - **Biểu 3 (PDF p. ${ips2024.table3Page}) — Số hộ dân cư:** **${fmtInt(ips2024.householdsTotal)}** hộ (Thành thị: ${fmtInt(ips2024.householdsUrban)}, Nông thôn: ${fmtInt(ips2024.householdsRural)}).`,
+    `   - **Biểu 5 (PDF p. ${ips2024.table5Page}) — Cơ cấu dân số theo 3 nhóm tuổi chuẩn NSO:** 0–14 tuổi: **${ips2024.age0To14}%**, 15–64 tuổi: **${ips2024.age15To64}%**, 65+ tuổi: **${ips2024.age65Plus}%** (tỷ số phụ thuộc chung: ${ips2024.dependencyRatio}%, chỉ số già hóa: ${ips2024.agingIndex}%).`,
     '',
     '## Reconciliation: NQ 1675 Administrative Population vs GSO 2025 Average Population',
     '| Metric | Official NQ 1675 (used in dataset) | GSO 2025 Statistical Table | Delta |',
@@ -452,11 +536,9 @@ function buildDataSourcesMarkdown({
     'Why the two official population figures differ: **Nghị quyết 1675/NQ-UBTVQH15** reports the 2025 administrative merger population (including permanent and registered residents used for ward-level reorganization, matching `gis.vn` and summing exactly to **1,432,986** across the 40 post-merger units), whereas **GSO `PL.V02.01` / `PL.V02.02-04`** reports the annual average resident population estimate (**1,190,336**). This dataset uses the **NQ 1675** figure for both the province total and the 40 ward rows so `sum(40 wards population) === province.population` with zero discrepancy, while sourcing structural ratios (`genderRatio`, `urbanizationRate`) and income (`avgMonthlyIncome`) from GSO 2025.',
     '',
     '## No-Fabrication Policy (Unpublished Sub-Metrics Set to `null`)',
-    '- **Province row (`code: "46"`):**',
-    '  - `households: null` — Not published in the GSO 2025 JSON-stat tables (`PL.V02.01`, `PL.V02.02-04`, `PL.V14.11`, `PL.V08.01`).',
-    '  - `ageGroups: null` — Not published in the GSO 2025 JSON-stat tables.',
+    '- **Province row (`code: "46"`):** All indicators populated from official NQ 1675, GSO 2025, and NSO Intercensal Survey 2024 (`households` & `ageGroups`).',
     '- **All 40 Ward rows (`level: "ward"`):**',
-    '  - `households: null`, `genderRatio: null`, `ageGroups: null`, `urbanizationRate: null`, `avgMonthlyIncome: null` — NQ 1675/NQ-UBTVQH15 only publishes official post-merger `areaKm2` and `population` at ward level. None of these sub-metrics are synthetically disaggregated.',
+    '  - `households: null`, `genderRatio: null`, `ageGroups: null`, `urbanizationRate: null`, `avgMonthlyIncome: null` — NQ 1675/NQ-UBTVQH15 only publishes official post-merger `areaKm2` and `population` at ward level, and NSO IPS 2024 is representative at province level for age structure. None of these sub-metrics are synthetically disaggregated.',
     '',
     '## Vietnamese Name Normalization (Tone Placement Parity with `wards.geojson`)',
     'Exact `code` and `name` strings are taken from `public/data/wards.geojson` to guarantee 100% foreign-key and label parity. The 5 orthographic tone-placement differences between the `.xlsx` (old-style) and `wards.geojson` (new-style) are:',
@@ -488,6 +570,7 @@ function main() {
 
   const { titleText, wardsByCode } = parseXlsxWards(PATHS.xlsx);
   const gso = parseGsoTables();
+  const ips2024 = parseNsoIps2024Pdf(PATHS.nsoIps2024Pdf);
   const xlsxRefUrl = fs.existsSync(PATHS.xlsxRefUrlFile)
     ? fs.readFileSync(PATHS.xlsxRefUrlFile, 'utf8').trim()
     : '';
@@ -539,9 +622,13 @@ function main() {
     areaKm2: provinceAreaKm2,
     population: sumPopulation,
     density: provinceDensity,
-    households: null,
+    households: ips2024.householdsTotal,
     genderRatio: gso.v020204.genderRatio,
-    ageGroups: null,
+    ageGroups: {
+      age0To14: ips2024.age0To14,
+      age15To64: ips2024.age15To64,
+      age65Plus: ips2024.age65Plus,
+    },
     urbanizationRate: gso.v020204.urbanizationRate,
     avgMonthlyIncome: gso.v1411.avgMonthlyIncome,
     dataSource: 'official',
@@ -560,6 +647,7 @@ function main() {
     xlsxRefUrl,
     records,
     gso,
+    ips2024,
     nameNormalizations,
     sha256Hex,
     byteLength: jsonBuf.length,

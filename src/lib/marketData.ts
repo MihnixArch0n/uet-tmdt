@@ -133,14 +133,6 @@ export function getMatchingWardCodes(
     ) {
       continue;
     }
-    if (
-      filters.dataSourceFilter !== 'all' &&
-      demo &&
-      demo.dataSource !== filters.dataSourceFilter &&
-      wf.properties.dataSource !== filters.dataSourceFilter
-    ) {
-      continue;
-    }
     if (queryNorm) {
       const hay = normalizeQuery(`${wf.properties.name} ${wf.properties.nameEn ?? ''}`);
       if (!hay.includes(queryNorm) && !filters.wardCode) {
@@ -164,7 +156,6 @@ export function filterRoads(
     const p = f.properties;
     if (filters.wardCode && p.wardCode !== filters.wardCode) return false;
     if (filters.roadClasses.length > 0 && !filters.roadClasses.includes(p.roadClass)) return false;
-    if (filters.dataSourceFilter !== 'all' && p.dataSource !== filters.dataSourceFilter) return false;
     if (queryNorm) {
       const hay = normalizeQuery(`${p.name} ${p.wardName}`);
       if (!hay.includes(queryNorm)) return false;
@@ -184,7 +175,6 @@ export function filterPois(
     const p = f.properties;
     if (filters.wardCode && p.wardCode !== filters.wardCode) return false;
     if (filters.poiCategories.length > 0 && !filters.poiCategories.includes(p.category)) return false;
-    if (filters.dataSourceFilter !== 'all' && p.dataSource !== filters.dataSourceFilter) return false;
     if (queryNorm) {
       const hay = normalizeQuery(`${p.name} ${p.brand ?? ''} ${p.wardName} ${p.subCategory}`);
       if (!hay.includes(queryNorm)) return false;
@@ -209,13 +199,6 @@ export function filterCompanies(
     ) {
       return false;
     }
-    if (
-      filters.employeeBands.length > 0 &&
-      (!p.employeeBand || !filters.employeeBands.includes(p.employeeBand))
-    ) {
-      return false;
-    }
-    if (filters.dataSourceFilter !== 'all' && p.dataSource !== filters.dataSourceFilter) return false;
     if (queryNorm) {
       const hay = normalizeQuery(`${p.name} ${p.taxCode} ${p.wardName}`);
       if (!hay.includes(queryNorm)) return false;
@@ -339,6 +322,17 @@ export function computeProvinceSummary(
       density: d.density ?? 0,
     }));
 
+  const topWardsByDensity = datasets.wardDemographics
+    .filter((d) => d.level === 'ward' && typeof d.density === 'number')
+    .sort((a, b) => (b.density ?? 0) - (a.density ?? 0))
+    .slice(0, 8)
+    .map((d) => ({
+      code: d.code,
+      name: d.name,
+      population: d.population ?? 0,
+      density: d.density ?? 0,
+    }));
+
   return {
     code: provCode,
     name: provFeature?.properties.name ?? '',
@@ -356,6 +350,7 @@ export function computeProvinceSummary(
     companyCountsByIndustry,
     companyCountsByBand,
     topWardsByPopulation,
+    topWardsByDensity,
   };
 }
 
