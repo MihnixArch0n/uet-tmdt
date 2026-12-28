@@ -141,10 +141,9 @@ export interface TranslationDictionary {
       topWards: string;
       male: string;
       female: string;
-      under18: string;
-      genZ: string;
-      workingAge: string;
-      above45: string;
+      age0To14: string;
+      age15To64: string;
+      age65Plus: string;
     };
     actions: {
       filterByWard: string;
@@ -432,10 +431,9 @@ export const translations: Record<Language, TranslationDictionary> = {
         topWards: 'Phường/xã đông dân nhất',
         male: 'Nam',
         female: 'Nữ',
-        under18: 'Dưới 18',
-        genZ: '18–25 (Gen Z)',
-        workingAge: '26–45',
-        above45: 'Trên 45',
+        age0To14: '0–14 tuổi',
+        age15To64: '15–64 tuổi',
+        age65Plus: '65+ tuổi',
       },
       actions: {
         filterByWard: 'Lọc dữ liệu trong phường/xã này',
@@ -757,10 +755,9 @@ export const translations: Record<Language, TranslationDictionary> = {
         topWards: 'Top wards by population',
         male: 'Male',
         female: 'Female',
-        under18: 'Under 18',
-        genZ: '18–25 (Gen Z)',
-        workingAge: '26–45',
-        above45: 'Above 45',
+        age0To14: '0–14 yrs',
+        age15To64: '15–64 yrs',
+        age65Plus: '65+ yrs',
       },
       actions: {
         filterByWard: 'Filter by this ward',

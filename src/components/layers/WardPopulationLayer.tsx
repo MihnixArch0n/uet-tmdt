@@ -408,7 +408,6 @@ export function WardPopulationLayer() {
           <div class="gis-popup-card">
             <div class="gis-popup-header">
               <strong class="gis-popup-title" style="margin:0;">${escapeHtml(props.name)}</strong>
-              <span class="gis-popup-muted" style="font-family:monospace;">${escapeHtml(props.code)}</span>
             </div>
             <div class="gis-popup-row">
               <span class="gis-popup-muted">${popLabel}:</span>

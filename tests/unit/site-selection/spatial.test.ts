@@ -137,7 +137,7 @@ function makeDemo(code: string, density: number): WardDemographicMetric {
     density,
     households: Math.round((density * 100) / 3.8),
     genderRatio: { male: 50, female: 50 },
-    ageGroups: { under18: 22, genZ: 18, workingAge: 45, above45: 15 },
+    ageGroups: { age0To14: 23.4, age15To64: 66.1, age65Plus: 10.5 },
     urbanizationRate: 85,
     avgMonthlyIncome: 8_500_000,
     dataSource: 'mock',

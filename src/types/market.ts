@@ -149,10 +149,9 @@ export interface GenderRatio {
 }
 
 export interface AgeGroups {
-  under18: number;
-  genZ: number;
-  workingAge: number;
-  above45: number;
+  age0To14: number;
+  age15To64: number;
+  age65Plus: number;
 }
 
 export interface WardDemographicMetric {

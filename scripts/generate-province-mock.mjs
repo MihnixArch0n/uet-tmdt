@@ -720,10 +720,9 @@ if (officialDemoPath) {
     const households = Math.round(pop / avgHouseholdSize);
     const male = randFloat(48.5, 51.3, 1);
     const female = Number((100 - male).toFixed(1));
-    const under18 = randFloat(21.0, 27.5, 1);
-    const genZ = randFloat(11.5, 16.5, 1);
-    const workingAge = randFloat(31.0, 38.5, 1);
-    const above45 = Number((100 - under18 - genZ - workingAge).toFixed(1));
+    const age0To14 = randFloat(21.0, 26.5, 1);
+    const age15To64 = randFloat(62.5, 69.5, 1);
+    const age65Plus = Number((100 - age0To14 - age15To64).toFixed(1));
     const isWard = wf.properties.unitType === 'Phường';
     const urbanizationRate = isWard
       ? randFloat(74, 96, 1)
@@ -745,7 +744,7 @@ if (officialDemoPath) {
       density,
       households,
       genderRatio: { male, female },
-      ageGroups: { under18, genZ, workingAge, above45 },
+      ageGroups: { age0To14, age15To64, age65Plus },
       urbanizationRate,
       avgMonthlyIncome,
       dataSource: 'mock',
@@ -763,9 +762,8 @@ if (officialDemoPath) {
     );
   const provMale = gsoProvince ? gsoProvince.genderRatio.male : weightedAvg((r) => r.genderRatio.male);
   const provFemale = gsoProvince ? gsoProvince.genderRatio.female : Number((100 - provMale).toFixed(1));
-  const provUnder18 = weightedAvg((r) => r.ageGroups.under18);
-  const provGenZ = weightedAvg((r) => r.ageGroups.genZ);
-  const provWorking = weightedAvg((r) => r.ageGroups.workingAge);
+  const provAge0To14 = weightedAvg((r) => r.ageGroups.age0To14);
+  const provAge15To64 = weightedAvg((r) => r.ageGroups.age15To64);
 
   const provinceDemoRecord = {
     code: provinceCode,
@@ -779,10 +777,9 @@ if (officialDemoPath) {
     households: totalHouseholdsActual,
     genderRatio: { male: provMale, female: provFemale },
     ageGroups: {
-      under18: provUnder18,
-      genZ: provGenZ,
-      workingAge: provWorking,
-      above45: Number((100 - provUnder18 - provGenZ - provWorking).toFixed(1)),
+      age0To14: provAge0To14,
+      age15To64: provAge15To64,
+      age65Plus: Number((100 - provAge0To14 - provAge15To64).toFixed(1)),
     },
     urbanizationRate: gsoProvince ? gsoProvince.urbanizationRate : weightedAvg((r) => r.urbanizationRate),
     avgMonthlyIncome: gsoProvince

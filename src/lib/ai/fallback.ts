@@ -234,8 +234,9 @@ export function buildFallbackReport(params: {
   const popText = fmt(demo.population, language);
   const densityText = fmt(demo.density, language, language === 'vi' ? ' người/km²' : ' ppl/km²');
   const householdsText = fmt(demo.households, language);
-  const genZText = fmt(demo.ageGroups?.genZ ?? null, language, '%');
-  const workingText = fmt(demo.ageGroups?.workingAge ?? null, language, '%');
+  const age0To14Text = fmt(demo.ageGroups?.age0To14 ?? null, language, '%');
+  const workingText = fmt(demo.ageGroups?.age15To64 ?? null, language, '%');
+  const age65PlusText = fmt(demo.ageGroups?.age65Plus ?? null, language, '%');
   const urbanText = fmt(demo.urbanizationRate, language, '%');
   const incomeText = fmt(demo.avgMonthlyIncome, language, ` ${currency}`);
 
@@ -308,12 +309,12 @@ export function buildFallbackReport(params: {
     if (scenario === 'sme_retail') {
       return language === 'vi'
         ? [
-            `- Tối ưu danh mục sản phẩm theo tỷ trọng Gen Z (**${genZText}**), lao động (**${workingText}**) và quy mô hộ gia đình (**${householdsText}**).`,
+            `- Tối ưu danh mục sản phẩm theo tỷ trọng nhóm tuổi lao động 15–64 (**${workingText}**), nhóm trẻ 0–14 (**${age0To14Text}**), nhóm 65+ (**${age65PlusText}**) và quy mô hộ gia đình (**${householdsText}**).`,
             `- Tận dụng lưu lượng tự nhiên từ F&B (**${(pois.byCategory.fnb ?? 0).toLocaleString(numberLocale)}**), giáo dục (**${(pois.byCategory.education ?? 0).toLocaleString(numberLocale)}**), du lịch (**${(pois.byCategory.tourism_service ?? 0).toLocaleString(numberLocale)}**) trong khi tránh trùng trực tiếp với **${pois.retailCount.toLocaleString(numberLocale)}** điểm bán lẻ hiện hữu.`,
             `- Khảo sát thực địa: lưu lượng bộ hành giờ cao điểm, mức giá đối thủ lân cận và tiện ích gửi/nhận hàng.`,
           ]
         : [
-            `- Tailor merchandising to Gen Z (**${genZText}**), working-age (**${workingText}**), and household base (**${householdsText}**).`,
+            `- Tailor merchandising to the 15–64 working-age cohort (**${workingText}**), youth 0–14 (**${age0To14Text}**), seniors 65+ (**${age65PlusText}**), and household base (**${householdsText}**).`,
             `- Capture footfall from F&B (**${(pois.byCategory.fnb ?? 0).toLocaleString(numberLocale)}**), education (**${(pois.byCategory.education ?? 0).toLocaleString(numberLocale)}**), and tourism (**${(pois.byCategory.tourism_service ?? 0).toLocaleString(numberLocale)}**) while avoiding direct saturation against **${pois.retailCount.toLocaleString(numberLocale)}** retail POIs.`,
             `- Field checks: peak-hour footfall counts, neighbor price ladders, and parcel drop-off convenience.`,
           ];
@@ -340,7 +341,7 @@ export function buildFallbackReport(params: {
       ``,
       `## 2. Quy mô dân cư & Thu nhập (Lớp 1–2 & Lớp 5)`,
       `- Dân số **${popText}** (${densityText}), **${householdsText}** hộ gia đình, tỷ lệ đô thị hóa **${urbanText}**.`,
-      `- Cơ cấu độ tuổi trọng tâm: Gen Z (18–25) **${genZText}**, độ tuổi lao động (26–45) **${workingText}**.`,
+      `- Cơ cấu nhóm tuổi (NSO): 0–14 tuổi **${age0To14Text}**, 15–64 tuổi **${workingText}**, 65+ tuổi **${age65PlusText}**.`,
       `- Thu nhập bình quân/tháng: **${incomeText}**.`,
       ``,
       `## 3. Hệ sinh thái doanh nghiệp & POI (Lớp 4 & Lớp 6)`,
@@ -364,7 +365,7 @@ export function buildFallbackReport(params: {
     ``,
     `## 2. Demographics & Purchasing Power (Layers 1–2 & 5)`,
     `- Population **${popText}** (${densityText}), **${householdsText}** households, urbanization **${urbanText}**.`,
-    `- Target age cohorts: Gen Z (18–25) **${genZText}**, working-age (26–45) **${workingText}**.`,
+    `- Age structure (NSO): 0–14 yrs **${age0To14Text}**, 15–64 yrs **${workingText}**, 65+ yrs **${age65PlusText}**.`,
     `- Average monthly income: **${incomeText}**.`,
     ``,
     `## 3. Business Ecosystem & POI Mix (Layers 4 & 6)`,

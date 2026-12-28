@@ -12,7 +12,7 @@ const HUE_CONTEXT: ConsultationRegionContext = {
     density: 240.6,
     households: 342455,
     genderRatio: { male: 49.8, female: 50.2 },
-    ageGroups: { under18: 23.8, genZ: 13.6, workingAge: 34.2, above45: 28.4 },
+    ageGroups: { age0To14: 23.4, age15To64: 66.1, age65Plus: 10.5 },
     urbanizationRate: 68.3,
     avgMonthlyIncome: 5696620,
     provenance: 'official',

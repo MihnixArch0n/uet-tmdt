@@ -42,15 +42,9 @@ import { formatCoordinates, formatRoadLengthKm } from './demographicHelpers';
 
 export function DataSourceBadge({ source }: { source: DataSourceKind }) {
   const { t } = useTranslation();
-  const isOfficial = source === 'official';
+  if (source === 'official') return null;
   return (
-    <span
-      className={`inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold border whitespace-nowrap ${
-        isOfficial
-          ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800/70'
-          : 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800/70'
-      }`}
-    >
+    <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold border whitespace-nowrap bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800/70">
       {t.sourceBadges[source]}
     </span>
   );

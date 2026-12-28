@@ -16,7 +16,7 @@ const fullContext: ConsultationRegionContext = {
     density: 3840,
     households: 12800,
     genderRatio: { male: 49.5, female: 50.5 },
-    ageGroups: { under18: 21.0, genZ: 19.0, workingAge: 45.0, above45: 15.0 },
+    ageGroups: { age0To14: 23.4, age15To64: 66.1, age65Plus: 10.5 },
     urbanizationRate: 95.0,
     avgMonthlyIncome: 8900000,
     provenance: 'mock',

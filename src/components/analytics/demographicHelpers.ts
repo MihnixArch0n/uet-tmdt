@@ -15,7 +15,7 @@ import {
 import { translations } from '@/lib/i18n/translations';
 
 export interface AgeChartDatum {
-  key: 'under18' | 'genZ' | 'workingAge' | 'above45';
+  key: 'age0To14' | 'age15To64' | 'age65Plus';
   label: string;
   pct: number;
   count: number | null;
@@ -48,10 +48,9 @@ export interface CategoryBreakdownDatum {
 }
 
 export const AGE_COLORS: Record<AgeChartDatum['key'], string> = {
-  under18: '#94a3b8',
-  genZ: '#6366f1',
-  workingAge: '#10b981',
-  above45: '#f59e0b',
+  age0To14: '#38bdf8',
+  age15To64: '#10b981',
+  age65Plus: '#f59e0b',
 };
 
 export const GENDER_COLORS: Record<GenderChartDatum['key'], string> = {
@@ -153,7 +152,7 @@ export function buildAgeChartData(
   if (!demo?.ageGroups) return [];
   const t = translations[language] ?? translations.vi;
   const pop = isFiniteNumber(demo.population) ? demo.population : null;
-  const keys: AgeChartDatum['key'][] = ['under18', 'genZ', 'workingAge', 'above45'];
+  const keys: AgeChartDatum['key'][] = ['age0To14', 'age15To64', 'age65Plus'];
 
   return keys
     .map((key) => {

@@ -259,11 +259,6 @@ export function DetailDrawer() {
               {badgeIcon}
               <span>{t.drawer.entityLabels[selectedEntity.type]}</span>
             </span>
-            {(selectedEntity.type === 'province' || selectedEntity.type === 'ward') && (
-              <span className="text-[10px] font-mono text-zinc-500 dark:text-zinc-400 bg-zinc-100 dark:bg-zinc-800 px-1.5 py-0.5 rounded">
-                {selectedEntity.code}
-              </span>
-            )}
             {sourceKind && <DataSourceBadge source={sourceKind} />}
           </div>
           <h2 className="text-base font-bold text-zinc-900 dark:text-zinc-100 mt-1.5 leading-snug break-words">
@@ -360,9 +355,9 @@ export function DetailDrawer() {
                 label={t.drawer.metrics.pois}
                 value={formatCount(provinceSummary.totalPois, language)}
                 subValue={
-                  provinceSummary.mockPoiCount === 0
-                    ? `${provinceSummary.officialPoiCount} ${t.sourceBadges.official}`
-                    : `${provinceSummary.officialPoiCount} OSM · ${provinceSummary.mockPoiCount} ${t.sourceBadges.mock}`
+                  provinceSummary.mockPoiCount > 0
+                    ? `${provinceSummary.officialPoiCount} OSM · ${provinceSummary.mockPoiCount} ${t.sourceBadges.mock}`
+                    : undefined
                 }
               />
               <KpiTile
@@ -508,18 +503,12 @@ export function DetailDrawer() {
               </div>
             </div>
 
-            {wardSummary.demographics?.households == null &&
-            wardSummary.demographics?.genderRatio == null &&
-            wardSummary.demographics?.ageGroups == null &&
-            wardSummary.demographics?.avgMonthlyIncome == null ? (
-              <div className="rounded-xl border border-emerald-200/70 dark:border-emerald-900/60 bg-emerald-50/60 dark:bg-emerald-950/25 px-3 py-2.5 text-[11px] leading-relaxed text-emerald-900 dark:text-emerald-200">
-                {language === 'vi'
-                  ? 'Dân số & diện tích theo Nghị quyết 1675/NQ-UBTVQH15 (2025). Các chỉ tiêu giới tính, đô thị hóa và thu nhập được GSO công bố ở cấp toàn thành phố.'
-                  : 'Population & area per Resolution 1675/NQ-UBTVQH15 (2025). Gender ratio, urbanization, and income are published by GSO at the city/province level.'}
-              </div>
-            ) : (
-              <AgeGenderCharts demographics={wardSummary.demographics} />
-            )}
+            {!(
+              wardSummary.demographics?.households == null &&
+              wardSummary.demographics?.genderRatio == null &&
+              wardSummary.demographics?.ageGroups == null &&
+              wardSummary.demographics?.avgMonthlyIncome == null
+            ) && <AgeGenderCharts demographics={wardSummary.demographics} />}
 
             {/* Companies in Ward */}
             <div className="rounded-xl border border-zinc-200/80 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-900/60 overflow-hidden">
@@ -597,9 +586,9 @@ export function DetailDrawer() {
                           <span className="text-xs font-medium text-zinc-900 dark:text-zinc-100 truncate">
                             {pf.properties.name}
                           </span>
-                          {pf.properties.dataSource === 'official' && (
-                            <span className="text-[9px] font-semibold px-1 py-0 rounded bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 shrink-0">
-                              {t.sourceBadges.official}
+                          {pf.properties.dataSource === 'mock' && (
+                            <span className="text-[9px] font-semibold px-1 py-0 rounded bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 shrink-0">
+                              {t.sourceBadges.mock}
                             </span>
                           )}
                         </div>

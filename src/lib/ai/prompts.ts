@@ -56,7 +56,7 @@ function serializeContextBlock(
   const roads = region.roadSummary;
 
   const ageText = demo.ageGroups
-    ? `Under 18: ${formatMetricOrMissing(demo.ageGroups.under18, language, '%')}, Gen Z (18-25): ${formatMetricOrMissing(demo.ageGroups.genZ, language, '%')}, Working Age (26-45): ${formatMetricOrMissing(demo.ageGroups.workingAge, language, '%')}, Above 45: ${formatMetricOrMissing(demo.ageGroups.above45, language, '%')}`
+    ? `0-14 yrs: ${formatMetricOrMissing(demo.ageGroups.age0To14, language, '%')}, 15-64 yrs (Working Age): ${formatMetricOrMissing(demo.ageGroups.age15To64, language, '%')}, 65+ yrs: ${formatMetricOrMissing(demo.ageGroups.age65Plus, language, '%')}`
     : noData;
 
   const genderText = demo.genderRatio

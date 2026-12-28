@@ -300,15 +300,8 @@ export function PoiLayer() {
         const catColor = POI_CATEGORY_COLORS[category] ?? '#64748b';
         const catLabel = getPoiCategoryLabel(category, lang);
         const isOfficial = props.dataSource === 'official';
-        const srcLabel = isOfficial
-          ? lang === 'vi'
-            ? 'OSM Chính thức'
-            : 'Official OSM'
-          : lang === 'vi'
-          ? 'Mẫu'
-          : 'Mock';
-        const srcBadgeStyle = isOfficial
-          ? 'style="background:rgba(22,163,74,0.14);color:#16a34a;"'
+        const mockBadgeHtml = !isOfficial
+          ? `<span class="gis-popup-pill">${escapeHtml(lang === 'vi' ? 'Mẫu' : 'Mock')}</span>`
           : '';
         const subtitle = String(props.address || props.wardName || '');
 
@@ -318,9 +311,7 @@ export function PoiLayer() {
               <span class="gis-popup-pill" style="color:#ffffff;background:${catColor};">
                 ${escapeHtml(catLabel)}
               </span>
-              <span class="gis-popup-pill" ${srcBadgeStyle}>
-                ${escapeHtml(srcLabel)}
-              </span>
+              ${mockBadgeHtml}
             </div>
             <div class="gis-popup-title">${escapeHtml(props.name)}</div>
             <div class="gis-popup-sub">${escapeHtml(subtitle)}</div>

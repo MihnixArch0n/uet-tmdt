@@ -286,10 +286,6 @@ export function ContextSummaryCard({
         />
       </div>
 
-      <p className="text-[10px] text-zinc-500 dark:text-zinc-400 leading-relaxed">
-        {copy.mockDataNote}
-      </p>
-
       {/* 3-Concentric-Ring Site Evaluation Sub-Card */}
       {siteEvaluation && (
         <div

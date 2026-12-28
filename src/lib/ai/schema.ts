@@ -45,10 +45,9 @@ export const consultationDemographicsSchema = z.object({
     .nullable(),
   ageGroups: z
     .object({
-      under18: z.number().finite().min(0).max(100).nullable(),
-      genZ: z.number().finite().min(0).max(100).nullable(),
-      workingAge: z.number().finite().min(0).max(100).nullable(),
-      above45: z.number().finite().min(0).max(100).nullable(),
+      age0To14: z.number().finite().min(0).max(100).nullable(),
+      age15To64: z.number().finite().min(0).max(100).nullable(),
+      age65Plus: z.number().finite().min(0).max(100).nullable(),
     })
     .nullable(),
   urbanizationRate: z.number().finite().min(0).max(100).nullable(),
