@@ -1,0 +1,388 @@
+openapi: 3.1.0
+info:
+  title: AtlasIQ Server-Side WeMap Token Proxy API
+  version: 1.0.0
+  description: >
+    Same-origin Next.js 16 proxy endpoints that keep commercial WeMap v2 credentials
+    (`WEMAP_ACCESS_TOKEN`) strictly on the server. Enforces Same-Origin access control,
+    path and query parameter allowlisting, split-tier sliding-window rate limiting,
+    absolute-origin URL rewriting for `blob:` WebWorkers, secret redaction, binary
+    header sanitization, and sanitized upstream error mapping.
+servers:
+  - url: /
+    description: Same-origin AtlasIQ deployment
+
+paths:
+  /api/wemap/status:
+    get:
+      operationId: getWeMapProxyStatus
+      summary: Runtime availability check for server-side WeMap proxy mode
+      description: >
+        Dynamically checks whether `WEMAP_ACCESS_TOKEN` is configured on the server.
+        Never exposes the credential value or environment variable name. Always returns
+        `Cache-Control: no-store`.
+      responses:
+        '200':
+          description: Server proxy availability indicator
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [enabled]
+                additionalProperties: false
+                properties:
+                  enabled:
+                    type: boolean
+                    description: True when server-side WeMap proxy credentials are configured.
+
+  /api/wemap/{path}:
+    get:
+      operationId: proxyWeMapV2Resource
+      summary: Proxy an allowlisted WeMap v2 asset or API request
+      description: |
+        Allowlisted resource patterns under `{path}`:
+        1. `styles/{styleId}/style.json` — `styleId` in `{osm-bright, carto, mapbox-bright, tomtom, tomtom-night, osm-liberty}` (tier: `tile`)
+        2. `styles/{styleId}/sprite(@2x)?.(json|png)` — sprite sheet assets for allowed styles (tier: `tile`)
+        3. `data/(vietnam|natural-earth).json` — TileJSON manifest (tier: `tile`)
+        4. `data/(vietnam|natural-earth)/{z}/{x}/{y}.pbf` — vector tile (`z` 0..22, `x,y >= 0`) (tier: `tile`)
+        5. `fonts/{fontstack}/{range}.pbf` — glyph range PBF (`fontstack` 1..200 chars matching `^[A-Za-z0-9 ,._+-]+$`) (tier: `tile`)
+        6. `geocode-2/search` & `geocode-2/reverse` — geocoding with strict param allowlists (tier: `api`)
+        7. `route-api/route` — routing with 2..10 `point=lat,lng` waypoints and allowlisted options (tier: `api`)
+
+        Client-supplied `key` and unknown query parameters are silently stripped.
+      parameters:
+        - name: path
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Slash-separated allowlisted WeMap v2 subpath.
+        - name: Sec-Fetch-Site
+          in: header
+          required: false
+          schema:
+            type: string
+            enum: [same-origin, same-site, cross-site, none]
+          description: Browser fetch metadata used as primary Same-Origin guard.
+        - name: Origin
+          in: header
+          required: false
+          schema:
+            type: string
+            format: uri
+          description: "Fallback origin verification header (also validated when present with `Sec-Fetch-Site: same-origin`)."
+        - name: Referer
+          in: header
+          required: false
+          schema:
+            type: string
+            format: uri
+          description: Fallback origin verification header when `Sec-Fetch-Site` and `Origin` are absent.
+        - name: text
+          in: query
+          required: false
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 200
+          description: Required for `geocode-2/search`.
+        - name: size
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 20
+          description: Optional result limit (`1..20` for search, `1..10` for reverse).
+        - name: location.lon
+          in: query
+          required: false
+          schema:
+            type: number
+            minimum: -180
+            maximum: 180
+        - name: location.lat
+          in: query
+          required: false
+          schema:
+            type: number
+            minimum: -90
+            maximum: 90
+        - name: bbox.min_lon
+          in: query
+          required: false
+          schema:
+            type: number
+            minimum: -180
+            maximum: 180
+        - name: bbox.max_lon
+          in: query
+          required: false
+          schema:
+            type: number
+            minimum: -180
+            maximum: 180
+        - name: bbox.min_lat
+          in: query
+          required: false
+          schema:
+            type: number
+            minimum: -90
+            maximum: 90
+        - name: bbox.max_lat
+          in: query
+          required: false
+          schema:
+            type: number
+            minimum: -90
+            maximum: 90
+        - name: point.lon
+          in: query
+          required: false
+          schema:
+            type: number
+            minimum: -180
+            maximum: 180
+          description: Required for `geocode-2/reverse`.
+        - name: point.lat
+          in: query
+          required: false
+          schema:
+            type: number
+            minimum: -90
+            maximum: 90
+          description: Required for `geocode-2/reverse`.
+        - name: boundary.country
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 100
+        - name: lang
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 100
+        - name: layers
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 100
+        - name: sources
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 100
+        - name: point
+          in: query
+          required: false
+          style: form
+          explode: true
+          schema:
+            type: array
+            minItems: 2
+            maxItems: 10
+            items:
+              type: string
+              pattern: '^-?\d+(\.\d+)?,-?\d+(\.\d+)?$'
+          description: Repeated `lat,lng` waypoints required for `route-api/route`.
+        - name: profile
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [car, motorcycle, bike, foot]
+            default: car
+        - name: locale
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [vi, en]
+        - name: elevation
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: ['true', 'false']
+        - name: instructions
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: ['true', 'false']
+        - name: algorithm
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [alternative_route]
+        - name: alternative_route.max_paths
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 5
+        - name: points_encoded
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: ['true', 'false']
+      responses:
+        '200':
+          description: >
+            Rewritten style/TileJSON manifest (with `Vary: Origin` and template tokens
+            preserved), secret-redacted geocode/route JSON, or sanitized binary asset
+            (tile/font/sprite) without upstream `Content-Encoding`, `Content-Length`,
+            `Set-Cookie`, or `WWW-Authenticate` headers.
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+            Vary:
+              description: Included (`Origin`) on rewritten `style` and `tilejson` responses.
+              schema:
+                type: string
+            X-Content-Type-Options:
+              schema:
+                type: string
+                const: nosniff
+          content:
+            application/json:
+              schema:
+                type: object
+            application/x-protobuf:
+              schema:
+                type: string
+                format: binary
+            image/png:
+              schema:
+                type: string
+                format: binary
+        '400':
+          description: Invalid path characters/traversal, invalid query parameters, or upstream 400
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProxyError'
+        '403':
+          description: Cross-origin or missing origin verification headers
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+            Vary:
+              schema:
+                type: string
+                const: Origin
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProxyError'
+        '404':
+          description: Disallowed proxy path or upstream 404
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProxyError'
+        '429':
+          description: Split-tier rate limit exceeded or upstream 429
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+                minimum: 1
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProxyError'
+        '499':
+          description: Client aborted the request before upstream completed
+        '502':
+          description: Upstream authentication failure (401/403), upstream 5xx, malformed JSON, network failure, or redaction guard failure
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProxyError'
+        '503':
+          description: Server-only `WEMAP_ACCESS_TOKEN` is not configured (`WEMAP_UNCONFIGURED`)
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProxyError'
+        '504':
+          description: Upstream WeMap service timed out after 10s
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProxyError'
+
+components:
+  schemas:
+    ProxyError:
+      type: object
+      required: [code, message]
+      additionalProperties: false
+      properties:
+        code:
+          type: string
+          enum:
+            - FORBIDDEN_ORIGIN
+            - INVALID_PATH
+            - DISALLOWED_PATH
+            - INVALID_PARAMS
+            - RATE_LIMITED
+            - WEMAP_UNCONFIGURED
+            - WEMAP_NOT_FOUND
+            - WEMAP_BAD_REQUEST
+            - WEMAP_UPSTREAM_RATE_LIMITED
+            - WEMAP_UPSTREAM_AUTH
+            - WEMAP_UPSTREAM_ERROR
+            - WEMAP_UPSTREAM_TIMEOUT
+            - WEMAP_INVALID_UPSTREAM_JSON
+            - WEMAP_REDACTION_FAILED
+        message:
+          type: string
+        retryAfterSeconds:
+          type: integer
+          minimum: 1
