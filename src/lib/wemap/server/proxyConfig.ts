@@ -62,15 +62,12 @@ const ALLOWED_ROUTE_PROFILES = new Set(['car', 'motorcycle', 'bike', 'foot']);
 const ALLOWED_LOCALES = new Set(['vi', 'en']);
 const ALLOWED_BOOLEANS = new Set(['true', 'false']);
 
-const GEOCODE_SIMPLE_OPTIONAL_PARAMS = [
-  'boundary.country',
-  'lang',
-  'layers',
-  'sources',
-] as const;
+const ALLOWED_GEOCODE_FORMATS = new Set(['jsonv2', 'json']);
+const ALLOWED_BINARY_FLAGS = new Set(['0', '1']);
+const COUNTRYCODES_REGEX = /^[a-zA-Z,]{2,32}$/;
+const ACCEPT_LANGUAGE_REGEX = /^[a-zA-Z0-9,;_-]{2,40}$/;
 
-const MAX_GEOCODE_TEXT_LENGTH = 200;
-const MAX_GEOCODE_SIMPLE_PARAM_LENGTH = 100;
+const MAX_GEOCODE_QUERY_LENGTH = 200;
 const MAX_ROUTE_POINTS = 10;
 const MIN_ROUTE_POINTS = 2;
 const MAX_FONTSTACK_LENGTH = 200;
@@ -124,80 +121,127 @@ function parseRoutePoint(raw: string): string | null {
   return `${lat},${lng}`;
 }
 
-function validateGeocodeSearchParams(
+function parseNominatimViewbox(raw: string): string | null {
+  const parts = raw.split(',');
+  if (parts.length !== 4) return null;
+  const lon1 = parseFiniteInRange(parts[0].trim(), -180, 180);
+  const lat1 = parseFiniteInRange(parts[1].trim(), -90, 90);
+  const lon2 = parseFiniteInRange(parts[2].trim(), -180, 180);
+  const lat2 = parseFiniteInRange(parts[3].trim(), -90, 90);
+  if (lon1 === null || lat1 === null || lon2 === null || lat2 === null) {
+    return null;
+  }
+  return `${lon1},${lat1},${lon2},${lat2}`;
+}
+
+function validateGeocodeFormat(
   searchParams: URLSearchParams,
-): { ok: true; query: URLSearchParams } | RejectedProxyTarget {
-  const rawText = searchParams.get('text')?.trim() ?? '';
-  if (!rawText || rawText.length > MAX_GEOCODE_TEXT_LENGTH) {
+): { ok: true; format: string } | RejectedProxyTarget {
+  const rawFormat = searchParams.get('format');
+  if (rawFormat === null) {
+    return { ok: true, format: 'jsonv2' };
+  }
+  const trimmed = rawFormat.trim();
+  if (!ALLOWED_GEOCODE_FORMATS.has(trimmed)) {
     return {
       ok: false,
       status: 400,
       code: 'INVALID_PARAMS',
-      message: 'Geocode search requires a non-empty text parameter (<= 200 chars).',
+      message: 'Geocode format must be "jsonv2" or "json".',
+    };
+  }
+  return { ok: true, format: trimmed };
+}
+
+function validateGeocodeSearchParams(
+  searchParams: URLSearchParams,
+): { ok: true; query: URLSearchParams } | RejectedProxyTarget {
+  const rawQ = searchParams.get('q')?.trim() ?? '';
+  if (!rawQ || rawQ.length > MAX_GEOCODE_QUERY_LENGTH) {
+    return {
+      ok: false,
+      status: 400,
+      code: 'INVALID_PARAMS',
+      message: 'Geocode search requires a non-empty q parameter (<= 200 chars).',
     };
   }
 
+  const formatResult = validateGeocodeFormat(searchParams);
+  if (!formatResult.ok) return formatResult;
+
   const query = new URLSearchParams();
-  query.set('text', rawText);
+  query.set('q', rawQ);
+  query.set('format', formatResult.format);
 
-  const rawSize = searchParams.get('size');
-  if (rawSize !== null) {
-    const size = parseIntInRange(rawSize.trim(), 1, 20);
-    if (size === null) {
+  const rawLimit = searchParams.get('limit');
+  if (rawLimit !== null) {
+    const limit = parseIntInRange(rawLimit.trim(), 1, 20);
+    if (limit === null) {
       return {
         ok: false,
         status: 400,
         code: 'INVALID_PARAMS',
-        message: 'Geocode search size must be an integer between 1 and 20.',
+        message: 'Geocode search limit must be an integer between 1 and 20.',
       };
     }
-    query.set('size', String(size));
+    query.set('limit', String(limit));
   }
 
-  const lonParams = ['location.lon', 'bbox.min_lon', 'bbox.max_lon'] as const;
-  for (const key of lonParams) {
-    const raw = searchParams.get(key);
-    if (raw === null) continue;
-    const val = parseFiniteInRange(raw.trim(), -180, 180);
-    if (val === null) {
+  const rawCountryCodes = searchParams.get('countrycodes');
+  if (rawCountryCodes !== null) {
+    const countrycodes = rawCountryCodes.trim();
+    if (!COUNTRYCODES_REGEX.test(countrycodes)) {
       return {
         ok: false,
         status: 400,
         code: 'INVALID_PARAMS',
-        message: `Invalid longitude parameter: ${key}.`,
+        message: 'Invalid countrycodes parameter.',
       };
     }
-    query.set(key, String(val));
+    query.set('countrycodes', countrycodes);
   }
 
-  const latParams = ['location.lat', 'bbox.min_lat', 'bbox.max_lat'] as const;
-  for (const key of latParams) {
-    const raw = searchParams.get(key);
-    if (raw === null) continue;
-    const val = parseFiniteInRange(raw.trim(), -90, 90);
-    if (val === null) {
+  const rawAcceptLang = searchParams.get('accept-language');
+  if (rawAcceptLang !== null) {
+    const acceptLang = rawAcceptLang.trim();
+    if (!ACCEPT_LANGUAGE_REGEX.test(acceptLang)) {
       return {
         ok: false,
         status: 400,
         code: 'INVALID_PARAMS',
-        message: `Invalid latitude parameter: ${key}.`,
+        message: 'Invalid accept-language parameter.',
       };
     }
-    query.set(key, String(val));
+    query.set('accept-language', acceptLang);
   }
 
-  for (const key of GEOCODE_SIMPLE_OPTIONAL_PARAMS) {
-    const raw = searchParams.get(key)?.trim();
-    if (!raw) continue;
-    if (raw.length > MAX_GEOCODE_SIMPLE_PARAM_LENGTH) {
+  for (const flagKey of ['addressdetails', 'bounded'] as const) {
+    const rawFlag = searchParams.get(flagKey);
+    if (rawFlag === null) continue;
+    const flag = rawFlag.trim();
+    if (!ALLOWED_BINARY_FLAGS.has(flag)) {
       return {
         ok: false,
         status: 400,
         code: 'INVALID_PARAMS',
-        message: `Parameter ${key} exceeds maximum allowed length.`,
+        message: `${flagKey} must be "0" or "1".`,
       };
     }
-    query.set(key, raw);
+    query.set(flagKey, flag);
+  }
+
+  const rawViewbox = searchParams.get('viewbox');
+  if (rawViewbox !== null) {
+    const viewbox = parseNominatimViewbox(rawViewbox.trim());
+    if (!viewbox) {
+      return {
+        ok: false,
+        status: 400,
+        code: 'INVALID_PARAMS',
+        message: 'viewbox must contain 4 comma-separated valid lng/lat numbers.',
+      };
+    }
+    query.set('viewbox', viewbox);
   }
 
   return { ok: true, query };
@@ -206,58 +250,76 @@ function validateGeocodeSearchParams(
 function validateGeocodeReverseParams(
   searchParams: URLSearchParams,
 ): { ok: true; query: URLSearchParams } | RejectedProxyTarget {
-  const rawLon = searchParams.get('point.lon');
-  const rawLat = searchParams.get('point.lat');
-  if (rawLon === null || rawLat === null) {
+  const rawLat = searchParams.get('lat');
+  const rawLon = searchParams.get('lon');
+  if (rawLat === null || rawLon === null) {
     return {
       ok: false,
       status: 400,
       code: 'INVALID_PARAMS',
-      message: 'Geocode reverse requires point.lon and point.lat parameters.',
+      message: 'Geocode reverse requires lat and lon parameters.',
     };
   }
 
-  const lon = parseFiniteInRange(rawLon.trim(), -180, 180);
   const lat = parseFiniteInRange(rawLat.trim(), -90, 90);
-  if (lon === null || lat === null) {
+  const lon = parseFiniteInRange(rawLon.trim(), -180, 180);
+  if (lat === null || lon === null) {
     return {
       ok: false,
       status: 400,
       code: 'INVALID_PARAMS',
-      message: 'point.lon must be in [-180, 180] and point.lat in [-90, 90].',
+      message: 'lat must be in [-90, 90] and lon in [-180, 180].',
     };
   }
+
+  const formatResult = validateGeocodeFormat(searchParams);
+  if (!formatResult.ok) return formatResult;
 
   const query = new URLSearchParams();
-  query.set('point.lon', String(lon));
-  query.set('point.lat', String(lat));
+  query.set('lat', String(lat));
+  query.set('lon', String(lon));
+  query.set('format', formatResult.format);
 
-  const rawSize = searchParams.get('size');
-  if (rawSize !== null) {
-    const size = parseIntInRange(rawSize.trim(), 1, 10);
-    if (size === null) {
+  const rawZoom = searchParams.get('zoom');
+  if (rawZoom !== null) {
+    const zoom = parseIntInRange(rawZoom.trim(), 0, 18);
+    if (zoom === null) {
       return {
         ok: false,
         status: 400,
         code: 'INVALID_PARAMS',
-        message: 'Geocode reverse size must be an integer between 1 and 10.',
+        message: 'Geocode reverse zoom must be an integer between 0 and 18.',
       };
     }
-    query.set('size', String(size));
+    query.set('zoom', String(zoom));
   }
 
-  for (const key of GEOCODE_SIMPLE_OPTIONAL_PARAMS) {
-    const raw = searchParams.get(key)?.trim();
-    if (!raw) continue;
-    if (raw.length > MAX_GEOCODE_SIMPLE_PARAM_LENGTH) {
+  const rawAddressDetails = searchParams.get('addressdetails');
+  if (rawAddressDetails !== null) {
+    const flag = rawAddressDetails.trim();
+    if (!ALLOWED_BINARY_FLAGS.has(flag)) {
       return {
         ok: false,
         status: 400,
         code: 'INVALID_PARAMS',
-        message: `Parameter ${key} exceeds maximum allowed length.`,
+        message: 'addressdetails must be "0" or "1".',
       };
     }
-    query.set(key, raw);
+    query.set('addressdetails', flag);
+  }
+
+  const rawAcceptLang = searchParams.get('accept-language');
+  if (rawAcceptLang !== null) {
+    const acceptLang = rawAcceptLang.trim();
+    if (!ACCEPT_LANGUAGE_REGEX.test(acceptLang)) {
+      return {
+        ok: false,
+        status: 400,
+        code: 'INVALID_PARAMS',
+        message: 'Invalid accept-language parameter.',
+      };
+    }
+    query.set('accept-language', acceptLang);
   }
 
   return { ok: true, query };

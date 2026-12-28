@@ -585,7 +585,8 @@ export default function BaseMap() {
           !useWeMapRef.current ||
           hasLoadedOnceRef.current ||
           fallbackTriggeredRef.current ||
-          !isMapAlive(map)
+          mapRef.current !== map ||
+          Boolean((map as unknown as { _removed?: boolean })._removed)
         ) {
           return;
         }
@@ -602,10 +603,14 @@ export default function BaseMap() {
           selectorInternals._selectedId = fallbackStyle.id;
           selectorInternals.renderStyles?.();
         }
-        map.setStyle(
-          fallbackStyle.url,
-          { diff: false } as Parameters<wemapgl.Map['setStyle']>[1],
-        );
+        try {
+          map.setStyle(
+            fallbackStyle.url,
+            { diff: false } as Parameters<wemapgl.Map['setStyle']>[1],
+          );
+        } catch {
+          // ignore if map was disposed mid-transition
+        }
       };
 
       const reverseAborts = reverseAbortRef.current;

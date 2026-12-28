@@ -166,20 +166,15 @@ describe('classifyAndValidateProxyPath', () => {
     }
   });
 
-  it('validates geocode-2 search & reverse allowlists and strips client key/unknown params', () => {
+  it('validates geocode-2 search & reverse Nominatim jsonv2 allowlists and strips client key/unknown params', () => {
     const searchParams = new URLSearchParams({
-      text: 'Đại Nội Huế',
-      size: '8',
-      'location.lon': '107.58',
-      'location.lat': '16.46',
-      'bbox.min_lon': '107.0',
-      'bbox.max_lon': '108.2',
-      'bbox.min_lat': '16.0',
-      'bbox.max_lat': '16.8',
-      'boundary.country': 'VN',
-      lang: 'vi',
-      layers: 'venue,address',
-      sources: 'osm',
+      q: 'Đại Nội Huế',
+      limit: '8',
+      countrycodes: 'vn',
+      'accept-language': 'vi',
+      addressdetails: '1',
+      bounded: '1',
+      viewbox: '107.0,16.0,108.2,16.8',
       key: 'attacker-key',
       evil: 'inject',
     });
@@ -193,34 +188,72 @@ describe('classifyAndValidateProxyPath', () => {
       assert.equal(searchRes.kind, 'geocode');
       assert.equal(searchRes.tier, 'api');
       assert.equal(searchRes.cacheControl, 'private, max-age=60');
+      assert.equal(searchRes.query.get('format'), 'jsonv2');
+      assert.equal(searchRes.query.get('q'), 'Đại Nội Huế');
+      assert.equal(searchRes.query.get('limit'), '8');
+      assert.equal(searchRes.query.get('countrycodes'), 'vn');
+      assert.equal(searchRes.query.get('accept-language'), 'vi');
+      assert.equal(searchRes.query.get('addressdetails'), '1');
+      assert.equal(searchRes.query.get('bounded'), '1');
+      assert.equal(searchRes.query.get('viewbox'), '107,16,108.2,16.8');
       assert.equal(searchRes.query.has('key'), false);
       assert.equal(searchRes.query.has('evil'), false);
       const upstream = new URL(buildUpstreamUrl(searchRes, 'SERVER_KEY'));
       assert.equal(upstream.searchParams.get('key'), 'SERVER_KEY');
-      assert.equal(upstream.searchParams.get('text'), 'Đại Nội Huế');
+      assert.equal(upstream.searchParams.get('q'), 'Đại Nội Huế');
+      assert.equal(upstream.searchParams.get('format'), 'jsonv2');
       assert.equal(upstream.searchParams.has('evil'), false);
     }
 
+    const searchJsonFormat = classifyAndValidateProxyPath(
+      ['geocode-2', 'search'],
+      new URLSearchParams({ q: 'Huế', format: 'json' }),
+    );
+    assert.equal(searchJsonFormat.ok, true);
+    if (searchJsonFormat.ok) {
+      assert.equal(searchJsonFormat.query.get('format'), 'json');
+    }
+
+    const badFormat = classifyAndValidateProxyPath(
+      ['geocode-2', 'search'],
+      new URLSearchParams({ q: 'Huế', format: 'xml' }),
+    );
+    assert.equal(badFormat.ok, false);
+    if (!badFormat.ok) assert.equal(badFormat.status, 400);
+
     const emptySearch = classifyAndValidateProxyPath(
       ['geocode-2', 'search'],
-      new URLSearchParams({ text: '   ' }),
+      new URLSearchParams({ q: '   ' }),
     );
     assert.equal(emptySearch.ok, false);
     if (!emptySearch.ok) assert.equal(emptySearch.status, 400);
 
     const overlongSearch = classifyAndValidateProxyPath(
       ['geocode-2', 'search'],
-      new URLSearchParams({ text: 'a'.repeat(201) }),
+      new URLSearchParams({ q: 'a'.repeat(201) }),
     );
     assert.equal(overlongSearch.ok, false);
+
+    const badViewbox = classifyAndValidateProxyPath(
+      ['geocode-2', 'search'],
+      new URLSearchParams({ q: 'Huế', viewbox: '107.0,16.0,999,16.8' }),
+    );
+    assert.equal(badViewbox.ok, false);
+
+    const badCountrycodes = classifyAndValidateProxyPath(
+      ['geocode-2', 'search'],
+      new URLSearchParams({ q: 'Huế', countrycodes: 'vn;drop' }),
+    );
+    assert.equal(badCountrycodes.ok, false);
 
     const reverseRes = classifyAndValidateProxyPath(
       ['geocode-2', 'reverse'],
       new URLSearchParams({
-        'point.lon': '107.59',
-        'point.lat': '16.46',
-        size: '3',
-        lang: 'vi',
+        lat: '16.4637',
+        lon: '107.5909',
+        zoom: '18',
+        addressdetails: '1',
+        'accept-language': 'vi',
         key: 'spoofed',
         extra: 'bad',
       }),
@@ -228,16 +261,29 @@ describe('classifyAndValidateProxyPath', () => {
     assert.equal(reverseRes.ok, true);
     if (reverseRes.ok) {
       assert.equal(reverseRes.kind, 'geocode');
+      assert.equal(reverseRes.query.get('format'), 'jsonv2');
+      assert.equal(reverseRes.query.get('lat'), '16.4637');
+      assert.equal(reverseRes.query.get('lon'), '107.5909');
+      assert.equal(reverseRes.query.get('zoom'), '18');
+      assert.equal(reverseRes.query.get('addressdetails'), '1');
+      assert.equal(reverseRes.query.get('accept-language'), 'vi');
       assert.equal(reverseRes.query.has('extra'), false);
       assert.equal(reverseRes.query.has('key'), false);
     }
 
     const badReverse = classifyAndValidateProxyPath(
       ['geocode-2', 'reverse'],
-      new URLSearchParams({ 'point.lon': '999', 'point.lat': '16.46' }),
+      new URLSearchParams({ lon: '999', lat: '16.46' }),
     );
     assert.equal(badReverse.ok, false);
     if (!badReverse.ok) assert.equal(badReverse.status, 400);
+
+    const badZoom = classifyAndValidateProxyPath(
+      ['geocode-2', 'reverse'],
+      new URLSearchParams({ lon: '107.59', lat: '16.46', zoom: '25' }),
+    );
+    assert.equal(badZoom.ok, false);
+    if (!badZoom.ok) assert.equal(badZoom.status, 400);
   });
 
   it('validates route-api/route allowlist, defaults profile to car, and strips key/unknown params', () => {
@@ -426,7 +472,7 @@ describe('proxySecurity helpers', () => {
     assert.equal(typeof wemapTileRateLimiter.check, 'function');
     assert.equal(typeof wemapApiRateLimiter.check, 'function');
 
-    let now = 10_000;
+    const now = 10_000;
     const tile = createRateLimiter({ limit: 3, windowMs: 60_000, now: () => now });
     const api = createRateLimiter({ limit: 1, windowMs: 60_000, now: () => now });
 

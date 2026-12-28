@@ -12,7 +12,7 @@ Direct inspection of `node_modules/wemap-gl-js/dist/wemap-gl.js` (`v0.0.4`) conf
 | Vector data / TileJSON | `https://apis.wemap.asia/v2/data/{tileset}.json` & `/{z}/{x}/{y}.pbf` | Referenced inside each `style.json` and TileJSON manifest |
 | Font glyphs | `https://apis.wemap.asia/v2/fonts/{fontstack}/{range}.pbf` | Referenced by `glyphs` field inside `style.json`; font stacks contain spaces and commas |
 | Sprites | `https://apis.wemap.asia/v2/styles/{styleId}/sprite(@2x)?.(json|png)` | Referenced by `sprite` field inside `style.json` |
-| Geocoding (v2) | `https://apis.wemap.asia/v2/geocode-2/search` & `/reverse` | `weGeoCoderProvider({ version: 2, apiUrl, apiKey })` appends `text`, `size`, `location.lon/lat`, `bbox.min_lon/max_lon/min_lat/max_lat`, `key` (and `point.lon/lat` for reverse) |
+| Geocoding (v2) | `https://apis.wemap.asia/v2/geocode-2/search` & `/reverse` | Nominatim `jsonv2` schema (live-verified): `/search` uses `q`, `format=jsonv2`, `limit`, `countrycodes`, `accept-language`, `addressdetails`, `bounded`, `viewbox`, `key` (returns JSON array); `/reverse` uses `lat`, `lon`, `format=jsonv2`, `zoom`, `addressdetails`, `accept-language`, `key` (returns JSON object; defaults to XML unless `format=jsonv2` is passed) |
 | Routing (v2) | `https://apis.wemap.asia/v2/route-api/route` | `weRoutingProvider({ version: 2, apiUrl, apiKey })` appends repeated `point=lat,lng`, `profile` (`car|motorcycle|bike|foot`), `locale`, `elevation`, `instructions`, `algorithm=alternative_route`, `alternative_route.max_paths`, `key` |
 
 Legacy v1/alpha URLs found in the SDK (`geocode-1/`, `/route-api/route` v1, `alpha-api.wemap.asia`) are **intentionally excluded** from the proxy allowlist to minimize attack surface.
@@ -53,7 +53,7 @@ ${publicOrigin}/api/wemap${pathPart}${queryWithoutKey}${hashPart}
 `next.config.ts` enables `cacheComponents: true` (Next.js 16). Under this flag:
 
 - `export const dynamic = 'force-dynamic'` is incompatible and must not be used.
-- `GET /api/wemap/status` follows the exact pattern established by `GET /api/analyze/route.ts`: dynamically evaluates `isServerWeMapEnabled()` (which reads `process.env.WEMAP_ACCESS_TOKEN?.trim()`) and returns `NextResponse.json({ enabled }, { headers: { 'Cache-Control': 'no-store' } })`.
+- `GET /api/wemap/status` calls `await connection()` from `next/server` before evaluating `isServerWeMapEnabled()` and returning `NextResponse.json({ enabled }, { headers: { 'Cache-Control': 'no-store' } })`, ensuring Next.js marks the route dynamic (`ƒ`) rather than prerendering it at build time (`○`). Pure status logic is exported as `handleWeMapStatusGet()` for direct unit testing outside a Next.js request context.
 - Client code fetches `/api/wemap/status` at runtime rather than baking a build-time token boolean into static HTML or JS bundles.
 
 ## 5. Standard Hardening Trade-Offs

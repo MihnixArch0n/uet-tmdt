@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { GET as getWeMapStatus } from '@/app/api/wemap/status/route';
+import { handleWeMapStatusGet } from '@/app/api/wemap/status/route';
 import { handleWeMapProxyGet } from '@/app/api/wemap/[...path]/route';
 import { createRateLimiter } from '@/lib/ai/rateLimit';
 
@@ -22,7 +22,7 @@ describe('GET /api/wemap/status', () => {
     const prev = process.env.WEMAP_ACCESS_TOKEN;
     try {
       delete process.env.WEMAP_ACCESS_TOKEN;
-      const resDisabled = await getWeMapStatus();
+      const resDisabled = handleWeMapStatusGet();
       assert.equal(resDisabled.status, 200);
       assert.equal(resDisabled.headers.get('cache-control'), 'no-store');
       const bodyDisabled = await resDisabled.text();
@@ -30,7 +30,7 @@ describe('GET /api/wemap/status', () => {
       assert.equal(bodyDisabled.includes('WEMAP_ACCESS_TOKEN'), false);
 
       process.env.WEMAP_ACCESS_TOKEN = TEST_TOKEN;
-      const resEnabled = await getWeMapStatus();
+      const resEnabled = handleWeMapStatusGet();
       assert.equal(resEnabled.status, 200);
       assert.equal(resEnabled.headers.get('cache-control'), 'no-store');
       const bodyEnabled = await resEnabled.text();
@@ -85,10 +85,10 @@ describe('handleWeMapProxyGet', () => {
     const apiLimiter = createRateLimiter({ limit: 1, windowMs: 60_000 });
     const tileLimiter = createRateLimiter({ limit: 5, windowMs: 60_000 });
     const mockFetch: typeof fetch = async () =>
-      new Response(JSON.stringify({ features: [] }), { status: 200 });
+      new Response(JSON.stringify([]), { status: 200 });
 
     const req = makeSameOriginRequest(
-      `${TEST_ORIGIN}/api/wemap/geocode-2/search?text=Hue`,
+      `${TEST_ORIGIN}/api/wemap/geocode-2/search?q=Hue&format=jsonv2`,
     );
 
     const first = await handleWeMapProxyGet(req, ['geocode-2', 'search'], {

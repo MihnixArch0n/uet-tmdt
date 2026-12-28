@@ -82,51 +82,88 @@ function mapNominatimItemToFeature(
   };
 }
 
-/**
- * Custom public OpenStreetMap Nominatim GeocoderProvider for tokenless mode.
- * Avoids `wemapgl.nominatim()`'s default authenticated `apis.wemap.asia` URL
- * and properly forwards `AbortSignal` to `fetch`.
- */
-export function createPublicNominatimProvider(
+function buildNominatimSearchParams(
+  query: string,
   language: LanguageCode,
-  options?: {
-    apiUrl?: string;
+  searchOpts: Parameters<GeocoderProvider['search']>[1],
+  stripAuthParams: boolean,
+): URLSearchParams {
+  const params = new URLSearchParams();
+  params.set('q', query);
+  params.set('format', 'jsonv2');
+  params.set('limit', String(searchOpts?.limit ?? 6));
+  params.set('countrycodes', searchOpts?.countries || 'vn');
+  params.set('accept-language', searchOpts?.language || language);
+  params.set('addressdetails', '1');
+  if (searchOpts?.viewbox) {
+    params.set('viewbox', searchOpts.viewbox);
+  }
+  if (searchOpts?.bounded !== undefined) {
+    params.set('bounded', String(searchOpts.bounded));
+  }
+  if (searchOpts?.params) {
+    for (const [key, val] of Object.entries(searchOpts.params)) {
+      if (val == null) continue;
+      if (stripAuthParams && (key === 'key' || key === 'access_token')) {
+        continue;
+      }
+      params.set(key, String(val));
+    }
+  }
+  return params;
+}
+
+function buildNominatimReverseParams(
+  coords: [number, number],
+  language: LanguageCode,
+  searchOpts: Parameters<GeocoderProvider['reverse']>[1],
+  stripAuthParams: boolean,
+): URLSearchParams {
+  const params = new URLSearchParams();
+  params.set('format', 'jsonv2');
+  params.set('lat', String(coords[1]));
+  params.set('lon', String(coords[0]));
+  params.set('zoom', '18');
+  params.set('addressdetails', '1');
+  params.set('accept-language', searchOpts?.language || language);
+  if (searchOpts?.params) {
+    for (const [key, val] of Object.entries(searchOpts.params)) {
+      if (val == null) continue;
+      if (stripAuthParams && (key === 'key' || key === 'access_token')) {
+        continue;
+      }
+      params.set(key, String(val));
+    }
+  }
+  return params;
+}
+
+function createNominatimGeocoderProvider(
+  language: LanguageCode,
+  config: {
+    baseUrl: string;
     fetchImpl?: typeof fetch;
+    errorLabel: string;
+    stripAuthParams: boolean;
   },
 ): GeocoderProvider {
-  const baseUrl = (options?.apiUrl ?? PUBLIC_NOMINATIM_BASE_URL).replace(/\/+$/, '');
-  const fetchFn = options?.fetchImpl ?? fetch;
+  const baseUrl = config.baseUrl.replace(/\/+$/, '');
+  const fetchFn = config.fetchImpl ?? fetch;
 
   return {
     async search(query, searchOpts, signal) {
-      const limit = searchOpts?.limit ?? 6;
-      const acceptLanguage = searchOpts?.language || language;
-      const countries = searchOpts?.countries || 'vn';
-      const url = new URL(`${baseUrl}/search`);
-      url.searchParams.set('q', query);
-      url.searchParams.set('format', 'jsonv2');
-      url.searchParams.set('limit', String(limit));
-      url.searchParams.set('countrycodes', countries);
-      url.searchParams.set('accept-language', acceptLanguage);
-      url.searchParams.set('addressdetails', '1');
-      if (searchOpts?.viewbox) {
-        url.searchParams.set('viewbox', searchOpts.viewbox);
-      }
-      if (searchOpts?.bounded !== undefined) {
-        url.searchParams.set('bounded', String(searchOpts.bounded));
-      }
-      if (searchOpts?.params) {
-        for (const [key, val] of Object.entries(searchOpts.params)) {
-          url.searchParams.set(key, String(val));
-        }
-      }
-
-      const res = await fetchFn(url.toString(), {
+      const params = buildNominatimSearchParams(
+        query,
+        language,
+        searchOpts,
+        config.stripAuthParams,
+      );
+      const res = await fetchFn(`${baseUrl}/search?${params.toString()}`, {
         headers: { Accept: 'application/json' },
         ...(signal ? { signal } : {}),
       });
       if (!res.ok) {
-        throw new Error(`Nominatim search failed with HTTP ${res.status}`);
+        throw new Error(`${config.errorLabel} search failed with HTTP ${res.status}`);
       }
 
       const data = (await res.json()) as unknown;
@@ -140,26 +177,20 @@ export function createPublicNominatimProvider(
     },
 
     async reverse(coords, searchOpts, signal) {
-      const acceptLanguage = searchOpts?.language || language;
-      const url = new URL(`${baseUrl}/reverse`);
-      url.searchParams.set('format', 'jsonv2');
-      url.searchParams.set('lat', String(coords[1]));
-      url.searchParams.set('lon', String(coords[0]));
-      url.searchParams.set('zoom', '18');
-      url.searchParams.set('addressdetails', '1');
-      url.searchParams.set('accept-language', acceptLanguage);
-      if (searchOpts?.params) {
-        for (const [key, val] of Object.entries(searchOpts.params)) {
-          url.searchParams.set(key, String(val));
-        }
-      }
-
-      const res = await fetchFn(url.toString(), {
+      const params = buildNominatimReverseParams(
+        coords,
+        language,
+        searchOpts,
+        config.stripAuthParams,
+      );
+      const res = await fetchFn(`${baseUrl}/reverse?${params.toString()}`, {
         headers: { Accept: 'application/json' },
         ...(signal ? { signal } : {}),
       });
       if (!res.ok) {
-        throw new Error(`Nominatim reverse geocode failed with HTTP ${res.status}`);
+        throw new Error(
+          `${config.errorLabel} reverse geocode failed with HTTP ${res.status}`,
+        );
       }
 
       const item = (await res.json()) as NominatimRawItem | null;
@@ -167,6 +198,26 @@ export function createPublicNominatimProvider(
       return mapNominatimItemToFeature(item, true);
     },
   };
+}
+
+/**
+ * Custom public OpenStreetMap Nominatim GeocoderProvider for tokenless mode.
+ * Avoids `wemapgl.nominatim()`'s default authenticated `apis.wemap.asia` URL
+ * and properly forwards `AbortSignal` to `fetch`.
+ */
+export function createPublicNominatimProvider(
+  language: LanguageCode,
+  options?: {
+    apiUrl?: string;
+    fetchImpl?: typeof fetch;
+  },
+): GeocoderProvider {
+  return createNominatimGeocoderProvider(language, {
+    baseUrl: options?.apiUrl ?? PUBLIC_NOMINATIM_BASE_URL,
+    fetchImpl: options?.fetchImpl,
+    errorLabel: 'Nominatim',
+    stripAuthParams: false,
+  });
 }
 
 export interface WeMapStyleItem {
@@ -329,74 +380,9 @@ export const FALLBACK_STYLE_OPTIONS: WeMapStyleItem[] = [
   },
 ];
 
-interface PeliasRawFeature {
-  type?: string;
-  geometry?: {
-    type?: string;
-    coordinates?: number[];
-  };
-  bbox?: number[];
-  properties?: Record<string, unknown>;
-}
-
-interface PeliasResponse {
-  features?: PeliasRawFeature[];
-}
-
-function mapPeliasFeatureToGeocoderFeature(
-  feature: PeliasRawFeature | null | undefined,
-): GeocoderFeature | null {
-  const coords = feature?.geometry?.coordinates;
-  if (
-    !feature ||
-    !Array.isArray(coords) ||
-    coords.length < 2 ||
-    !Number.isFinite(coords[0]) ||
-    !Number.isFinite(coords[1])
-  ) {
-    return null;
-  }
-
-  const props = (feature.properties ?? {}) as Record<string, unknown>;
-  const label =
-    (typeof props.label === 'string' && props.label.trim()) ||
-    (typeof props.name === 'string' && props.name.trim()) ||
-    '';
-  const id = String(
-    props.id ?? props.gid ?? `${coords[0].toFixed(5)},${coords[1].toFixed(5)}`,
-  );
-  const bbox =
-    Array.isArray(feature.bbox) &&
-    feature.bbox.length >= 4 &&
-    feature.bbox.slice(0, 4).every((n) => Number.isFinite(n))
-      ? ([
-          feature.bbox[0],
-          feature.bbox[1],
-          feature.bbox[2],
-          feature.bbox[3],
-        ] as [number, number, number, number])
-      : undefined;
-  const placeType =
-    typeof props.layer === 'string' && props.layer.trim()
-      ? [props.layer.trim()]
-      : [];
-
-  return {
-    id,
-    place_name: label,
-    address: label || undefined,
-    center: [coords[0], coords[1]],
-    bbox,
-    place_type: placeType,
-    engine: 'pelias',
-    properties: props,
-    raw: feature,
-  };
-}
-
 /**
- * Same-origin proxied WeMap Pelias geocoder provider (`/api/wemap/geocode-2`).
- * Never appends `key=` or any client-side token.
+ * Same-origin proxied WeMap Nominatim `jsonv2` geocoder provider (`/api/wemap/geocode-2`).
+ * Never appends `key=` or `access_token` query parameters.
  */
 export function createProxiedWeMapGeocoderProvider(
   language: LanguageCode,
@@ -405,98 +391,12 @@ export function createProxiedWeMapGeocoderProvider(
     fetchImpl?: typeof fetch;
   },
 ): GeocoderProvider {
-  const baseUrl = (options?.baseUrl ?? WEMAP_PROXY_GEOCODE_BASE_URL).replace(
-    /\/+$/,
-    '',
-  );
-  const fetchFn = options?.fetchImpl ?? fetch;
-
-  return {
-    async search(query, searchOpts, signal) {
-      const params = new URLSearchParams();
-      params.set('text', query);
-      params.set('size', String(searchOpts?.limit ?? 6));
-      params.set('lang', searchOpts?.language || language);
-      params.set('boundary.country', searchOpts?.countries || 'vn');
-
-      if (
-        Array.isArray(searchOpts?.proximity) &&
-        searchOpts.proximity.length >= 2 &&
-        Number.isFinite(searchOpts.proximity[0]) &&
-        Number.isFinite(searchOpts.proximity[1])
-      ) {
-        params.set('location.lon', String(searchOpts.proximity[0]));
-        params.set('location.lat', String(searchOpts.proximity[1]));
-      }
-
-      if (searchOpts?.viewbox) {
-        const parts = searchOpts.viewbox.split(',').map(Number);
-        if (parts.length === 4 && parts.every((n) => Number.isFinite(n))) {
-          const [lon1, lat1, lon2, lat2] = parts;
-          params.set('bbox.min_lon', String(Math.min(lon1, lon2)));
-          params.set('bbox.max_lon', String(Math.max(lon1, lon2)));
-          params.set('bbox.min_lat', String(Math.min(lat1, lat2)));
-          params.set('bbox.max_lat', String(Math.max(lat1, lat2)));
-        }
-      }
-
-      if (searchOpts?.params) {
-        for (const [paramKey, val] of Object.entries(searchOpts.params)) {
-          if (val == null || paramKey === 'key' || paramKey === 'access_token') {
-            continue;
-          }
-          params.set(paramKey, String(val));
-        }
-      }
-
-      const res = await fetchFn(`${baseUrl}/search?${params.toString()}`, {
-        headers: { Accept: 'application/json' },
-        ...(signal ? { signal } : {}),
-      });
-      if (!res.ok) {
-        throw new Error(`WeMap proxy search failed with HTTP ${res.status}`);
-      }
-
-      const data = (await res.json()) as PeliasResponse | null;
-      const features = Array.isArray(data?.features) ? data.features : [];
-      const mapped: GeocoderFeature[] = [];
-      for (const raw of features) {
-        const feature = mapPeliasFeatureToGeocoderFeature(raw);
-        if (feature) mapped.push(feature);
-      }
-      return mapped;
-    },
-
-    async reverse(coords, searchOpts, signal) {
-      const params = new URLSearchParams();
-      params.set('point.lon', String(coords[0]));
-      params.set('point.lat', String(coords[1]));
-      params.set('lang', searchOpts?.language || language);
-
-      if (searchOpts?.params) {
-        for (const [paramKey, val] of Object.entries(searchOpts.params)) {
-          if (val == null || paramKey === 'key' || paramKey === 'access_token') {
-            continue;
-          }
-          params.set(paramKey, String(val));
-        }
-      }
-
-      const res = await fetchFn(`${baseUrl}/reverse?${params.toString()}`, {
-        headers: { Accept: 'application/json' },
-        ...(signal ? { signal } : {}),
-      });
-      if (!res.ok) {
-        throw new Error(
-          `WeMap proxy reverse geocode failed with HTTP ${res.status}`,
-        );
-      }
-
-      const data = (await res.json()) as PeliasResponse | null;
-      const first = Array.isArray(data?.features) ? data.features[0] : null;
-      return mapPeliasFeatureToGeocoderFeature(first);
-    },
-  };
+  return createNominatimGeocoderProvider(language, {
+    baseUrl: options?.baseUrl ?? WEMAP_PROXY_GEOCODE_BASE_URL,
+    fetchImpl: options?.fetchImpl,
+    errorLabel: 'WeMap proxy',
+    stripAuthParams: true,
+  });
 }
 
 export function getAvailableStyles(

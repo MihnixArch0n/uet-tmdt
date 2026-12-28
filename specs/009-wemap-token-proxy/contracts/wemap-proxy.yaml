@@ -83,73 +83,66 @@ paths:
             type: string
             format: uri
           description: Fallback origin verification header when `Sec-Fetch-Site` and `Origin` are absent.
-        - name: text
+        - name: q
           in: query
           required: false
           schema:
             type: string
             minLength: 1
             maxLength: 200
-          description: Required for `geocode-2/search`.
-        - name: size
+          description: Required for `geocode-2/search` (Nominatim `jsonv2`).
+        - name: format
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [jsonv2, json]
+            default: jsonv2
+          description: Response format for `geocode-2/search` and `geocode-2/reverse` (defaults to `jsonv2`).
+        - name: limit
           in: query
           required: false
           schema:
             type: integer
             minimum: 1
             maximum: 20
-          description: Optional result limit (`1..20` for search, `1..10` for reverse).
-        - name: location.lon
+          description: Optional result limit for `geocode-2/search`.
+        - name: countrycodes
           in: query
           required: false
           schema:
-            type: number
-            minimum: -180
-            maximum: 180
-        - name: location.lat
+            type: string
+            pattern: '^[a-zA-Z,]{2,32}$'
+          description: Optional ISO 3166-1alpha2 country code filter for `geocode-2/search`.
+        - name: accept-language
           in: query
           required: false
           schema:
-            type: number
-            minimum: -90
-            maximum: 90
-        - name: bbox.min_lon
+            type: string
+            pattern: '^[a-zA-Z0-9,;_-]{2,40}$'
+          description: Preferred language(s) for `geocode-2/search` and `geocode-2/reverse`.
+        - name: addressdetails
           in: query
           required: false
           schema:
-            type: number
-            minimum: -180
-            maximum: 180
-        - name: bbox.max_lon
+            type: string
+            enum: ['0', '1']
+          description: Include breakdown of address elements for `geocode-2/search` and `geocode-2/reverse`.
+        - name: bounded
           in: query
           required: false
           schema:
-            type: number
-            minimum: -180
-            maximum: 180
-        - name: bbox.min_lat
+            type: string
+            enum: ['0', '1']
+          description: Restrict `geocode-2/search` results strictly to `viewbox`.
+        - name: viewbox
           in: query
           required: false
           schema:
-            type: number
-            minimum: -90
-            maximum: 90
-        - name: bbox.max_lat
-          in: query
-          required: false
-          schema:
-            type: number
-            minimum: -90
-            maximum: 90
-        - name: point.lon
-          in: query
-          required: false
-          schema:
-            type: number
-            minimum: -180
-            maximum: 180
-          description: Required for `geocode-2/reverse`.
-        - name: point.lat
+            type: string
+            pattern: '^-?\d+(\.\d+)?,-?\d+(\.\d+)?,-?\d+(\.\d+)?,-?\d+(\.\d+)?$'
+          description: Four comma-separated finite lng/lat numbers (`lon1,lat1,lon2,lat2`) for `geocode-2/search`.
+        - name: lat
           in: query
           required: false
           schema:
@@ -157,30 +150,22 @@ paths:
             minimum: -90
             maximum: 90
           description: Required for `geocode-2/reverse`.
-        - name: boundary.country
+        - name: lon
           in: query
           required: false
           schema:
-            type: string
-            maxLength: 100
-        - name: lang
+            type: number
+            minimum: -180
+            maximum: 180
+          description: Required for `geocode-2/reverse`.
+        - name: zoom
           in: query
           required: false
           schema:
-            type: string
-            maxLength: 100
-        - name: layers
-          in: query
-          required: false
-          schema:
-            type: string
-            maxLength: 100
-        - name: sources
-          in: query
-          required: false
-          schema:
-            type: string
-            maxLength: 100
+            type: integer
+            minimum: 0
+            maximum: 18
+          description: Optional level of detail for `geocode-2/reverse`.
         - name: point
           in: query
           required: false

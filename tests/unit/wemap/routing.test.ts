@@ -667,8 +667,8 @@ describe('createProxiedWeMapRoutingProvider & resilient createRoutingProvider', 
   });
 });
 
-describe('createProxiedWeMapGeocoderProvider (Pelias proxy)', () => {
-  it('calls /api/wemap/geocode-2 search & reverse with Pelias params and zero key=', async () => {
+describe('createProxiedWeMapGeocoderProvider (Nominatim jsonv2 proxy)', () => {
+  it('calls /api/wemap/geocode-2 search & reverse with Nominatim jsonv2 params and zero key=', async () => {
     const seenUrls: string[] = [];
     const controller = new AbortController();
 
@@ -682,90 +682,80 @@ describe('createProxiedWeMapGeocoderProvider (Pelias proxy)', () => {
         assert.ok(!url.includes('apis.wemap.asia'));
         if (url.includes('/search?')) {
           return new Response(
-            JSON.stringify({
-              features: [
-                {
-                  type: 'Feature',
-                  geometry: { type: 'Point', coordinates: [107.5786, 16.4698] },
-                  bbox: [107.57, 16.46, 107.59, 16.48],
-                  properties: {
-                    id: 'pelias-1',
-                    label: 'Đại Nội Huế, Phú Hậu, Thành phố Huế',
-                    name: 'Đại Nội Huế',
-                    layer: 'venue',
-                  },
-                },
-              ],
-            }),
+            JSON.stringify([
+              {
+                place_id: 1001,
+                name: 'Đại Nội Huế',
+                display_name: 'Đại Nội Huế, Phú Hậu, Thành phố Huế, Việt Nam',
+                lat: '16.4698',
+                lon: '107.5786',
+                type: 'attraction',
+                boundingbox: ['16.46', '16.48', '107.57', '107.59'],
+              },
+            ]),
             { status: 200 },
           );
         }
         return new Response(
           JSON.stringify({
-            features: [
-              {
-                type: 'Feature',
-                geometry: { type: 'Point', coordinates: [107.5909, 16.4637] },
-                properties: {
-                  gid: 'pelias-rev-1',
-                  label: '12 Lê Lợi, Vĩnh Ninh, Thành phố Huế',
-                  layer: 'address',
-                },
-              },
-            ],
+            place_id: 2002,
+            name: '12 Lê Lợi',
+            display_name: '12 Lê Lợi, Vĩnh Ninh, Thành phố Huế, Việt Nam',
+            lat: '16.4637',
+            lon: '107.5909',
+            type: 'house',
           }),
           { status: 200 },
         );
       }) as typeof fetch,
     });
 
-    // Pass inverted [west, north, east, south] viewbox & forbidden key param
     const hits = await provider.search(
       'Đại Nội',
       {
         limit: 5,
-        proximity: [107.59, 16.46],
         viewbox: '107.40,16.60,107.80,16.20',
-        params: { key: 'SHOULD_NEVER_LEAK', layer: 'venue' },
+        bounded: 1,
+        params: { key: 'SHOULD_NEVER_LEAK', access_token: 'SHOULD_NEVER_LEAK' },
       },
       controller.signal,
     );
     const rev = await provider.reverse(
       [107.5909, 16.4637],
-      { params: { key: 'SHOULD_NEVER_LEAK' } },
+      { params: { key: 'SHOULD_NEVER_LEAK', access_token: 'SHOULD_NEVER_LEAK' } },
       controller.signal,
     );
 
     assert.equal(seenUrls.length, 2);
     assert.ok(seenUrls[0].startsWith(`${WEMAP_PROXY_GEOCODE_BASE_URL}/search?`));
-    assert.ok(seenUrls[0].includes('text=%C4%90%E1%BA%A1i+N%E1%BB%99i'));
-    assert.ok(seenUrls[0].includes('size=5'));
-    assert.ok(seenUrls[0].includes('lang=vi'));
-    assert.ok(seenUrls[0].includes('boundary.country=vn'));
-    assert.ok(seenUrls[0].includes('location.lon=107.59'));
-    assert.ok(seenUrls[0].includes('location.lat=16.46'));
-    assert.ok(seenUrls[0].includes('bbox.min_lon=107.4'));
-    assert.ok(seenUrls[0].includes('bbox.max_lon=107.8'));
-    assert.ok(seenUrls[0].includes('bbox.min_lat=16.2'));
-    assert.ok(seenUrls[0].includes('bbox.max_lat=16.6'));
-    assert.ok(seenUrls[0].includes('layer=venue'));
+    assert.ok(seenUrls[0].includes('q=%C4%90%E1%BA%A1i+N%E1%BB%99i'));
+    assert.ok(seenUrls[0].includes('format=jsonv2'));
+    assert.ok(seenUrls[0].includes('limit=5'));
+    assert.ok(seenUrls[0].includes('accept-language=vi'));
+    assert.ok(seenUrls[0].includes('countrycodes=vn'));
+    assert.ok(seenUrls[0].includes('addressdetails=1'));
+    assert.ok(seenUrls[0].includes('viewbox=107.40%2C16.60%2C107.80%2C16.20'));
+    assert.ok(seenUrls[0].includes('bounded=1'));
 
     assert.ok(seenUrls[1].startsWith(`${WEMAP_PROXY_GEOCODE_BASE_URL}/reverse?`));
-    assert.ok(seenUrls[1].includes('point.lon=107.5909'));
-    assert.ok(seenUrls[1].includes('point.lat=16.4637'));
-    assert.ok(seenUrls[1].includes('lang=vi'));
+    assert.ok(seenUrls[1].includes('format=jsonv2'));
+    assert.ok(seenUrls[1].includes('lat=16.4637'));
+    assert.ok(seenUrls[1].includes('lon=107.5909'));
+    assert.ok(seenUrls[1].includes('zoom=18'));
+    assert.ok(seenUrls[1].includes('addressdetails=1'));
+    assert.ok(seenUrls[1].includes('accept-language=vi'));
 
     assert.equal(hits.length, 1);
-    assert.equal(hits[0].id, 'pelias-1');
-    assert.equal(hits[0].engine, 'pelias');
+    assert.equal(hits[0].id, '1001');
+    assert.equal(hits[0].engine, 'nominatim');
     assert.deepEqual(hits[0].center, [107.5786, 16.4698]);
     assert.deepEqual(hits[0].bbox, [107.57, 16.46, 107.59, 16.48]);
-    assert.deepEqual(hits[0].place_type, ['venue']);
-    assert.ok(hits[0].raw);
+    assert.deepEqual(hits[0].place_type, ['attraction']);
 
-    assert.equal(rev?.id, 'pelias-rev-1');
-    assert.equal(rev?.engine, 'pelias');
-    assert.equal(rev?.place_name, '12 Lê Lợi, Vĩnh Ninh, Thành phố Huế');
+    assert.equal(rev?.id, '2002');
+    assert.equal(rev?.engine, 'nominatim');
+    assert.equal(rev?.place_name, '12 Lê Lợi');
+    assert.equal(rev?.address, '12 Lê Lợi, Vĩnh Ninh, Thành phố Huế, Việt Nam');
   });
 
   it('throws clean Error on non-OK HTTP responses', async () => {
