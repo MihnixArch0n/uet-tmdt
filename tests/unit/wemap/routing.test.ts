@@ -7,7 +7,6 @@ import {
   fetchWeMapProxyStatus,
   getAvailableStyles,
   getWeMapStyleUrl,
-  hasWeMapToken,
   isWeMapProxyEnabled,
   PUBLIC_NOMINATIM_BASE_URL,
   resolveMapStyle,
@@ -360,7 +359,6 @@ describe('fetchWeMapProxyStatus & style URL helpers', () => {
     assert.equal(capturedCache, 'no-store');
     assert.equal(enabled, true);
     assert.equal(isWeMapProxyEnabled(), true);
-    assert.equal(hasWeMapToken(), true);
 
     const disabled = await fetchWeMapProxyStatus({
       fetchImpl: (async () =>
@@ -370,7 +368,6 @@ describe('fetchWeMapProxyStatus & style URL helpers', () => {
     });
     assert.equal(disabled, false);
     assert.equal(isWeMapProxyEnabled(), false);
-    assert.equal(hasWeMapToken(), false);
   });
 
   it('returns false and never throws on non-OK HTTP or network failure', async () => {
@@ -440,6 +437,17 @@ describe('decodePolyline & mapGraphHopperResponseToRoutes', () => {
     assert.ok(Math.abs(coords[2][0] - -126.453) < 1e-5);
     assert.ok(Math.abs(coords[2][1] - 43.252) < 1e-5);
     assert.deepEqual(decodePolyline(''), []);
+  });
+
+  it('handles truncated polyline input cleanly without NaN coordinates', () => {
+    const truncated = decodePolyline('_p~iF~ps|U_ulL', 5);
+    assert.equal(truncated.length, 1);
+    for (const [lng, lat] of truncated) {
+      assert.ok(Number.isFinite(lng));
+      assert.ok(Number.isFinite(lat));
+    }
+    assert.ok(Math.abs(truncated[0][0] - -120.2) < 1e-5);
+    assert.ok(Math.abs(truncated[0][1] - 38.5) < 1e-5);
   });
 
   it('maps GraphHopper paths and instructions using GH_INSTR_MAP', () => {

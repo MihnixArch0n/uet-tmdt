@@ -514,12 +514,15 @@ export function classifyAndValidateProxyPath(
       const x = Number(xStr);
       const yMatch = yFile.match(PBF_TILE_FILE_REGEX);
       const y = yMatch ? Number(yMatch[1]) : NaN;
+      const maxCoord = z !== null ? 2 ** z : 0;
       if (
         z !== null &&
         Number.isSafeInteger(x) &&
         x >= 0 &&
+        x < maxCoord &&
         Number.isSafeInteger(y) &&
-        y >= 0
+        y >= 0 &&
+        y < maxCoord
       ) {
         return {
           ok: true,

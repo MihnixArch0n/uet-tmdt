@@ -12,6 +12,7 @@ import {
   isServerWeMapEnabled,
 } from '@/lib/wemap/server/proxyConfig';
 import {
+  containsSecret,
   redactJsonSecrets,
   redactSecrets,
   resolvePublicOrigin,
@@ -119,6 +120,22 @@ describe('classifyAndValidateProxyPath', () => {
     );
     assert.equal(badZoom.ok, false);
     if (!badZoom.ok) assert.equal(badZoom.status, 404);
+
+    const outOfRangeTile = classifyAndValidateProxyPath(
+      ['data', 'vietnam', '0', '1', '0.pbf'],
+      new URLSearchParams(),
+    );
+    assert.equal(outOfRangeTile.ok, false);
+    if (!outOfRangeTile.ok) {
+      assert.equal(outOfRangeTile.status, 404);
+      assert.equal(outOfRangeTile.code, 'DISALLOWED_PATH');
+    }
+
+    const validBoundaryTile = classifyAndValidateProxyPath(
+      ['data', 'vietnam', '1', '1', '1.pbf'],
+      new URLSearchParams(),
+    );
+    assert.equal(validBoundaryTile.ok, true);
   });
 
   it('allows font stacks with spaces and commas and URL-encodes upstream path', () => {
@@ -342,14 +359,28 @@ describe('classifyAndValidateProxyPath', () => {
 });
 
 describe('proxySecurity helpers', () => {
-  it('resolves public origin from validated forwarded headers and falls back safely', () => {
+  it('resolves public origin only from trusted or allowlisted forwarded headers and falls back safely', () => {
     const reqForwarded = new Request('http://internal:3000/api/wemap/styles/osm-bright/style.json', {
       headers: {
         'x-forwarded-proto': 'https',
         'x-forwarded-host': 'atlasiq.example.com:443',
       },
     });
-    assert.equal(resolvePublicOrigin(reqForwarded), 'https://atlasiq.example.com:443');
+    assert.equal(
+      resolvePublicOrigin(reqForwarded, { trustForwardedHeaders: false }),
+      'http://internal:3000',
+    );
+    assert.equal(
+      resolvePublicOrigin(reqForwarded, {
+        trustForwardedHeaders: false,
+        allowedOriginsEnv: 'https://atlasiq.example.com',
+      }),
+      'https://atlasiq.example.com',
+    );
+    assert.equal(
+      resolvePublicOrigin(reqForwarded, { trustForwardedHeaders: true }),
+      'https://atlasiq.example.com',
+    );
 
     const reqSpoofed = new Request('http://localhost:3000/api/wemap/styles/osm-bright/style.json', {
       headers: {
@@ -357,7 +388,36 @@ describe('proxySecurity helpers', () => {
         'x-forwarded-host': 'evil.com/path',
       },
     });
-    assert.equal(resolvePublicOrigin(reqSpoofed), 'http://localhost:3000');
+    assert.equal(
+      resolvePublicOrigin(reqSpoofed, { trustForwardedHeaders: true }),
+      'http://localhost:3000',
+    );
+
+    const reqLoopbackHost = new Request(
+      'http://localhost:3100/api/wemap/styles/osm-bright/style.json',
+      {
+        headers: {
+          host: '127.0.0.1:3100',
+          'x-forwarded-proto': 'https',
+          'x-forwarded-host': 'evil.example',
+        },
+      },
+    );
+    assert.equal(
+      resolvePublicOrigin(reqLoopbackHost, { trustForwardedHeaders: false }),
+      'http://127.0.0.1:3100',
+    );
+  });
+
+  it('detects raw and URL-encoded secrets with containsSecret', () => {
+    const secret = 'tok/en+1=2%3';
+    assert.equal(containsSecret(`prefix ${secret} suffix`, secret), true);
+    assert.equal(
+      containsSecret(`prefix ${encodeURIComponent(secret)} suffix`, secret),
+      true,
+    );
+    assert.equal(containsSecret('clean payload', secret), false);
+    assert.equal(containsSecret('anything', ''), false);
   });
 
   it('enforces Same-Origin via Sec-Fetch-Site and Origin/Referer fallback plus WEMAP_ALLOWED_ORIGINS', () => {

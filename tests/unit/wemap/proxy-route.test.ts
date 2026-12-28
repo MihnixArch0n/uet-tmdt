@@ -165,7 +165,7 @@ describe('handleWeMapProxyGet', () => {
     );
 
     assert.equal(res.status, 200);
-    assert.equal(res.headers.get('vary'), 'Origin');
+    assert.equal(res.headers.get('vary'), 'Origin, X-Forwarded-Host');
     assert.equal(
       res.headers.get('content-type'),
       'application/json; charset=utf-8',
@@ -328,5 +328,159 @@ describe('handleWeMapProxyGet', () => {
       'WEMAP_UPSTREAM_TIMEOUT',
       20,
     );
+  });
+
+  it('rejects spoofed X-Forwarded-Host Same-Origin bypass with 403 FORBIDDEN_ORIGIN', async () => {
+    const req = new Request(
+      'http://internal:3000/api/wemap/styles/osm-bright/style.json',
+      {
+        headers: {
+          'x-forwarded-proto': 'https',
+          'x-forwarded-host': 'evil.example',
+          origin: 'https://evil.example',
+        },
+      },
+    );
+    const res = await handleWeMapProxyGet(
+      req,
+      ['styles', 'osm-bright', 'style.json'],
+      {
+        token: TEST_TOKEN,
+        trustForwardedHeaders: false,
+      },
+    );
+    assert.equal(res.status, 403);
+    const body = (await res.json()) as { code: string };
+    assert.equal(body.code, 'FORBIDDEN_ORIGIN');
+  });
+
+  it('returns 499 when the client aborts the request instead of 504 timeout', async () => {
+    const clientAbort = new AbortController();
+    const req = new Request(
+      `${TEST_ORIGIN}/api/wemap/styles/osm-bright/style.json`,
+      {
+        signal: clientAbort.signal,
+        headers: {
+          'sec-fetch-site': 'same-origin',
+          'x-real-ip': '203.0.113.42',
+        },
+      },
+    );
+    const mockFetch: typeof fetch = async (_input, init) =>
+      new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => {
+          const err = new Error('client aborted');
+          err.name = 'AbortError';
+          reject(err);
+        });
+        clientAbort.abort();
+      });
+
+    const res = await handleWeMapProxyGet(
+      req,
+      ['styles', 'osm-bright', 'style.json'],
+      {
+        token: TEST_TOKEN,
+        fetchImpl: mockFetch,
+        tileLimiter: createRateLimiter({ limit: 10, windowMs: 60_000 }),
+        timeoutMs: 1000,
+      },
+    );
+    assert.equal(res.status, 499);
+  });
+
+  it('returns 502 WEMAP_INVALID_UPSTREAM_JSON on malformed JSON for style and route', async () => {
+    const badJsonFetch: typeof fetch = async () =>
+      new Response('{not valid json', { status: 200 });
+
+    const styleReq = makeSameOriginRequest(
+      `${TEST_ORIGIN}/api/wemap/styles/osm-bright/style.json`,
+    );
+    const styleRes = await handleWeMapProxyGet(
+      styleReq,
+      ['styles', 'osm-bright', 'style.json'],
+      {
+        token: TEST_TOKEN,
+        fetchImpl: badJsonFetch,
+        tileLimiter: createRateLimiter({ limit: 10, windowMs: 60_000 }),
+      },
+    );
+    assert.equal(styleRes.status, 502);
+    assert.equal(
+      ((await styleRes.json()) as { code: string }).code,
+      'WEMAP_INVALID_UPSTREAM_JSON',
+    );
+
+    const routeReq = makeSameOriginRequest(
+      `${TEST_ORIGIN}/api/wemap/route-api/route?point=16.46,107.59&point=16.47,107.60`,
+    );
+    const routeRes = await handleWeMapProxyGet(
+      routeReq,
+      ['route-api', 'route'],
+      {
+        token: TEST_TOKEN,
+        fetchImpl: badJsonFetch,
+        apiLimiter: createRateLimiter({ limit: 10, windowMs: 60_000 }),
+      },
+    );
+    assert.equal(routeRes.status, 502);
+    assert.equal(
+      ((await routeRes.json()) as { code: string }).code,
+      'WEMAP_INVALID_UPSTREAM_JSON',
+    );
+  });
+
+  it('fails closed with 502 WEMAP_REDACTION_FAILED when raw or URL-encoded token leaks in a JSON key', async () => {
+    const specialToken = 'tok/en+1=2';
+
+    const checkKeyLeak = async (leakedKey: string) => {
+      const mockFetch: typeof fetch = async () =>
+        new Response(JSON.stringify({ [leakedKey]: 'value' }), { status: 200 });
+
+      const styleReq = makeSameOriginRequest(
+        `${TEST_ORIGIN}/api/wemap/styles/osm-bright/style.json`,
+      );
+      const styleRes = await handleWeMapProxyGet(
+        styleReq,
+        ['styles', 'osm-bright', 'style.json'],
+        {
+          token: specialToken,
+          fetchImpl: mockFetch,
+          tileLimiter: createRateLimiter({ limit: 10, windowMs: 60_000 }),
+        },
+      );
+      assert.equal(styleRes.status, 502);
+      const styleText = await styleRes.text();
+      assert.equal(styleText.includes(specialToken), false);
+      assert.equal(styleText.includes(encodeURIComponent(specialToken)), false);
+      assert.equal(
+        (JSON.parse(styleText) as { code: string }).code,
+        'WEMAP_REDACTION_FAILED',
+      );
+
+      const routeReq = makeSameOriginRequest(
+        `${TEST_ORIGIN}/api/wemap/route-api/route?point=16.46,107.59&point=16.47,107.60`,
+      );
+      const routeRes = await handleWeMapProxyGet(
+        routeReq,
+        ['route-api', 'route'],
+        {
+          token: specialToken,
+          fetchImpl: mockFetch,
+          apiLimiter: createRateLimiter({ limit: 10, windowMs: 60_000 }),
+        },
+      );
+      assert.equal(routeRes.status, 502);
+      const routeText = await routeRes.text();
+      assert.equal(routeText.includes(specialToken), false);
+      assert.equal(routeText.includes(encodeURIComponent(specialToken)), false);
+      assert.equal(
+        (JSON.parse(routeText) as { code: string }).code,
+        'WEMAP_REDACTION_FAILED',
+      );
+    };
+
+    await checkKeyLeak(specialToken);
+    await checkKeyLeak(encodeURIComponent(specialToken));
   });
 });

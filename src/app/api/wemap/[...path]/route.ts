@@ -6,6 +6,7 @@ import {
   getServerWeMapToken,
 } from '@/lib/wemap/server/proxyConfig';
 import {
+  containsSecret,
   extractClientIp,
   redactJsonSecrets,
   resolvePublicOrigin,
@@ -23,6 +24,7 @@ export interface WeMapProxyDeps {
   tileLimiter?: SlidingWindowRateLimiter;
   apiLimiter?: SlidingWindowRateLimiter;
   allowedOriginsEnv?: string;
+  trustForwardedHeaders?: boolean;
   timeoutMs?: number;
 }
 
@@ -107,12 +109,23 @@ export async function handleWeMapProxyGet(
   path: string[],
   deps?: WeMapProxyDeps,
 ): Promise<Response> {
+  // 0. Parse request URL up front before resolving origin / searchParams
+  let parsedUrl: URL;
+  try {
+    parsedUrl = new URL(req.url);
+  } catch {
+    return jsonError(400, 'INVALID_PATH', 'Invalid request URL.');
+  }
+
   // 1. Same-Origin protection
-  const publicOrigin = resolvePublicOrigin(req);
   const allowedOriginsEnv =
     deps?.allowedOriginsEnv !== undefined
       ? deps.allowedOriginsEnv
       : process.env.WEMAP_ALLOWED_ORIGINS;
+  const publicOrigin = resolvePublicOrigin(req, {
+    allowedOriginsEnv,
+    trustForwardedHeaders: deps?.trustForwardedHeaders,
+  });
   const originCheck = verifySameOriginRequest(
     req,
     publicOrigin,
@@ -128,14 +141,7 @@ export async function handleWeMapProxyGet(
   }
 
   // 2. Path & query allowlist validation
-  let searchParams: URLSearchParams;
-  try {
-    searchParams = new URL(req.url).searchParams;
-  } catch {
-    return jsonError(400, 'INVALID_PATH', 'Invalid request URL.');
-  }
-
-  const target = classifyAndValidateProxyPath(path, searchParams);
+  const target = classifyAndValidateProxyPath(path, parsedUrl.searchParams);
   if (!target.ok) {
     return jsonError(target.status, target.code, target.message);
   }
@@ -213,6 +219,7 @@ export async function handleWeMapProxyGet(
 
   // 6. Sanitized upstream error mapping (never echoes upstream body or URL)
   if (!upstream.ok) {
+    void upstream.body?.cancel().catch(() => {});
     switch (upstream.status) {
       case 404:
         return jsonError(
@@ -268,7 +275,7 @@ export async function handleWeMapProxyGet(
 
     const rewritten = rewriteWeMapJsonPayload(parsedJson, publicOrigin, token);
     const serialized = JSON.stringify(rewritten);
-    if (serialized.includes(token)) {
+    if (containsSecret(serialized, token)) {
       return jsonError(
         502,
         'WEMAP_REDACTION_FAILED',
@@ -281,7 +288,7 @@ export async function handleWeMapProxyGet(
       headers: {
         'Content-Type': 'application/json; charset=utf-8',
         'Cache-Control': target.cacheControl,
-        Vary: 'Origin',
+        Vary: 'Origin, X-Forwarded-Host',
         'X-Content-Type-Options': 'nosniff',
       },
     });
@@ -303,7 +310,7 @@ export async function handleWeMapProxyGet(
 
     const sanitized = redactJsonSecrets(parsedJson, token);
     const serialized = JSON.stringify(sanitized);
-    if (serialized.includes(token)) {
+    if (containsSecret(serialized, token)) {
       return jsonError(
         502,
         'WEMAP_REDACTION_FAILED',

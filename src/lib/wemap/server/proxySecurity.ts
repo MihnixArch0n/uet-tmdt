@@ -38,11 +38,34 @@ function parseAllowedOriginsEnv(allowedOriginsEnv?: string): string[] {
   return origins;
 }
 
+export interface ResolvePublicOriginOptions {
+  allowedOriginsEnv?: string;
+  trustForwardedHeaders?: boolean;
+}
+
 /**
  * Resolves the public origin for rewriting style/TileJSON URLs so WebWorkers
  * spawned from blob: URLs receive absolute same-origin proxy URLs.
+ *
+ * Only accepts `x-forwarded-proto` / `x-forwarded-host` when running behind a
+ * trusted proxy (Vercel by default, or explicit `trustForwardedHeaders`), when
+ * matching the request URL origin, or when explicitly listed in `WEMAP_ALLOWED_ORIGINS`.
  */
-export function resolvePublicOrigin(req: Request): string {
+export function resolvePublicOrigin(
+  req: Request,
+  options?: ResolvePublicOriginOptions,
+): string {
+  const requestUrl = new URL(req.url);
+  const requestOrigin = requestUrl.origin;
+  const rawHeaderHost = req.headers.get('host')?.trim();
+  const hostOrigin =
+    rawHeaderHost &&
+    FORWARDED_HOST_REGEX.test(rawHeaderHost) &&
+    (requestUrl.protocol === 'http:' || requestUrl.protocol === 'https:')
+      ? parseOriginHeader(`${requestUrl.protocol}//${rawHeaderHost}`)
+      : null;
+  const fallbackOrigin = hostOrigin ?? requestOrigin;
+
   const rawProto = req.headers.get('x-forwarded-proto')?.split(',')[0]?.trim().toLowerCase();
   const rawHost = req.headers.get('x-forwarded-host')?.split(',')[0]?.trim();
 
@@ -51,10 +74,25 @@ export function resolvePublicOrigin(req: Request): string {
     rawHost &&
     FORWARDED_HOST_REGEX.test(rawHost)
   ) {
-    return `${rawProto}://${rawHost}`;
+    const candidateOrigin = parseOriginHeader(`${rawProto}://${rawHost}`);
+    if (candidateOrigin) {
+      const trustForwarded =
+        options?.trustForwardedHeaders ?? process.env.VERCEL === '1';
+      const allowedOrigins = new Set(
+        parseAllowedOriginsEnv(options?.allowedOriginsEnv),
+      );
+      if (
+        trustForwarded ||
+        candidateOrigin === fallbackOrigin ||
+        candidateOrigin === requestOrigin ||
+        allowedOrigins.has(candidateOrigin)
+      ) {
+        return candidateOrigin;
+      }
+    }
   }
 
-  return new URL(req.url).origin;
+  return fallbackOrigin;
 }
 
 export interface SameOriginCheckResult {
@@ -118,6 +156,16 @@ export function verifySameOriginRequest(
     ok: false,
     reason: 'Missing valid same-origin Sec-Fetch-Site, Origin, or Referer header.',
   };
+}
+
+/**
+ * Checks whether a serialized payload contains the secret in raw or URL-encoded form.
+ */
+export function containsSecret(serialized: string, secret: string): boolean {
+  if (!secret) return false;
+  if (serialized.includes(secret)) return true;
+  const encoded = encodeURIComponent(secret);
+  return Boolean(encoded && encoded !== secret && serialized.includes(encoded));
 }
 
 /**

@@ -245,10 +245,6 @@ export function setWeMapProxyEnabled(enabled: boolean): void {
   weMapProxyEnabled = Boolean(enabled);
 }
 
-export function hasWeMapToken(): boolean {
-  return weMapProxyEnabled;
-}
-
 export async function fetchWeMapProxyStatus(options?: {
   fetchImpl?: typeof fetch;
   signal?: AbortSignal;

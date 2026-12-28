@@ -79,6 +79,8 @@ export function decodePolyline(
     } while (byte >= 0x20 && index < encoded.length);
     lat += result & 1 ? ~(result >> 1) : result >> 1;
 
+    if (index >= encoded.length) break;
+
     shift = 0;
     result = 0;
     do {

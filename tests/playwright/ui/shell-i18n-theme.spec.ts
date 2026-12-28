@@ -14,7 +14,7 @@ test.describe('Shell, i18n, theme, and WeMap fallback notice', () => {
     await expect(dashboard.provinceOverviewButton).toBeVisible();
     await expect(dashboard.provinceOverviewButton).toHaveAttribute('title', /Huế/i);
 
-    // Fallback notice pill visible when NEXT_PUBLIC_WEMAP_ACCESS_TOKEN is absent
+    // Fallback notice pill visible when server-side WEMAP_ACCESS_TOKEN is absent
     await expect(dashboard.fallbackNotice).toBeVisible({ timeout: 10_000 });
     const dismissBtn = dashboard.fallbackNotice.getByRole('button');
     await dismissBtn.click();

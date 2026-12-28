@@ -108,6 +108,7 @@ interface WeRoutingInternals {
   _fromInput?: HTMLInputElement | null;
   _suggestionsContainer?: HTMLElement | null;
   _debounceTimeout?: ReturnType<typeof setTimeout>;
+  geoCodingProvider?: GeocoderProvider;
   _option?: {
     language?: string;
     limit?: number;
@@ -593,6 +594,18 @@ export default function BaseMap() {
         fallbackTriggeredRef.current = true;
         useWeMapRef.current = false;
         setWeMapProxyEnabled(false);
+        const fallbackGeocoder = createHueRoutingGeocoderProvider(
+          useMapStore.getState().language,
+        );
+        if (routingRef.current) {
+          const fallbackRoutingInternals =
+            routingRef.current as unknown as WeRoutingInternals;
+          fallbackRoutingInternals.geoCodingProvider = fallbackGeocoder;
+          if (fallbackRoutingInternals._option) {
+            fallbackRoutingInternals._option.geoCodingProvider =
+              fallbackGeocoder;
+          }
+        }
         const currentOrigin = window.location.origin;
         const fallbackTheme = lastThemeRef.current ?? useMapStore.getState().theme;
         const fallbackStyle = resolveMapStyle(fallbackTheme, false, currentOrigin);
