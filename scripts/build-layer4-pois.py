@@ -47,6 +47,10 @@ DEFAULT_WARDS_PATH = REPO_ROOT / "public/data/wards.geojson"
 DEFAULT_WEB_SHARD_PATH = Path(
     "/home/hplab/nocow/proj_clones/web/data/layer4/web_logistics_retail.json"
 )
+DEFAULT_SPARSE_WARDS_SHARD_PATH = Path(
+    "/home/hplab/nocow/proj_clones/web/data/layer4/web_sparse_wards_enrichment.json"
+)
+DEFAULT_ROADS_PATH = REPO_ROOT / "public/data/roads.geojson"
 DEFAULT_LAYER6_CACHE_PATH = Path(
     "/home/hplab/nocow/proj_clones/web/data/layer6/geocode_cache.json"
 )
@@ -130,6 +134,8 @@ TOURISM_TAGS = {
     "hostel",
     "motel",
     "resort",
+    "chalet",
+    "camp_site",
     "attraction",
     "museum",
     "viewpoint",
@@ -150,6 +156,7 @@ HISTORIC_TAGS = {
 LEISURE_TOURISM_TAGS = {
     "water_park",
     "marina",
+    "resort",
 }
 
 EXCLUDED_NOISE_AMENITIES = {
@@ -1419,16 +1426,95 @@ class NominatimClient:
         return fallback
 
 
+# ── Road Vertex Spatial Index (Tier 5b Road-Snapped Fallback) ───────────────
+class RoadVertexIndex:
+    """Indexes verified vertices from public/data/roads.geojson inside each ward."""
+
+    def __init__(self, roads_path: Path, ward_index: WardIndex) -> None:
+        self.primary_by_ward: dict[str, list[tuple[float, float]]] = defaultdict(list)
+        self.alley_by_ward: dict[str, list[tuple[float, float]]] = defaultdict(list)
+        self.by_ward_and_name: dict[tuple[str, str], list[tuple[float, float]]] = defaultdict(list)
+        self.total_vertices = 0
+
+        if not roads_path.exists():
+            return
+
+        data = json.loads(roads_path.read_text(encoding="utf-8"))
+        for feat in data.get("features") or []:
+            geom = feat.get("geometry") or {}
+            if geom.get("type") != "LineString":
+                continue
+            coords = geom.get("coordinates") or []
+            if not coords:
+                continue
+            props = feat.get("properties") or {}
+            ward_code = str(props.get("wardCode") or "")
+            ward = ward_index.by_code.get(ward_code)
+            if ward is None:
+                continue
+            road_class = str(props.get("roadClass") or "")
+            road_name_key = normalize_key(str(props.get("name") or ""))
+
+            # Sample start, mid, end vertices along each segment to stay compact & evenly spread
+            n = len(coords)
+            sample_idxs = sorted({0, n // 2, n - 1})
+            for idx in sample_idxs:
+                pt = coords[idx]
+                if len(pt) < 2:
+                    continue
+                lon, lat = float(pt[0]), float(pt[1])
+                if not ward_index._inside_ward(lon, lat, ward):
+                    continue
+                if road_class in ("arterial", "street"):
+                    self.primary_by_ward[ward_code].append((lon, lat))
+                else:
+                    self.alley_by_ward[ward_code].append((lon, lat))
+                if road_name_key and len(road_name_key) >= 4:
+                    self.by_ward_and_name[(ward_code, road_name_key)].append((lon, lat))
+                self.total_vertices += 1
+
+        # Deduplicate & sort deterministically for byte-identical output
+        for store in (self.primary_by_ward, self.alley_by_ward):
+            for wc in list(store.keys()):
+                store[wc] = sorted(set(store[wc]))
+        for key in list(self.by_ward_and_name.keys()):
+            self.by_ward_and_name[key] = sorted(set(self.by_ward_and_name[key]))
+
+    def pick_vertex(
+        self,
+        ward_code: str,
+        seed: str,
+        old_commune_hint: str | None = None,
+    ) -> tuple[float, float] | None:
+        pool: list[tuple[float, float]] = []
+        if old_commune_hint:
+            hint_key = normalize_key(old_commune_hint)
+            if hint_key:
+                for (wc, rname), pts in self.by_ward_and_name.items():
+                    if wc == ward_code and hint_key in rname:
+                        pool.extend(pts)
+        if not pool:
+            pool = self.primary_by_ward.get(ward_code) or []
+        if not pool:
+            pool = self.alley_by_ward.get(ward_code) or []
+        if not pool:
+            return None
+        pool = sorted(set(pool))
+        idx_hash = int(hashlib.sha256(seed.encode("utf-8")).hexdigest()[:8], 16)
+        return pool[idx_hash % len(pool)]
+
+
 # ── Web Shard Integration (Multi-Tier Geocoding) ─────────────────────────────
 def process_web_shard(
-    web_path: Path,
+    web_records: list[dict[str, Any]],
     ward_index: WardIndex,
     osm_lookup: dict[str, Any],
     l6_addrs: dict[tuple[str, str], tuple[float, float, str]],
     l6_streets: dict[str, list[tuple[float, float, str]]],
     nominatim: NominatimClient,
+    road_index: RoadVertexIndex | None = None,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], dict[str, int]]:
-    records = json.loads(web_path.read_text(encoding="utf-8"))
+    records = web_records
     accepted: list[dict[str, Any]] = []
     rejected: list[dict[str, Any]] = []
     tier_counts = Counter()
@@ -1669,7 +1755,20 @@ def process_web_shard(
                         precision_score = 60
                         break
 
-        # ── Tier 5b: Post-2025 ward interior placement (strictly inside polygon) ──
+        # ── Tier 5b: Road-snapped placement along real roads.geojson vertices ──
+        if final_ward is None and hint_ward is not None and road_index is not None:
+            old_hint_raw = rec.get("oldCommuneHint")
+            old_hint = nfc(str(old_hint_raw)) if old_hint_raw else None
+            rv = road_index.pick_vertex(hint_ward["code"], seed, old_hint)
+            if rv is not None:
+                ox, oy = ward_index.deterministic_point_in_ward(
+                    hint_ward["code"], seed, rv[0], rv[1], radius_deg=0.00025
+                )
+                lon, lat, final_ward = ox, oy, hint_ward
+                tier = "tier5_road_snapped"
+                precision_score = 52
+
+        # ── Tier 5c: Post-2025 ward interior placement (strictly inside polygon) ──
         if final_ward is None and hint_ward is not None:
             ox, oy = ward_index.deterministic_point_in_ward(
                 hint_ward["code"], seed, None, None, radius_deg=0.0045
@@ -1914,7 +2013,9 @@ def build_geojson(final_items: list[dict[str, Any]]) -> dict[str, Any]:
 
 def write_data_sources_md(
     out_path: Path,
+    ward_index: WardIndex,
     osm_stats: dict[str, Any],
+    web_shard_stats: list[tuple[str, int]],
     web_raw_count: int,
     web_accepted_count: int,
     web_tiers: dict[str, int],
@@ -1929,10 +2030,14 @@ def write_data_sources_md(
     cat_counts = Counter(x["category"] for x in final_items)
     origin_counts = Counter(x["origin"] for x in final_items)
     ward_counts = Counter(x["wardCode"] for x in final_items)
-    ward_names = {x["wardCode"]: x["wardName"] for x in final_items}
     subcat_counts = Counter((x["category"], x["subCategory"]) for x in final_items)
     final_tier_counts = Counter(x["geoTier"] for x in final_items if x["origin"] != "osm")
     rej_reasons = Counter(r.get("reason", "unknown") for r in rejected)
+
+    shard_lines = [
+        f"   - `{name}` ({count:,} records)" for name, count in web_shard_stats
+    ]
+    covered_wards = sum(1 for w in ward_index.wards if ward_counts.get(w["code"], 0) > 0)
 
     lines = [
         "# Layer 4 Official POIs Dataset — Thành phố Huế (Code `\"46\"`)",
@@ -1944,11 +2049,13 @@ def write_data_sources_md(
         f"- **Output SHA-256:** `{geojson_sha256}`",
         "",
         "## Source Datasets",
-        "1. **Geofabrik Vietnam OSM PBF:** `/home/hplab/nocow/proj_clones/web/data/layer3-4/vietnam-261224.osm.pbf` (direct offline extraction via `pyosmium`, both nodes and way/area centroids)",
-        "2. **Web-Enriched Logistics / Retail / Healthcare Shard:** `/home/hplab/nocow/proj_clones/web/data/layer4/web_logistics_retail.json` (296 curated real active Huế POIs)",
-        "3. **Read-Only Reference Geocode Cache:** `/home/hplab/nocow/proj_clones/web/data/layer6/geocode_cache.json`",
-        "4. **Layer 4 Persistent Geocode Cache:** `/home/hplab/nocow/proj_clones/web/data/layer4/geocode_cache.json` (OSM Nominatim `<= 1 req/s`, `bounded=1`, Huế viewbox `107.03,16.74,108.19,15.99`)",
-        "5. **Canonical Ward Boundaries:** `/home/hplab/code/uet-tmdt/public/data/wards.geojson` (40 wards/communes)",
+        "1. **Geofabrik Vietnam OSM PBF:** `/home/hplab/nocow/proj_clones/web/data/layer3-4/vietnam-261224.osm.pbf` (direct offline extraction via `pyosmium`, nodes and way/area centroids; includes `chalet`, `camp_site`, `resort` tourism/leisure tags)",
+        "2. **Web & WeMap-Enriched Official Shards:**",
+        *shard_lines,
+        "3. **Road Network Reference (Tier 5b Road-Snapped Fallback):** `/home/hplab/code/uet-tmdt/public/data/roads.geojson`",
+        "4. **Read-Only Reference Geocode Cache:** `/home/hplab/nocow/proj_clones/web/data/layer6/geocode_cache.json`",
+        "5. **Layer 4 Persistent Geocode Cache:** `/home/hplab/nocow/proj_clones/web/data/layer4/geocode_cache.json` (OSM Nominatim `<= 1 req/s`, `bounded=1`, Huế viewbox `107.03,16.74,108.19,15.99`)",
+        "6. **Canonical Ward Boundaries:** `/home/hplab/code/uet-tmdt/public/data/wards.geojson` (40 wards/communes)",
         "",
         "## Pipeline Stage Accounting",
         "| Stage | Count |",
@@ -1959,9 +2066,9 @@ def write_data_sources_md(
         f"| Dropped outside Huế 40 wards (> 250m from boundary) | {osm_stats.get('dropped_outside_hue_wards', 0):,} |",
         f"| Edge-snapped OSM POIs (<= 250m into nearest ward) | {osm_stats.get('snapped_edge_osm', 0):,} |",
         f"| Valid named OSM POIs (pre-merge) | {osm_stats.get('named_osm_pois', 0):,} |",
-        f"| Web-enriched raw records (`web_logistics_retail.json`) | {web_raw_count:,} |",
-        f"| Web-enriched geocoded inside Huế | {web_accepted_count:,} |",
-        f"| Pre-dedup combined pool (OSM + web) | {osm_stats.get('named_osm_pois', 0) + web_accepted_count:,} |",
+        f"| Web/WeMap enriched raw records (all shards) | {web_raw_count:,} |",
+        f"| Web/WeMap enriched geocoded inside Huế | {web_accepted_count:,} |",
+        f"| Pre-dedup combined pool (OSM + web shards) | {osm_stats.get('named_osm_pois', 0) + web_accepted_count:,} |",
         f"| Spatial duplicates merged (<= 40m, same category + name/brand) | {dedup_merged:,} |",
         f"| Edge-snapped after 5-decimal rounding | {snapped_after_round:,} |",
         f"| Rejected records (`rejected_records.json`) | {len(rejected):,} |",
@@ -1988,7 +2095,7 @@ def write_data_sources_md(
 
     lines += [
         "",
-        "## Geocoding Tier Breakdown (`web_logistics_retail.json`)",
+        "## Geocoding Tier Breakdown (Web / WeMap Shards)",
         "| Geocoding Tier | Pre-Dedup Count | Final Retained |",
         "| :--- | ---: | ---: |",
     ]
@@ -2013,12 +2120,14 @@ def write_data_sources_md(
 
     lines += [
         "",
-        f"## Ward Coverage ({len(ward_counts)}/40 wards/communes)",
+        f"## Ward Coverage ({covered_wards}/{len(ward_index.wards)} wards/communes)",
         "| Ward Code | Ward Name | POI Count |",
         "| :--- | :--- | ---: |",
     ]
-    for code in sorted(ward_counts.keys()):
-        lines.append(f"| `{code}` | {ward_names[code]} | {ward_counts[code]:,} |")
+    for w in sorted(ward_index.wards, key=lambda x: x["code"]):
+        cnt = ward_counts.get(w["code"], 0)
+        warn = " *(empty)*" if cnt == 0 else ""
+        lines.append(f"| `{w['code']}` | {w['name']} | {cnt:,}{warn} |")
 
     if rej_reasons:
         lines += ["", "## Rejected Records Breakdown"]
@@ -2034,7 +2143,14 @@ def main() -> int:
     )
     parser.add_argument("--pbf", type=Path, default=DEFAULT_PBF_PATH)
     parser.add_argument("--wards", type=Path, default=DEFAULT_WARDS_PATH)
+    parser.add_argument("--roads", type=Path, default=DEFAULT_ROADS_PATH)
     parser.add_argument("--web-shard", type=Path, default=DEFAULT_WEB_SHARD_PATH)
+    parser.add_argument(
+        "--extra-web-shard",
+        type=Path,
+        default=DEFAULT_SPARSE_WARDS_SHARD_PATH,
+        help="Optional extra enrichment JSON shard (loaded automatically if present)",
+    )
     parser.add_argument("--layer6-cache", type=Path, default=DEFAULT_LAYER6_CACHE_PATH)
     parser.add_argument("--out-dir", type=Path, default=DEFAULT_LAYER4_DIR)
     parser.add_argument("--public-out", type=Path, default=DEFAULT_PUBLIC_OUT)
@@ -2070,18 +2186,32 @@ def main() -> int:
         max_requests=args.max_nominatim,
     )
 
+    road_index = RoadVertexIndex(args.roads, ward_index)
+    print(f"      Indexed {road_index.total_vertices:,} verified road vertices from {args.roads.name}")
+
+    shard_paths: list[Path] = [args.web_shard]
+    if args.extra_web_shard and args.extra_web_shard.exists():
+        shard_paths.append(args.extra_web_shard)
+
+    web_raw: list[dict[str, Any]] = []
+    web_shard_stats: list[tuple[str, int]] = []
+    for sp in shard_paths:
+        rows = json.loads(sp.read_text(encoding="utf-8"))
+        web_raw.extend(rows)
+        web_shard_stats.append((str(sp), len(rows)))
+
     print(
-        f"[3/6] Merging web shard ({args.web_shard}) "
+        f"[3/6] Merging {len(shard_paths)} web shard(s) ({len(web_raw):,} total records) "
         f"[offline={args.offline}, max_nominatim={args.max_nominatim}] ..."
     )
-    web_raw = json.loads(args.web_shard.read_text(encoding="utf-8"))
     web_accepted, rejected, web_tiers = process_web_shard(
-        args.web_shard,
+        web_raw,
         ward_index,
         osm_lookup,
         l6_addrs,
         l6_streets,
         nominatim,
+        road_index=road_index,
     )
     # Always persist cache file even if zero HTTP calls were made
     nominatim.save()
@@ -2131,7 +2261,9 @@ def main() -> int:
 
     write_data_sources_md(
         out_path=docs_path,
+        ward_index=ward_index,
         osm_stats=osm_stats,
+        web_shard_stats=web_shard_stats,
         web_raw_count=len(web_raw),
         web_accepted_count=len(web_accepted),
         web_tiers=web_tiers,

@@ -41,7 +41,7 @@ All data structures conform to `src/types/market.ts` and `src/types/boundaries.t
 | `public/data/province.geojson` | Layer 1: Outer province boundary (`code: "46"`) | `official` |
 | `public/data/wards.geojson` | Layer 2: 40 wards/communes (21 Wards, 19 Communes, simplified) | `official` |
 | `public/data/roads.geojson` | Layer 3: 9,600 OSM road segments (`arterial`: 1,226, `street`: 2,407, `alley`: 5,967; 6,309.28 km across 40/40 wards) | `official` |
-| `public/data/pois.geojson` | Layer 4: 1,715 POIs across 6 categories (`fnb`, `tourism_service`, `logistics`, `retail`, `education`, `healthcare`; OSM + web-enriched) | `official` |
+| `public/data/pois.geojson` | Layer 4: 2,139 POIs across 6 categories (`fnb`: 760, `tourism_service`: 421, `education`: 275, `logistics`: 271, `retail`: 247, `healthcare`: 165; 40/40 wards; OSM + web/WeMap-enriched) | `official` |
 | `public/data/ward_demographics.json` | Layer 5: 1 province aggregate + 40 ward records (NQ 1675/NQ-UBTVQH15 2025, pop `1,432,986`, area `4,947.14 km²` + GSO 2025 province gender/urbanization/income) | `official` |
 | `public/data/companies.geojson` | Layer 6: 500 official real Huế companies across 7 industries (unique `taxCode`, nullable `employeeBand`/`revenueBand`/`foundedYear`, enriched registry metadata) | `official` |
 | `public/data/search_index.json` | Local Fuse.js index covering `province`, `ward`, `company`, `poi`, `road` (deduplicated named roads, excluding generic unnamed segments) | Derived |
