@@ -195,6 +195,7 @@ export async function handleWeMapProxyGet(
     upstream = await fetchFn(upstreamUrl, {
       method: 'GET',
       headers: { Accept: acceptHeader },
+      redirect: 'error',
       signal,
     });
   } catch (err) {

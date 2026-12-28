@@ -7,7 +7,7 @@ import {
   toUIMessageStream,
   type ToolSet,
 } from 'ai';
-import { NextResponse } from 'next/server';
+import { connection, NextResponse } from 'next/server';
 import { buildFallbackReport } from '@/lib/ai/fallback';
 import {
   buildMockMetadata,
@@ -86,6 +86,7 @@ function buildFallbackJsonResponse(params: {
 }
 
 export async function GET() {
+  await connection();
   const mode = resolveAiMode(process.env.AI_MODE);
   return NextResponse.json(
     { mode },
