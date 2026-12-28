@@ -1,0 +1,33 @@
+# Environment files & secrets (never upload local .env / .env.local)
+.env*
+!.env.example
+*.pem
+
+# Dependencies, build & Vercel caches
+node_modules/
+.next/
+out/
+build/
+coverage/
+.vercel/
+*.tsbuildinfo
+__pycache__/
+.DS_Store
+
+# Local notes & internal docs
+tmp/
+AGENTS.md
+skills-lock.json
+
+# Agent & spec tooling
+.agents/
+.specify/
+specs/
+
+# Offline ETL scripts & test suites
+scripts/
+tests/
+playwright.config.ts
+playwright-report/
+test-results/
+blob-report/
