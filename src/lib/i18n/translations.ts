@@ -290,7 +290,7 @@ export const translations: Record<Language, TranslationDictionary> = {
     wemap: {
       fallbackBadge: 'CartoDB Fallback',
       fallbackNotice:
-        'Chưa cấu hình NEXT_PUBLIC_WEMAP_ACCESS_TOKEN. Bản đồ đang dùng nền CartoDB dự phòng và tìm kiếm cục bộ (0 lỗi 401).',
+        'Chưa cấu hình WEMAP_ACCESS_TOKEN trên máy chủ (hoặc proxy WeMap tạm gián đoạn). Bản đồ đang dùng nền CartoDB dự phòng và tìm kiếm cục bộ (0 lỗi 401).',
       liveBadge: 'WeMap Live',
       dismiss: 'Ẩn thông báo',
     },
@@ -614,7 +614,7 @@ export const translations: Record<Language, TranslationDictionary> = {
     wemap: {
       fallbackBadge: 'CartoDB Fallback',
       fallbackNotice:
-        'NEXT_PUBLIC_WEMAP_ACCESS_TOKEN is not set. Using CartoDB fallback basemap and local Fuse.js search (zero HTTP 401 errors).',
+        'Server-side WEMAP_ACCESS_TOKEN is not configured (or WeMap proxy is unavailable). Using CartoDB fallback basemap and local Fuse.js search (zero HTTP 401 errors).',
       liveBadge: 'WeMap Live',
       dismiss: 'Dismiss',
     },

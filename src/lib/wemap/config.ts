@@ -82,51 +82,88 @@ function mapNominatimItemToFeature(
   };
 }
 
-/**
- * Custom public OpenStreetMap Nominatim GeocoderProvider for tokenless mode.
- * Avoids `wemapgl.nominatim()`'s default authenticated `apis.wemap.asia` URL
- * and properly forwards `AbortSignal` to `fetch`.
- */
-export function createPublicNominatimProvider(
+function buildNominatimSearchParams(
+  query: string,
   language: LanguageCode,
-  options?: {
-    apiUrl?: string;
+  searchOpts: Parameters<GeocoderProvider['search']>[1],
+  stripAuthParams: boolean,
+): URLSearchParams {
+  const params = new URLSearchParams();
+  params.set('q', query);
+  params.set('format', 'jsonv2');
+  params.set('limit', String(searchOpts?.limit ?? 6));
+  params.set('countrycodes', searchOpts?.countries || 'vn');
+  params.set('accept-language', searchOpts?.language || language);
+  params.set('addressdetails', '1');
+  if (searchOpts?.viewbox) {
+    params.set('viewbox', searchOpts.viewbox);
+  }
+  if (searchOpts?.bounded !== undefined) {
+    params.set('bounded', String(searchOpts.bounded));
+  }
+  if (searchOpts?.params) {
+    for (const [key, val] of Object.entries(searchOpts.params)) {
+      if (val == null) continue;
+      if (stripAuthParams && (key === 'key' || key === 'access_token')) {
+        continue;
+      }
+      params.set(key, String(val));
+    }
+  }
+  return params;
+}
+
+function buildNominatimReverseParams(
+  coords: [number, number],
+  language: LanguageCode,
+  searchOpts: Parameters<GeocoderProvider['reverse']>[1],
+  stripAuthParams: boolean,
+): URLSearchParams {
+  const params = new URLSearchParams();
+  params.set('format', 'jsonv2');
+  params.set('lat', String(coords[1]));
+  params.set('lon', String(coords[0]));
+  params.set('zoom', '18');
+  params.set('addressdetails', '1');
+  params.set('accept-language', searchOpts?.language || language);
+  if (searchOpts?.params) {
+    for (const [key, val] of Object.entries(searchOpts.params)) {
+      if (val == null) continue;
+      if (stripAuthParams && (key === 'key' || key === 'access_token')) {
+        continue;
+      }
+      params.set(key, String(val));
+    }
+  }
+  return params;
+}
+
+function createNominatimGeocoderProvider(
+  language: LanguageCode,
+  config: {
+    baseUrl: string;
     fetchImpl?: typeof fetch;
+    errorLabel: string;
+    stripAuthParams: boolean;
   },
 ): GeocoderProvider {
-  const baseUrl = (options?.apiUrl ?? PUBLIC_NOMINATIM_BASE_URL).replace(/\/+$/, '');
-  const fetchFn = options?.fetchImpl ?? fetch;
+  const baseUrl = config.baseUrl.replace(/\/+$/, '');
+  const fetchFn = config.fetchImpl ?? fetch;
 
   return {
     async search(query, searchOpts, signal) {
-      const limit = searchOpts?.limit ?? 6;
-      const acceptLanguage = searchOpts?.language || language;
-      const countries = searchOpts?.countries || 'vn';
-      const url = new URL(`${baseUrl}/search`);
-      url.searchParams.set('q', query);
-      url.searchParams.set('format', 'jsonv2');
-      url.searchParams.set('limit', String(limit));
-      url.searchParams.set('countrycodes', countries);
-      url.searchParams.set('accept-language', acceptLanguage);
-      url.searchParams.set('addressdetails', '1');
-      if (searchOpts?.viewbox) {
-        url.searchParams.set('viewbox', searchOpts.viewbox);
-      }
-      if (searchOpts?.bounded !== undefined) {
-        url.searchParams.set('bounded', String(searchOpts.bounded));
-      }
-      if (searchOpts?.params) {
-        for (const [key, val] of Object.entries(searchOpts.params)) {
-          url.searchParams.set(key, String(val));
-        }
-      }
-
-      const res = await fetchFn(url.toString(), {
+      const params = buildNominatimSearchParams(
+        query,
+        language,
+        searchOpts,
+        config.stripAuthParams,
+      );
+      const res = await fetchFn(`${baseUrl}/search?${params.toString()}`, {
         headers: { Accept: 'application/json' },
         ...(signal ? { signal } : {}),
       });
       if (!res.ok) {
-        throw new Error(`Nominatim search failed with HTTP ${res.status}`);
+        throw new Error(`${config.errorLabel} search failed with HTTP ${res.status}`);
       }
 
       const data = (await res.json()) as unknown;
@@ -140,26 +177,20 @@ export function createPublicNominatimProvider(
     },
 
     async reverse(coords, searchOpts, signal) {
-      const acceptLanguage = searchOpts?.language || language;
-      const url = new URL(`${baseUrl}/reverse`);
-      url.searchParams.set('format', 'jsonv2');
-      url.searchParams.set('lat', String(coords[1]));
-      url.searchParams.set('lon', String(coords[0]));
-      url.searchParams.set('zoom', '18');
-      url.searchParams.set('addressdetails', '1');
-      url.searchParams.set('accept-language', acceptLanguage);
-      if (searchOpts?.params) {
-        for (const [key, val] of Object.entries(searchOpts.params)) {
-          url.searchParams.set(key, String(val));
-        }
-      }
-
-      const res = await fetchFn(url.toString(), {
+      const params = buildNominatimReverseParams(
+        coords,
+        language,
+        searchOpts,
+        config.stripAuthParams,
+      );
+      const res = await fetchFn(`${baseUrl}/reverse?${params.toString()}`, {
         headers: { Accept: 'application/json' },
         ...(signal ? { signal } : {}),
       });
       if (!res.ok) {
-        throw new Error(`Nominatim reverse geocode failed with HTTP ${res.status}`);
+        throw new Error(
+          `${config.errorLabel} reverse geocode failed with HTTP ${res.status}`,
+        );
       }
 
       const item = (await res.json()) as NominatimRawItem | null;
@@ -167,6 +198,26 @@ export function createPublicNominatimProvider(
       return mapNominatimItemToFeature(item, true);
     },
   };
+}
+
+/**
+ * Custom public OpenStreetMap Nominatim GeocoderProvider for tokenless mode.
+ * Avoids `wemapgl.nominatim()`'s default authenticated `apis.wemap.asia` URL
+ * and properly forwards `AbortSignal` to `fetch`.
+ */
+export function createPublicNominatimProvider(
+  language: LanguageCode,
+  options?: {
+    apiUrl?: string;
+    fetchImpl?: typeof fetch;
+  },
+): GeocoderProvider {
+  return createNominatimGeocoderProvider(language, {
+    baseUrl: options?.apiUrl ?? PUBLIC_NOMINATIM_BASE_URL,
+    fetchImpl: options?.fetchImpl,
+    errorLabel: 'Nominatim',
+    stripAuthParams: false,
+  });
 }
 
 export interface WeMapStyleItem {
@@ -177,10 +228,63 @@ export interface WeMapStyleItem {
   isDark?: boolean;
 }
 
+export const WEMAP_PROXY_STATUS_URL = '/api/wemap/status';
+export const WEMAP_PROXY_GEOCODE_BASE_URL = '/api/wemap/geocode-2';
 export const CARTO_LIGHT_STYLE_URL =
   'https://basemaps.cartocdn.com/gl/positron-gl-style/style.json';
 export const CARTO_DARK_STYLE_URL =
   'https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json';
+
+let weMapProxyEnabled = false;
+
+export function isWeMapProxyEnabled(): boolean {
+  return weMapProxyEnabled;
+}
+
+export function setWeMapProxyEnabled(enabled: boolean): void {
+  weMapProxyEnabled = Boolean(enabled);
+}
+
+export async function fetchWeMapProxyStatus(options?: {
+  fetchImpl?: typeof fetch;
+  signal?: AbortSignal;
+}): Promise<boolean> {
+  const fetchFn = options?.fetchImpl ?? fetch;
+  try {
+    const res = await fetchFn(WEMAP_PROXY_STATUS_URL, {
+      cache: 'no-store',
+      headers: { Accept: 'application/json' },
+      ...(options?.signal ? { signal: options.signal } : {}),
+    });
+    if (!res.ok) {
+      if (!options?.signal?.aborted) {
+        weMapProxyEnabled = false;
+      }
+      return false;
+    }
+    const data = (await res.json()) as { enabled?: unknown } | null;
+    const enabled = data?.enabled === true;
+    if (!options?.signal?.aborted) {
+      weMapProxyEnabled = enabled;
+    }
+    return enabled;
+  } catch {
+    if (!options?.signal?.aborted) {
+      weMapProxyEnabled = false;
+    }
+    return false;
+  }
+}
+
+export function getWeMapStyleUrl(styleId: string, origin?: string): string {
+  const resolvedOrigin =
+    origin !== undefined
+      ? origin.replace(/\/+$/, '')
+      : typeof window !== 'undefined' && window.location?.origin
+        ? window.location.origin.replace(/\/+$/, '')
+        : '';
+  return `${resolvedOrigin}/api/wemap/styles/${encodeURIComponent(styleId)}/style.json`;
+}
 
 function makeSvgThumb(
   bg: string,
@@ -209,52 +313,52 @@ function makeSvgThumb(
 }
 
 /**
- * 6 official WeMap GL JS styles using `wemap://` scheme.
+ * 6 official WeMap GL JS styles routed through the same-origin `/api/wemap/styles/*` proxy.
  * Uses inline SVG data-URI thumbnails so selector icons never 401/break offline.
  */
 export const WEMAP_STYLE_OPTIONS: WeMapStyleItem[] = [
   {
     id: 'osm-bright',
     name: 'OSM Bright',
-    url: 'wemap://osm-bright/style.json',
+    url: getWeMapStyleUrl('osm-bright'),
     thumb: makeSvgThumb('#f6f4ef', '#aad3df', '#cfe8c5', '#f59e0b', '#ffffff', 'Bright', '#1e293b'),
   },
   {
     id: 'carto',
     name: 'Carto',
-    url: 'wemap://carto/style.json',
+    url: getWeMapStyleUrl('carto'),
     thumb: makeSvgThumb('#f8fafc', '#cfe2f3', '#e2ece9', '#cbd5e1', '#e2e8f0', 'Carto', '#334155'),
   },
   {
     id: 'mapbox-bright',
     name: 'MBox Street',
-    url: 'wemap://mapbox-bright/style.json',
+    url: getWeMapStyleUrl('mapbox-bright'),
     thumb: makeSvgThumb('#eef2f6', '#9dc6e8', '#cde5b7', '#fb923c', '#ffffff', 'Street', '#0f172a'),
   },
   {
     id: 'tomtom',
     name: 'TomTom',
-    url: 'wemap://tomtom/style.json',
+    url: getWeMapStyleUrl('tomtom'),
     thumb: makeSvgThumb('#f3f5f2', '#95c9e3', '#c8e4b6', '#ef4444', '#fde68a', 'TomTom', '#1e293b'),
   },
   {
     id: 'tomtom-night',
     name: 'TomTom Dark',
-    url: 'wemap://tomtom-night/style.json',
+    url: getWeMapStyleUrl('tomtom-night'),
     thumb: makeSvgThumb('#1e2430', '#16324f', '#1d3a35', '#f59e0b', '#334155', 'Dark', '#f8fafc'),
     isDark: true,
   },
   {
     id: 'osm-liberty',
     name: 'Liberty',
-    url: 'wemap://osm-liberty/style.json',
+    url: getWeMapStyleUrl('osm-liberty'),
     thumb: makeSvgThumb('#f5f3ec', '#a2cde0', '#d5e6c3', '#e0a96d', '#ffffff', 'Liberty', '#1e293b'),
   },
 ];
 
 /**
  * Tokenless fallback styles powered by public CartoDB GL styles.
- * Guarantees zero `wemap://` or `apis.wemap.asia` HTTP 401 requests.
+ * Guarantees zero WeMap HTTP 401/503 requests.
  */
 export const FALLBACK_STYLE_OPTIONS: WeMapStyleItem[] = [
   {
@@ -272,37 +376,53 @@ export const FALLBACK_STYLE_OPTIONS: WeMapStyleItem[] = [
   },
 ];
 
-export function getWeMapAccessToken(): string {
-  return process.env.NEXT_PUBLIC_WEMAP_ACCESS_TOKEN?.trim() ?? '';
+/**
+ * Same-origin proxied WeMap Nominatim `jsonv2` geocoder provider (`/api/wemap/geocode-2`).
+ * Never appends `key=` or `access_token` query parameters.
+ */
+export function createProxiedWeMapGeocoderProvider(
+  language: LanguageCode,
+  options?: {
+    baseUrl?: string;
+    fetchImpl?: typeof fetch;
+  },
+): GeocoderProvider {
+  return createNominatimGeocoderProvider(language, {
+    baseUrl: options?.baseUrl ?? WEMAP_PROXY_GEOCODE_BASE_URL,
+    fetchImpl: options?.fetchImpl,
+    errorLabel: 'WeMap proxy',
+    stripAuthParams: true,
+  });
 }
 
-export function hasWeMapToken(): boolean {
-  return getWeMapAccessToken().length > 0;
-}
-
-export function getAvailableStyles(useWeMap: boolean = hasWeMapToken()): WeMapStyleItem[] {
-  return useWeMap ? WEMAP_STYLE_OPTIONS : FALLBACK_STYLE_OPTIONS;
+export function getAvailableStyles(
+  useWeMap: boolean = isWeMapProxyEnabled(),
+  origin?: string,
+): WeMapStyleItem[] {
+  if (!useWeMap) return FALLBACK_STYLE_OPTIONS;
+  return WEMAP_STYLE_OPTIONS.map((style) => ({
+    ...style,
+    url: getWeMapStyleUrl(style.id, origin),
+  }));
 }
 
 export function resolveMapStyle(
   theme: ThemeMode,
-  useWeMap: boolean = hasWeMapToken(),
+  useWeMap: boolean = isWeMapProxyEnabled(),
+  origin?: string,
 ): WeMapStyleItem {
   if (useWeMap) {
+    const styles = getAvailableStyles(true, origin);
     const id = theme === 'dark' ? 'tomtom-night' : 'osm-bright';
-    return WEMAP_STYLE_OPTIONS.find((s) => s.id === id) ?? WEMAP_STYLE_OPTIONS[0];
+    return styles.find((s) => s.id === id) ?? styles[0];
   }
   const id = theme === 'dark' ? 'carto-dark' : 'carto-light';
   return FALLBACK_STYLE_OPTIONS.find((s) => s.id === id) ?? FALLBACK_STYLE_OPTIONS[0];
 }
 
 export function createGeocoderProvider(language: LanguageCode): GeocoderProvider {
-  const token = getWeMapAccessToken();
-  if (token) {
-    return wemapgl.weGeoCoderProvider({
-      version: 2,
-      apiKey: token,
-    });
+  if (isWeMapProxyEnabled()) {
+    return createProxiedWeMapGeocoderProvider(language);
   }
   return createPublicNominatimProvider(language);
 }
@@ -549,7 +669,7 @@ export function createBoundedHueGeocoderProvider(
   const fallbackProvider =
     options?.fallbackProvider !== undefined
       ? options.fallbackProvider
-      : !innerProvider && hasWeMapToken()
+      : !innerProvider && isWeMapProxyEnabled()
         ? createPublicNominatimProvider(language)
         : null;
   const checkInProvince = options?.isInProvince ?? defaultIsPointInHueProvince;

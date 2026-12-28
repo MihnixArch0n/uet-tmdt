@@ -70,6 +70,7 @@ export default defineConfig({
     url: BASE_URL,
     env: {
       AI_MODE: 'mock',
+      WEMAP_ACCESS_TOKEN: '',
     },
     reuseExistingServer: !process.env.CI,
     timeout: 180_000,

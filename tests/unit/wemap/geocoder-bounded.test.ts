@@ -1,4 +1,4 @@
-import { describe, it } from 'node:test';
+import { describe, it, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { ACTIVE_PROVINCE } from '@/config/province';
 import {
@@ -6,7 +6,10 @@ import {
   createHueRoutingGeocoderProvider,
   formatGeocoderLabel,
   isPointInProvinceBbox,
+  PUBLIC_NOMINATIM_BASE_URL,
   searchHueExternalPlaces,
+  setWeMapProxyEnabled,
+  WEMAP_PROXY_GEOCODE_BASE_URL,
   type GeocoderFeature,
   type GeocoderProvider,
 } from '@/lib/wemap/config';
@@ -375,5 +378,47 @@ describe('wemap/config.ts — bounded Huế geocoder helpers', () => {
     assert.equal(results[1].id, 'local-company-comp-1');
     assert.equal(results[2].id, 'ext-new');
     assert.equal(results[0].place_name, 'Chợ Đông Ba — Phường Phú Xuân · retail');
+  });
+
+  const originalFetch = globalThis.fetch;
+  afterEach(() => {
+    setWeMapProxyEnabled(false);
+    globalThis.fetch = originalFetch;
+  });
+
+  it('createBoundedHueGeocoderProvider automatically falls back to public Nominatim when proxy is enabled and fails', async () => {
+    const calledUrls: string[] = [];
+    globalThis.fetch = (async (input) => {
+      const url = String(input);
+      calledUrls.push(url);
+      if (url.startsWith(WEMAP_PROXY_GEOCODE_BASE_URL)) {
+        return new Response('proxy down', { status: 503 });
+      }
+      return new Response(
+        JSON.stringify([
+          {
+            place_id: 901,
+            name: 'Cầu Trường Tiền',
+            display_name: 'Cầu Trường Tiền, Phú Hội, Thành phố Huế, Việt Nam',
+            lat: '16.4694',
+            lon: '107.5892',
+            type: 'attraction',
+          },
+        ]),
+        { status: 200 },
+      );
+    }) as typeof fetch;
+
+    setWeMapProxyEnabled(true);
+    const bounded = createBoundedHueGeocoderProvider('vi', undefined, {
+      isInProvince: () => true,
+    });
+    const hits = await bounded.search('Cầu Trường Tiền', { limit: 5 });
+
+    assert.equal(hits.length, 1);
+    assert.equal(hits[0].engine, 'nominatim');
+    assert.ok(calledUrls.some((u) => u.startsWith(`${WEMAP_PROXY_GEOCODE_BASE_URL}/search?`)));
+    assert.ok(calledUrls.some((u) => u.startsWith(`${PUBLIC_NOMINATIM_BASE_URL}/search?`)));
+    assert.ok(calledUrls.every((u) => !u.includes('key=') && !u.includes('apis.wemap.asia')));
   });
 });

@@ -1,18 +1,15 @@
 <!--
 Sync Impact Report
-- Version: 3.0.0 -> 3.0.1 (PATCH)
-- Target province update: switched active province from Thành phố Quảng Ninh (`"22"`, 54 wards) to Thành phố Huế (`"46"`, 40 wards/communes: 21 Wards, 19 Communes) with official GSO 2025 preliminary province demographic anchor (`dataSource: 'official'`).
-- Previous Sync Impact (2.2.0 -> 3.0.0):
+- Version: 3.0.1 -> 3.1.0 (MINOR)
 - Modified principles:
-  - I. Static-First & Zero-Backend GIS Architecture (aligned with single-province 6-layer static assets under `public/data/` and enhanced 3-Concentric-Ring scoring using wards, companies, POIs, and roads)
-  - II. SSR Safety & WebGL Isolation (migrated from MapLibre GL/`react-map-gl` to WeMap GL JS SDK `wemap-gl-js`, added `style.load` re-hydration and graceful tokenless fallback with zero HTTP 401 errors)
-  - III. Strict Schema Contracts & Single Source of Truth (replaced 4-layer 35-record national model with single-province 6-layer Market Research model + `search_index.json`, configured via `src/config/province.ts`, with explicit `dataSource: 'official' | 'mock'` tagging on every feature/record)
-  - IV. Atomic State Management & 60fps Performance (updated store contract references for 6-layer visibility, `SelectedEntity` discriminated union, and zero EBI/Compare/Country drill-down state)
-  - V. Grounded AI Decision Advisory (AI consultant grounded in all 6 Market Research layers—province/ward boundaries, roads, POIs, ward population, companies—and the updated 3-Concentric-Ring site score)
-  - VI. Single-Province 6-Layer Model, Sovereignty & Data Integrity (replaced 3-tier national drill-down model with reusable single-province architecture focused on wards/communes/special zones, preserving territorial sovereignty, explicit `dataSource: 'official' | 'mock'` tagging, and `null` safety)
+  - II. SSR Safety, WebGL Isolation & WeMap Graceful Fallback (forbid `NEXT_PUBLIC_WEMAP_ACCESS_TOKEN` and client-side WeMap secrets; mandate server-only `WEMAP_ACCESS_TOKEN` behind hardened same-origin proxy `/api/wemap/*` with runtime `/api/wemap/status` detection and zero HTTP 401/503 fallback)
 - Updated sections:
-  - Technology Stack & Architectural Constraints (WeMap GL JS SDK, `WeStyleSelector`, `WeGeocoder`, fallback basemap, updated 3-Concentric-Ring Scoring Standard including `businessDensity` and `roadLengthKm`)
-  - Development Workflow & Quality Gates (`tsx --test "tests/unit/**/*.test.ts"`, 6-layer parity checks, polygon containment checks, tokenless fallback checks)
+  - Technology Stack & Architectural Constraints item 2 (replaced client-side token / `wemap://` / direct API key config with server-only `WEMAP_ACCESS_TOKEN`, `/api/wemap/*` proxy, and `/api/wemap/status` zero-401/503 fallback)
+  - Development Workflow & Quality Gates item 3 (updated tokenless fallback check to zero HTTP 401/503 errors)
+- Previous Sync Impact (3.0.0 -> 3.0.1):
+  - Target province update: switched active province from Thành phố Quảng Ninh (`"22"`, 54 wards) to Thành phố Huế (`"46"`, 40 wards/communes: 21 Wards, 19 Communes) with official GSO 2025 preliminary province demographic anchor (`dataSource: 'official'`).
+- Previous Sync Impact (2.2.0 -> 3.0.0):
+  - Migrated to single-province 6-layer Market Research model + `search_index.json`, WeMap GL JS SDK (`wemap-gl-js`), `style.load` re-hydration, `dataSource: 'official' | 'mock'` tagging, and 3-Concentric-Ring site scoring with `businessDensity` and `roadLengthKm`.
 - Follow-up TODOs: None
 -->
 
@@ -30,9 +27,9 @@ WeMap GL JS (`wemap-gl-js`) and any browser-only APIs (`window`, `document`, Web
 
 When `WeStyleSelector` or theme changes invoke `map.setStyle(...)`, all custom 6-layer sources, layers, event bindings, and interactive site-selection overlays MUST cleanly re-hydrate on the `style.load` event without duplicate layer errors or visual dropouts.
 
-When `NEXT_PUBLIC_WEMAP_ACCESS_TOKEN` is absent or empty, the map engine MUST gracefully fall back to a public tokenless vector basemap style (e.g., CartoDB Positron / Dark Matter GL style), bypass `weGeoCoderProvider` HTTP calls to authenticated WeMap endpoints, and surface an unobtrusive fallback notice so the app runs cleanly with **zero HTTP 401 console/network errors**.
+`NEXT_PUBLIC_WEMAP_ACCESS_TOKEN` and any client-side WeMap secrets are strictly FORBIDDEN. The WeMap credential MUST reside exclusively in the server-only environment variable `WEMAP_ACCESS_TOKEN` and MUST only be injected behind the hardened same-origin proxy (`/api/wemap/*`). Client code MUST determine availability at runtime via `/api/wemap/status`. When `WEMAP_ACCESS_TOKEN` is absent or empty (or proxy mode is disabled), the map engine MUST gracefully fall back to a public tokenless vector basemap style (e.g., CartoDB Positron / Dark Matter GL style), bypass authenticated WeMap proxy endpoints, and surface an unobtrusive fallback notice so the app runs cleanly with **zero HTTP 401/503 console/network errors**.
 
-*Rationale: Next.js 16 App Router renders components on the server by default where WebGL fails; WeMap style switches wipe runtime sources/layers; and authenticated WeMap tiles/APIs return HTTP 401 without a token, breaking local dev and CI preview environments.*
+*Rationale: Next.js 16 App Router renders components on the server by default where WebGL fails; WeMap style switches wipe runtime sources/layers; `NEXT_PUBLIC_*` tokens leak secrets into client bundles; and unauthenticated or misconfigured WeMap requests return HTTP 401/503, breaking local dev and CI preview environments.*
 
 ### III. Strict Schema Contracts, Reusable Single-Province Config & `dataSource` Tagging
 All 6 data layers and the local search index MUST strictly adhere to TypeScript interfaces declared in `src/types/market.ts` and `src/types/boundaries.ts`:
@@ -69,8 +66,8 @@ Boundary geometries MUST faithfully follow Vietnam's official **01/07/2025 admin
 
 1. **Framework & Language:** Next.js 16 (App Router, Turbopack), React 19, TypeScript with strict type-checking enabled. Route handlers and dynamic params MUST handle asynchronous resolution.
 2. **Interactive Mapping:** WeMap GL JS SDK (`wemap-gl-js`) wrapped via a custom SSR-safe React controller (no `react-map-gl` or `maplibre-gl` runtime dependency), with built-in controls (`NavigationControl`, `FullscreenControl`, `ScaleControl`, `WeStyleSelector`, `WeGeocoder`).
-   - With `NEXT_PUBLIC_WEMAP_ACCESS_TOKEN`: WeMap vector styles (`wemap://osm-bright/style.json`, dark/satellite variants if available) and `weGeoCoderProvider({ version: 2, apiKey })`.
-   - Without token: Public CartoDB Positron / Dark Matter GL vector fallback styles and local `search_index.json` (plus optional `nominatim` fallback), producing zero HTTP 401 errors.
+   - With server-only `WEMAP_ACCESS_TOKEN` configured (detected at runtime via `/api/wemap/status`): WeMap vector styles and geocoding routed through the hardened same-origin proxy (`/api/wemap/*`). Client-side `NEXT_PUBLIC_WEMAP_ACCESS_TOKEN` and direct browser requests carrying WeMap secrets are forbidden.
+   - Without token: Public CartoDB Positron / Dark Matter GL vector fallback styles and local `search_index.json` (plus optional `nominatim` fallback), producing zero HTTP 401/503 errors.
 3. **Styling & Design System:** Tailwind CSS v4 (`@theme inline`), shadcn/ui accessible component primitives, Lucide React icons, and Recharts for statistical visualizers (ward age distribution, gender ratio, POI category mix, company industry & employee band breakdowns).
 4. **Spatial & Search Tooling:** `@turf/turf` for client-side 3-Concentric-Ring (`0–1km`, `1–2km`, `2–3km`) spatial scoring, road clipping, and containment checks; `fuse.js` over geometry-free `search_index.json` for Vietnamese accented/unaccented instant search across all 5 entity types (`province | ward | road | poi | company`); Vercel AI SDK for Gemini integration.
 5. **3-Concentric-Ring Scoring Standard (6-Layer Market Research):**
@@ -93,7 +90,7 @@ Boundary geometries MUST faithfully follow Vietnam's official **01/07/2025 admin
    - `pnpm run test`: `tsx --test "tests/unit/**/*.test.ts"` passes all unit tests for loaders, filters, scoring, camera helpers, and data contracts.
    - `pnpm run build`: Strict TypeScript type-check and successful Next.js production build.
    - **6-Layer Data Contract Validation:** `province.geojson` (1 feature), `wards.geojson` (40 features for Thành phố Huế), `ward_demographics.json` (1 official GSO 2025 province aggregate + 40 ward records matching 1:1), 100% of POIs & companies inside their assigned simplified ward polygon, valid GeoJSON geometries, explicit `dataSource: 'official' | 'mock'` on every record/feature, and local `search_index.json` parity.
-3. **Runtime Verification:** Verify both tokenless fallback mode (zero HTTP 401 errors) and WeMap `style.load` re-hydration, all 6 layer toggles, `DetailDrawer` inspection for all 5 entity types (`province | ward | company | poi | road`), multi-criteria filters, 3-Concentric-Ring scoring, and AI Consultant modal.
+3. **Runtime Verification:** Verify both tokenless fallback mode (zero HTTP 401/503 errors) and WeMap `style.load` re-hydration, all 6 layer toggles, `DetailDrawer` inspection for all 5 entity types (`province | ward | company | poi | road`), multi-criteria filters, 3-Concentric-Ring scoring, and AI Consultant modal.
 
 ## Governance
 
@@ -105,4 +102,4 @@ Boundary geometries MUST faithfully follow Vietnam's official **01/07/2025 admin
    - **PATCH:** Formatting, clarifications, typo fixes, or non-semantic wording enhancements.
 4. **Compliance Review:** All pull requests and code modifications MUST be audited against the core principles outlined herein. Violations of SSR safety, `style.load` re-hydration, tokenless zero-401 fallback, atomic state selectors, `dataSource` tagging, or data contracts MUST block merge approval.
 
-**Version**: 3.0.1 | **Ratified**: 2026-11-24 | **Last Amended**: 2026-12-26
+**Version**: 3.1.0 | **Ratified**: 2026-11-24 | **Last Amended**: 2026-12-29

@@ -17,7 +17,7 @@ This application is a **Digital Map GIS Platform** built on **WeMap GL JS (`wema
 
 ### Key Capabilities:
 1. **Interactive Digital Mapping (WeMap GL JS):** Single-province 6-layer WebGL canvas with `WeGeocoder`, `WeStyleSelector`, `NavigationControl`, `FullscreenControl`, and `ScaleControl`. All 6 layers toggle independently and automatically re-hydrate across basemap style switches (`style.load`).
-2. **Tokenless Fallback Safety:** When `NEXT_PUBLIC_WEMAP_ACCESS_TOKEN` is unset, the app automatically switches to CartoDB GL styles (`Positron Light` / `Dark Matter`), `wemapgl.nominatim`, and inline SVG thumbnails — guaranteeing **zero HTTP 401 errors** and displaying a dismissible fallback notice.
+2. **Server-Side Token Proxy & Fallback Safety:** The WeMap credential lives strictly in the server-only env var `WEMAP_ACCESS_TOKEN` (never exposed to client bundles) and is injected server-side by the hardened same-origin proxy (`/api/wemap/[...path]`), with runtime availability reported by `/api/wemap/status`. When `WEMAP_ACCESS_TOKEN` is unset, the app automatically switches to CartoDB GL styles (`Positron Light` / `Dark Matter`), `wemapgl.nominatim`, and inline SVG thumbnails — guaranteeing **zero HTTP 401/503 errors** and displaying a dismissible fallback notice.
 3. **Multi-layer Data Visualization & Filtering:** Independent visibility toggles, live feature counts, 2D Choropleth / 3D Extrusion for ward population & density, clustered POI and company markers, and multi-criteria filtering across all 6 layers.
 4. **3-Concentric-Ring Spatial Decision Support:** Client-side Turf.js buffer analysis (0–1 km, 1–2 km, 2–3 km) calculating area-overlap population, company density, road length & segments, logistics access, and retail competition with `< 5,000` population exclusion (`Score = 0`).
 5. **AI Strategic Consultant:** Grounded strategic reports and follow-up Q&A over all 6 layers via `/api/analyze` (supports `AI_MODE=mock` for zero-token local testing and `AI_MODE=live` with Gemini).
@@ -117,7 +117,11 @@ uet-tmdt/
 ├── specs/007-wemap-market-research/ # SDD spec, plan, data-model, contracts, tasks
 ├── src/
 │   ├── app/
-│   │   ├── api/analyze/route.ts    # AI Strategic Consultant endpoint (mock / live)
+│   │   ├── api/
+│   │   │   ├── analyze/route.ts    # AI Strategic Consultant endpoint (mock / live)
+│   │   │   └── wemap/
+│   │   │       ├── status/route.ts # Runtime WeMap proxy availability endpoint
+│   │   │       └── [...path]/route.ts # Hardened same-origin WeMap token proxy
 │   │   ├── globals.css
 │   │   ├── layout.tsx
 │   │   └── page.tsx
@@ -135,7 +139,9 @@ uet-tmdt/
 │   ├── lib/
 │   │   ├── ai/                     # Schema, context, prompts, fallback, mock, rateLimit
 │   │   ├── i18n/                   # VI/EN translations & category metadata
-│   │   ├── wemap/config.ts         # Token detection, styles, geocoder provider
+│   │   ├── wemap/
+│   │   │   ├── config.ts           # Runtime status detection, styles, geocoder provider
+│   │   │   └── server/             # Server-only token config & proxy security helpers
 │   │   ├── boundaries.ts           # Fuse.js search & ward lookup helpers
 │   │   ├── camera.ts               # Drawer-aware WeMap camera helpers
 │   │   ├── marketData.ts           # Cached loaders, filters & summary aggregators
