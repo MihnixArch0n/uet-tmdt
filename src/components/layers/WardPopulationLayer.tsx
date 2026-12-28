@@ -124,7 +124,6 @@ export function WardPopulationLayer() {
   const selectedEntity = useMapStore((s) => s.selectedEntity);
   const isSiteSelectionActive = useMapStore((s) => s.isSiteSelectionActive);
   const setSelectedEntity = useMapStore((s) => s.setSelectedEntity);
-  const fitBounds = useMapStore((s) => s.fitBounds);
   const setLayerCount = useMapStore((s) => s.setLayerCount);
 
   const [wards, setWards] = useState<WardBoundaryCollection | null>(null);
@@ -467,23 +466,6 @@ export function WardPopulationLayer() {
           unitType: props.unitType as WardUnitType | undefined,
           areaKm2: typeof props.areaKm2 === 'number' ? props.areaKm2 : null,
         });
-
-        let bbox: [number, number, number, number] | null = null;
-        if (Array.isArray(props.bbox) && props.bbox.length === 4) {
-          bbox = props.bbox as [number, number, number, number];
-        } else if (typeof props.bbox === 'string') {
-          try {
-            const parsed = JSON.parse(props.bbox);
-            if (Array.isArray(parsed) && parsed.length === 4) {
-              bbox = parsed as [number, number, number, number];
-            }
-          } catch {
-            // ignore
-          }
-        }
-        if (bbox) {
-          fitBounds(bbox, { duration: 750 });
-        }
       };
 
       map.on('mousemove', activeLayerId, onMouseMove);
@@ -511,7 +493,6 @@ export function WardPopulationLayer() {
       renderMode,
       metricMode,
       setSelectedEntity,
-      fitBounds,
     ],
   );
 

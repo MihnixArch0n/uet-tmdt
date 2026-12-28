@@ -148,6 +148,7 @@ export interface TranslationDictionary {
     };
     actions: {
       filterByWard: string;
+      zoomToWard: string;
       zoomToEntity: string;
       askAi: string;
       routeHere: string;
@@ -438,6 +439,7 @@ export const translations: Record<Language, TranslationDictionary> = {
       },
       actions: {
         filterByWard: 'Lọc dữ liệu trong phường/xã này',
+        zoomToWard: 'Phóng tới xã/phường',
         zoomToEntity: 'Phóng tới vị trí',
         askAi: 'Phân tích bằng AI',
         routeHere: 'Chỉ đường tới đây',
@@ -762,6 +764,7 @@ export const translations: Record<Language, TranslationDictionary> = {
       },
       actions: {
         filterByWard: 'Filter by this ward',
+        zoomToWard: 'Zoom to ward',
         zoomToEntity: 'Zoom to location',
         askAi: 'Ask AI Consultant',
         routeHere: 'Route here',

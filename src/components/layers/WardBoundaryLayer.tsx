@@ -92,7 +92,6 @@ export function WardBoundaryLayer() {
   const selectedEntity = useMapStore((s) => s.selectedEntity);
   const showWardPopulation = useMapStore((s) => s.layers.wardPopulation);
   const setSelectedEntity = useMapStore((s) => s.setSelectedEntity);
-  const fitBounds = useMapStore((s) => s.fitBounds);
   const setLayerCount = useMapStore((s) => s.setLayerCount);
 
   const [rawWards, setRawWards] = useState<WardBoundaryCollection | null>(null);
@@ -348,24 +347,6 @@ export function WardBoundaryLayer() {
           ...(unitType ? { unitType } : {}),
           areaKm2,
         });
-
-        // Parse bbox safely (WeMap serializes nested arrays as JSON strings in queryRenderedFeatures)
-        let bbox: [number, number, number, number] | null = null;
-        if (Array.isArray(props.bbox) && props.bbox.length === 4) {
-          bbox = props.bbox as [number, number, number, number];
-        } else if (typeof props.bbox === 'string') {
-          try {
-            const parsed = JSON.parse(props.bbox);
-            if (Array.isArray(parsed) && parsed.length === 4) {
-              bbox = parsed as [number, number, number, number];
-            }
-          } catch {
-            // ignore
-          }
-        }
-        if (bbox) {
-          fitBounds(bbox, { duration: 750 });
-        }
       };
 
       map.on('mousemove', FILL_LAYER_ID, onMouseMove);
@@ -389,7 +370,7 @@ export function WardBoundaryLayer() {
         safeRemoveSource(map, SOURCE_ID);
       };
     },
-    [indexedWards, setSelectedEntity, fitBounds],
+    [indexedWards, setSelectedEntity],
   );
 
   return null;

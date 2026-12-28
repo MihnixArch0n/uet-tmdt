@@ -11,6 +11,7 @@ import {
   Landmark,
   Loader2,
   MapPin,
+  Navigation,
   RotateCcw,
   Route,
   Sparkles,
@@ -181,6 +182,15 @@ export function DetailDrawer() {
       unitType: wf.properties.unitType,
       areaKm2: wf.properties.areaKm2,
     });
+    if (wf.properties.bbox) fitBounds(wf.properties.bbox, { duration: 850 });
+    else if (wf.properties.center) flyTo(wf.properties.center, 12.6);
+  };
+
+  const handleZoomToWard = async (wardCode: string) => {
+    const loaded = datasets ?? (await loadAllMarketDatasets());
+    if (!datasets) setDatasets(loaded);
+    const wf = loaded.wards.features.find((w) => w.properties.code === wardCode);
+    if (!wf) return;
     if (wf.properties.bbox) fitBounds(wf.properties.bbox, { duration: 850 });
     else if (wf.properties.center) flyTo(wf.properties.center, 12.6);
   };
@@ -444,14 +454,27 @@ export function DetailDrawer() {
               )}
             </div>
 
-            <button
-              type="button"
-              onClick={() => setFilters({ wardCode: wardSummary.code })}
-              className="w-full h-9 px-3 rounded-xl border border-indigo-200 dark:border-indigo-800/80 bg-indigo-50/70 dark:bg-indigo-950/40 hover:bg-indigo-100/80 dark:hover:bg-indigo-950/70 text-indigo-700 dark:text-indigo-300 text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-            >
-              <Filter className="w-3.5 h-3.5" />
-              <span>{t.drawer.actions.filterByWard}</span>
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setFilters({ wardCode: wardSummary.code })}
+                title={t.drawer.actions.filterByWard}
+                className="flex-1 min-w-0 h-9 px-3 rounded-xl border border-indigo-200 dark:border-indigo-800/80 bg-indigo-50/70 dark:bg-indigo-950/40 hover:bg-indigo-100/80 dark:hover:bg-indigo-950/70 text-indigo-700 dark:text-indigo-300 text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+              >
+                <Filter className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate">{t.drawer.actions.filterByWard}</span>
+              </button>
+              <button
+                type="button"
+                data-testid="ward-zoom-btn"
+                onClick={() => void handleZoomToWard(wardSummary.code)}
+                title={t.drawer.actions.zoomToWard}
+                className="shrink-0 h-9 px-3 rounded-xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-700 text-zinc-700 dark:text-zinc-200 text-xs font-medium flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+              >
+                <Navigation className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
+                <span>{t.drawer.actions.zoomToWard}</span>
+              </button>
+            </div>
 
             {/* Local Road Network Summary */}
             <div className="rounded-xl border border-zinc-200/80 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-900/60 p-3 space-y-2">

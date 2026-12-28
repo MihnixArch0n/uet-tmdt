@@ -135,7 +135,6 @@ export function RoadNetworkLayer() {
   const selectedEntity = useMapStore((s) => s.selectedEntity);
   const isSiteSelectionActive = useMapStore((s) => s.isSiteSelectionActive);
   const setSelectedEntity = useMapStore((s) => s.setSelectedEntity);
-  const flyTo = useMapStore((s) => s.flyTo);
   const setLayerCount = useMapStore((s) => s.setLayerCount);
 
   const [rawRoads, setRawRoads] = useState<RoadCollection | null>(null);
@@ -446,7 +445,6 @@ export function RoadNetworkLayer() {
           properties: roadProps,
           center,
         });
-        flyTo(center, Math.max(map.getZoom(), 13.5), { duration: 700 });
       };
 
       INTERACTIVE_ROAD_LAYERS.forEach((layerId) => {
@@ -475,7 +473,7 @@ export function RoadNetworkLayer() {
         safeRemoveSource(map, SOURCE_ID);
       };
     },
-    [filteredRoads, setSelectedEntity, flyTo],
+    [filteredRoads, setSelectedEntity],
   );
 
   return null;
