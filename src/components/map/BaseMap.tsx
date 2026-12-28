@@ -15,10 +15,11 @@ import { loadSiteScoringDatasets } from '@/lib/siteDataCache';
 import { evaluateSiteAtCoordinates } from '@/lib/siteEvaluation';
 import {
   createHueRoutingGeocoderProvider,
+  fetchWeMapProxyStatus,
   getAvailableStyles,
-  getWeMapAccessToken,
-  hasWeMapToken,
+  getWeMapStyleUrl,
   resolveMapStyle,
+  setWeMapProxyEnabled,
   type GeocoderFeature,
   type GeocoderProvider,
 } from '@/lib/wemap/config';
@@ -211,7 +212,7 @@ export default function BaseMap() {
   const styleSelectorRef = useRef<WeStyleSelectorInstance | null>(null);
   const placeMarkerRef = useRef<wemapgl.Marker | null>(null);
   const isMountedRef = useRef(true);
-  const useWeMapRef = useRef(hasWeMapToken());
+  const useWeMapRef = useRef(false);
   const hasLoadedOnceRef = useRef(false);
   const fallbackTriggeredRef = useRef(false);
   const clickSeqRef = useRef<{ A: number; B: number }>({ A: 0, B: 0 });
@@ -228,7 +229,7 @@ export default function BaseMap() {
   const [mapInstance, setMapInstance] = useState<wemapgl.Map | null>(null);
   const [isLoaded, setIsLoaded] = useState(false);
   const [styleVersion, setStyleVersion] = useState(0);
-  const [usingFallback, setUsingFallback] = useState(() => !hasWeMapToken());
+  const [usingFallback, setUsingFallback] = useState(false);
   const [dismissFallbackNotice, setDismissFallbackNotice] = useState(false);
   const [showNoOriginHint, setShowNoOriginHint] = useState(false);
 
@@ -275,359 +276,424 @@ export default function BaseMap() {
     };
   }, []);
 
-  // Initialize WeMap GL JS instance once
+  // Initialize WeMap GL JS instance once after discovering server proxy status
   useEffect(() => {
     const container = containerRef.current;
     if (!container || mapRef.current) return;
 
-    const token = getWeMapAccessToken();
-    const useWeMap = token.length > 0;
-    useWeMapRef.current = useWeMap;
-    hasLoadedOnceRef.current = false;
-    fallbackTriggeredRef.current = false;
+    let cancelled = false;
+    const statusController = new AbortController();
+    let teardown: (() => void) | null = null;
 
-    const initialTheme = readInitialTheme();
-    const initialLang = readInitialLanguage();
-    lastThemeRef.current = initialTheme;
-    lastLanguageRef.current = initialLang;
-    const initialStyle = resolveMapStyle(initialTheme, useWeMap);
-
-    const map = new wemapgl.Map({
-      container,
-      style: initialStyle.url,
-      center: ACTIVE_PROVINCE.center,
-      zoom: ACTIVE_PROVINCE.defaultZoom,
-      ...(useWeMap ? { accessToken: token } : {}),
-    });
-
-    mapRef.current = map;
-
-    const routing = new wemapgl.WeRouting({
-      position: 'top-left',
-      units: 'metric',
-      profile: 'driving',
-      alternatives: true,
-      countries: 'vn',
-      language: initialLang,
-      limit: 8,
-      provider: createRoutingProvider(() => useMapStore.getState().language),
-      geoCodingProvider: createHueRoutingGeocoderProvider(initialLang),
-      ...(useWeMap ? { apiKey: token } : {}),
-    });
-    map.addControl(routing, 'top-left');
-    routingRef.current = routing;
-    routing.hide();
-    useMapStore.getState().setRoutingOpen(false);
-
-    // Patch WeRouting internals: responsive fitBounds padding, crosshair guard, & search UX (abort + loading + empty state)
-    const routingInternals = routing as unknown as WeRoutingInternals;
-    let routingSearchAbort: AbortController | null = null;
-    let routingSearchSeq = 0;
-
-    const renderRoutingSuggestionStatus = (
-      kind: 'loading' | 'empty',
-    ) => {
-      const containerEl = routingInternals._suggestionsContainer;
-      if (!containerEl) return;
-      const lang = useMapStore.getState().language;
-      const message =
-        kind === 'loading'
-          ? lang === 'en'
-            ? 'Searching places in Hue City...'
-            : 'Đang tìm địa điểm tại TP. Huế...'
-          : lang === 'en'
-            ? 'No places found in Hue City'
-            : 'Không tìm thấy địa điểm trong TP. Huế';
-      containerEl.innerHTML = '';
-      const row = document.createElement('div');
-      row.className = `we-routing-suggestions-status we-routing-suggestions-status--${kind}`;
-      row.setAttribute('role', 'status');
-      row.textContent = message;
-      containerEl.appendChild(row);
-      containerEl.style.display = 'block';
-    };
-
-    routingInternals._debounceSearch = (rawQuery: string) => {
-      if (routingInternals._debounceTimeout) {
-        clearTimeout(routingInternals._debounceTimeout);
-      }
-      routingSearchAbort?.abort();
-      routingSearchAbort = null;
-      const seq = ++routingSearchSeq;
-      const trimmed = rawQuery.trim();
-      if (!trimmed) {
-        routingInternals._hideSuggestions?.();
+    void (async () => {
+      const useWeMap = await fetchWeMapProxyStatus({
+        signal: statusController.signal,
+      });
+      if (
+        cancelled ||
+        !isMountedRef.current ||
+        !containerRef.current ||
+        mapRef.current
+      ) {
         return;
       }
 
-      renderRoutingSuggestionStatus('loading');
+      const origin = window.location.origin;
+      useWeMapRef.current = useWeMap;
+      hasLoadedOnceRef.current = false;
+      fallbackTriggeredRef.current = false;
+      setUsingFallback(!useWeMap);
 
-      const delay = routingInternals._option?.debounce ?? 240;
-      routingInternals._debounceTimeout = setTimeout(async () => {
-        const provider = routingInternals._option?.geoCodingProvider;
-        if (!provider || seq !== routingSearchSeq || !isMountedRef.current) return;
+      const initialTheme = readInitialTheme();
+      const initialLang = readInitialLanguage();
+      lastThemeRef.current = initialTheme;
+      lastLanguageRef.current = initialLang;
+      const initialStyle = resolveMapStyle(initialTheme, useWeMap, origin);
 
-        const controller = new AbortController();
-        routingSearchAbort = controller;
+      const map = new wemapgl.Map({
+        container,
+        style: initialStyle.url,
+        center: ACTIVE_PROVINCE.center,
+        zoom: ACTIVE_PROVINCE.defaultZoom,
+      });
 
-        let viewbox: string | undefined;
-        let proximity: [number, number] | undefined;
-        if (isMapAlive(map)) {
-          const bounds = map.getBounds();
-          if (bounds) {
-            viewbox = `${bounds.getWest()},${bounds.getNorth()},${bounds.getEast()},${bounds.getSouth()}`;
-          }
-          const center = map.getCenter();
-          if (center) {
-            proximity = [center.lng, center.lat];
-          }
+      mapRef.current = map;
+
+      const routing = new wemapgl.WeRouting({
+        position: 'top-left',
+        units: 'metric',
+        profile: 'driving',
+        alternatives: true,
+        countries: 'vn',
+        language: initialLang,
+        limit: 8,
+        provider: createRoutingProvider(() => useMapStore.getState().language),
+        geoCodingProvider: createHueRoutingGeocoderProvider(initialLang),
+      });
+      map.addControl(routing, 'top-left');
+      routingRef.current = routing;
+      routing.hide();
+      useMapStore.getState().setRoutingOpen(false);
+
+      // Patch WeRouting internals: responsive fitBounds padding, crosshair guard, & search UX (abort + loading + empty state)
+      const routingInternals = routing as unknown as WeRoutingInternals;
+      let routingSearchAbort: AbortController | null = null;
+      let routingSearchSeq = 0;
+
+      const renderRoutingSuggestionStatus = (
+        kind: 'loading' | 'empty',
+      ) => {
+        const containerEl = routingInternals._suggestionsContainer;
+        if (!containerEl) return;
+        const lang = useMapStore.getState().language;
+        const message =
+          kind === 'loading'
+            ? lang === 'en'
+              ? 'Searching places in Hue City...'
+              : 'Đang tìm địa điểm tại TP. Huế...'
+            : lang === 'en'
+              ? 'No places found in Hue City'
+              : 'Không tìm thấy địa điểm trong TP. Huế';
+        containerEl.innerHTML = '';
+        const row = document.createElement('div');
+        row.className = `we-routing-suggestions-status we-routing-suggestions-status--${kind}`;
+        row.setAttribute('role', 'status');
+        row.textContent = message;
+        containerEl.appendChild(row);
+        containerEl.style.display = 'block';
+      };
+
+      routingInternals._debounceSearch = (rawQuery: string) => {
+        if (routingInternals._debounceTimeout) {
+          clearTimeout(routingInternals._debounceTimeout);
+        }
+        routingSearchAbort?.abort();
+        routingSearchAbort = null;
+        const seq = ++routingSearchSeq;
+        const trimmed = rawQuery.trim();
+        if (!trimmed) {
+          routingInternals._hideSuggestions?.();
+          return;
         }
 
-        try {
-          const results = await provider.search(
-            trimmed,
-            {
-              language: useMapStore.getState().language,
-              limit: routingInternals._option?.limit ?? 8,
-              countries: routingInternals._option?.countries ?? 'vn',
-              apiKey: routingInternals._option?.apiKey,
-              viewbox,
-              proximity,
-            },
-            controller.signal,
-          );
-          if (
-            controller.signal.aborted ||
-            seq !== routingSearchSeq ||
-            !isMountedRef.current
-          ) {
-            return;
+        renderRoutingSuggestionStatus('loading');
+
+        const delay = routingInternals._option?.debounce ?? 240;
+        routingInternals._debounceTimeout = setTimeout(async () => {
+          const provider = routingInternals._option?.geoCodingProvider;
+          if (!provider || seq !== routingSearchSeq || !isMountedRef.current) return;
+
+          const controller = new AbortController();
+          routingSearchAbort = controller;
+
+          let viewbox: string | undefined;
+          let proximity: [number, number] | undefined;
+          if (isMapAlive(map)) {
+            const bounds = map.getBounds();
+            if (bounds) {
+              viewbox = `${bounds.getWest()},${bounds.getNorth()},${bounds.getEast()},${bounds.getSouth()}`;
+            }
+            const center = map.getCenter();
+            if (center) {
+              proximity = [center.lng, center.lat];
+            }
           }
-          if (Array.isArray(results) && results.length > 0) {
-            routingInternals._renderSuggestions?.(results, trimmed);
-          } else {
+
+          try {
+            const results = await provider.search(
+              trimmed,
+              {
+                language: useMapStore.getState().language,
+                limit: routingInternals._option?.limit ?? 8,
+                countries: routingInternals._option?.countries ?? 'vn',
+                viewbox,
+                proximity,
+              },
+              controller.signal,
+            );
+            if (
+              controller.signal.aborted ||
+              seq !== routingSearchSeq ||
+              !isMountedRef.current
+            ) {
+              return;
+            }
+            if (Array.isArray(results) && results.length > 0) {
+              routingInternals._renderSuggestions?.(results, trimmed);
+            } else {
+              renderRoutingSuggestionStatus('empty');
+            }
+          } catch {
+            if (
+              controller.signal.aborted ||
+              seq !== routingSearchSeq ||
+              !isMountedRef.current
+            ) {
+              return;
+            }
             renderRoutingSuggestionStatus('empty');
           }
-        } catch {
-          if (
-            controller.signal.aborted ||
-            seq !== routingSearchSeq ||
-            !isMountedRef.current
-          ) {
-            return;
+        }, delay);
+      };
+      const routingRenderer = routingInternals._renderer;
+      const originalDrawRoute = routingRenderer?._drawRoute?.bind(routingRenderer);
+      if (routingRenderer && originalDrawRoute) {
+        routingRenderer._drawRoute = (routes: unknown) => {
+          const targetMap = routingRenderer._map ?? map;
+          const originalFitBounds = targetMap.fitBounds.bind(targetMap);
+          targetMap.fitBounds = ((bounds, options) => {
+            const viewportWidth =
+              typeof window !== 'undefined' ? window.innerWidth : 1280;
+            const panelOpen = useMapStore.getState().activeRightPanel !== 'none';
+            let left = viewportWidth >= 1280 ? 470 : viewportWidth >= 1024 ? 380 : 32;
+            let right = panelOpen && viewportWidth >= 1024 ? 450 : 48;
+            const maxHorizontal = Math.floor(viewportWidth * 0.65);
+            if (viewportWidth > 0 && left + right > maxHorizontal) {
+              const scale = maxHorizontal / (left + right);
+              left = Math.floor(left * scale);
+              right = Math.floor(right * scale);
+            }
+            return originalFitBounds(bounds, {
+              ...(options ?? {}),
+              padding: { top: 80, bottom: 80, left, right },
+              maxZoom: 15.5,
+            });
+          }) as wemapgl.Map['fitBounds'];
+          try {
+            return originalDrawRoute(routes);
+          } finally {
+            targetMap.fitBounds = originalFitBounds;
           }
-          renderRoutingSuggestionStatus('empty');
-        }
-      }, delay);
-    };
-    const routingRenderer = routingInternals._renderer;
-    const originalDrawRoute = routingRenderer?._drawRoute?.bind(routingRenderer);
-    if (routingRenderer && originalDrawRoute) {
-      routingRenderer._drawRoute = (routes: unknown) => {
-        const targetMap = routingRenderer._map ?? map;
-        const originalFitBounds = targetMap.fitBounds.bind(targetMap);
-        targetMap.fitBounds = ((bounds, options) => {
-          const viewportWidth =
-            typeof window !== 'undefined' ? window.innerWidth : 1280;
-          const panelOpen = useMapStore.getState().activeRightPanel !== 'none';
-          let left = viewportWidth >= 1280 ? 470 : viewportWidth >= 1024 ? 380 : 32;
-          let right = panelOpen && viewportWidth >= 1024 ? 450 : 48;
-          const maxHorizontal = Math.floor(viewportWidth * 0.65);
-          if (viewportWidth > 0 && left + right > maxHorizontal) {
-            const scale = maxHorizontal / (left + right);
-            left = Math.floor(left * scale);
-            right = Math.floor(right * scale);
-          }
-          return originalFitBounds(bounds, {
-            ...(options ?? {}),
-            padding: { top: 80, bottom: 80, left, right },
-            maxZoom: 15.5,
-          });
-        }) as wemapgl.Map['fitBounds'];
-        try {
-          return originalDrawRoute(routes);
-        } finally {
-          targetMap.fitBounds = originalFitBounds;
+        };
+      }
+
+      const originalRoutingMouseMove = routingRenderer?._onMouseMove;
+      const guardedRoutingMouseMove = (e: wemapgl.MapMouseEvent) => {
+        if (useMapStore.getState().isSiteSelectionActive) return;
+        originalRoutingMouseMove?.(e);
+      };
+      if (routingRenderer && originalRoutingMouseMove) {
+        map.off('mousemove', originalRoutingMouseMove);
+        routingRenderer._onMouseMove = guardedRoutingMouseMove;
+        map.on('mousemove', guardedRoutingMouseMove);
+      }
+
+      const handleRoutingShow = () => useMapStore.getState().setRoutingOpen(true);
+      const handleRoutingHide = () => {
+        routingSearchAbort?.abort();
+        routingSearchAbort = null;
+        routingSearchSeq += 1;
+        useMapStore.getState().setRoutingOpen(false);
+        setShowNoOriginHint(false);
+      };
+      const handleRouteReady = () => {
+        setShowNoOriginHint(false);
+      };
+      routing.on('show', handleRoutingShow);
+      routing.on('hide', handleRoutingHide);
+      routing.on('route:ready', handleRouteReady);
+
+      const handleOriginInput = (e: Event) => {
+        const target = e.target as HTMLElement | null;
+        if (
+          target &&
+          target.closest('.we-routing-container .input-fields .input-wrapper:first-child input')
+        ) {
+          setShowNoOriginHint(false);
         }
       };
-    }
+      container.addEventListener('input', handleOriginInput);
 
-    const originalRoutingMouseMove = routingRenderer?._onMouseMove;
-    const guardedRoutingMouseMove = (e: wemapgl.MapMouseEvent) => {
-      if (useMapStore.getState().isSiteSelectionActive) return;
-      originalRoutingMouseMove?.(e);
-    };
-    if (routingRenderer && originalRoutingMouseMove) {
-      map.off('mousemove', originalRoutingMouseMove);
-      routingRenderer._onMouseMove = guardedRoutingMouseMove;
-      map.on('mousemove', guardedRoutingMouseMove);
-    }
+      const styleSelector = new wemapgl.WeStyleSelector({
+        selectedId: initialStyle.id,
+        styleList: getAvailableStyles(useWeMap, origin),
+      });
+      // Wrap selectStyle so map.setStyle({ diff: false }) runs exactly once and syncs app theme
+      const styleSelectorInternals = styleSelector as unknown as WeStyleSelectorInternals;
+      styleSelectorInternals.selectStyle = (id: string) => {
+        if (id === styleSelectorInternals._selectedId) return;
+        styleSelectorInternals._selectedId = id;
+        styleSelectorInternals.renderStyles?.();
+        const selectedOption = styleSelectorInternals._styleList?.find(
+          (item) => item.id === id,
+        );
+        const rawStyleUrl =
+          selectedOption?.url || getWeMapStyleUrl(id, window.location.origin);
+        const styleJsonUrl = styleSelectorInternals._formatUrl
+          ? styleSelectorInternals._formatUrl(rawStyleUrl)
+          : rawStyleUrl;
+        const nextTheme: ThemeMode = selectedOption?.isDark ? 'dark' : 'light';
+        if (useMapStore.getState().theme !== nextTheme) {
+          lastThemeRef.current = nextTheme;
+          useMapStore.getState().setTheme(nextTheme);
+        }
+        if (isMapAlive(map)) {
+          map.setStyle(
+            styleJsonUrl,
+            { diff: false } as Parameters<wemapgl.Map['setStyle']>[1],
+          );
+        }
+        styleSelectorInternals.fire?.('select', {
+          styleId: id,
+          styleUrl: styleJsonUrl,
+        });
+      };
+      map.addControl(styleSelector, 'bottom-right');
+      styleSelectorRef.current = styleSelector;
 
-    const handleRoutingShow = () => useMapStore.getState().setRoutingOpen(true);
-    const handleRoutingHide = () => {
-      routingSearchAbort?.abort();
-      routingSearchAbort = null;
-      routingSearchSeq += 1;
-      useMapStore.getState().setRoutingOpen(false);
-      setShowNoOriginHint(false);
-    };
-    const handleRouteReady = () => {
-      setShowNoOriginHint(false);
-    };
-    routing.on('show', handleRoutingShow);
-    routing.on('hide', handleRoutingHide);
-    routing.on('route:ready', handleRouteReady);
-
-    const handleOriginInput = (e: Event) => {
-      const target = e.target as HTMLElement | null;
-      if (
-        target &&
-        target.closest('.we-routing-container .input-fields .input-wrapper:first-child input')
-      ) {
-        setShowNoOriginHint(false);
-      }
-    };
-    container.addEventListener('input', handleOriginInput);
-
-    const styleSelector = new wemapgl.WeStyleSelector({
-      selectedId: initialStyle.id,
-      styleList: getAvailableStyles(useWeMap),
-      ...(useWeMap ? { apiKey: token } : {}),
-    });
-    // Wrap selectStyle so map.setStyle({ diff: false }) runs exactly once and syncs app theme
-    const styleSelectorInternals = styleSelector as unknown as WeStyleSelectorInternals;
-    styleSelectorInternals.selectStyle = (id: string) => {
-      if (id === styleSelectorInternals._selectedId) return;
-      styleSelectorInternals._selectedId = id;
-      styleSelectorInternals.renderStyles?.();
-      const selectedOption = styleSelectorInternals._styleList?.find(
-        (item) => item.id === id,
+      // Localize hardcoded Vietnamese DOM inside WeRouting & WeStyleSelector
+      const detachLocalizer = attachWeMapControlLocalizer(
+        container,
+        () => useMapStore.getState().language,
       );
-      const rawStyleUrl = selectedOption?.url || `wemap://${id}/style.json`;
-      const styleJsonUrl = styleSelectorInternals._formatUrl
-        ? styleSelectorInternals._formatUrl(rawStyleUrl)
-        : rawStyleUrl;
-      const nextTheme: ThemeMode = selectedOption?.isDark ? 'dark' : 'light';
-      if (useMapStore.getState().theme !== nextTheme) {
-        lastThemeRef.current = nextTheme;
-        useMapStore.getState().setTheme(nextTheme);
-      }
-      if (isMapAlive(map)) {
+
+      map.addControl(
+        new wemapgl.GeolocateControl({
+          positionOptions: { enableHighAccuracy: true },
+          trackUserLocation: false,
+          showUserLocation: true,
+        }),
+        'bottom-right',
+      );
+      map.addControl(new wemapgl.NavigationControl({ visualizePitch: true }), 'bottom-right');
+      map.addControl(new wemapgl.FullscreenControl(), 'bottom-right');
+      map.addControl(new wemapgl.ScaleControl({ unit: 'metric' }), 'bottom-left');
+
+      // Re-hydrate all 6 layers + SiteBufferLayer + WeRouting route layers on every style switch
+      const handleStyleLoad = () => {
+        if (!isMountedRef.current) return;
+        restoreWeRoutingLayers(map, routingRef.current);
+        setStyleVersion((v) => v + 1);
+      };
+
+      const handleLoad = () => {
+        if (!isMountedRef.current) return;
+        hasLoadedOnceRef.current = true;
+        setMapInstance(map);
+        setIsLoaded(true);
+        fitToBbox(map, ACTIVE_PROVINCE.bbox, {
+          padding: 48,
+          duration: 0,
+          maxZoom: ACTIVE_PROVINCE.defaultZoom + 1.2,
+        });
+      };
+
+      // Automatic single-shot fallback to CartoDB GL styles if initial WeMap proxy style/tile load fails
+      const handleError = () => {
+        if (
+          !isMountedRef.current ||
+          !useWeMapRef.current ||
+          hasLoadedOnceRef.current ||
+          fallbackTriggeredRef.current ||
+          !isMapAlive(map)
+        ) {
+          return;
+        }
+        fallbackTriggeredRef.current = true;
+        useWeMapRef.current = false;
+        setWeMapProxyEnabled(false);
+        const currentOrigin = window.location.origin;
+        const fallbackTheme = lastThemeRef.current ?? useMapStore.getState().theme;
+        const fallbackStyle = resolveMapStyle(fallbackTheme, false, currentOrigin);
+        setUsingFallback(true);
+        const selectorInternals = styleSelectorRef.current as unknown as WeStyleSelectorInternals | null;
+        if (selectorInternals) {
+          selectorInternals._styleList = getAvailableStyles(false, currentOrigin);
+          selectorInternals._selectedId = fallbackStyle.id;
+          selectorInternals.renderStyles?.();
+        }
         map.setStyle(
-          styleJsonUrl,
+          fallbackStyle.url,
           { diff: false } as Parameters<wemapgl.Map['setStyle']>[1],
         );
-      }
-      styleSelectorInternals.fire?.('select', {
-        styleId: id,
-        styleUrl: styleJsonUrl,
-      });
-    };
-    map.addControl(styleSelector, 'bottom-right');
-    styleSelectorRef.current = styleSelector;
+      };
 
-    // Localize hardcoded Vietnamese DOM inside WeRouting & WeStyleSelector
-    const detachLocalizer = attachWeMapControlLocalizer(
-      container,
-      () => useMapStore.getState().language,
-    );
+      const reverseAborts = reverseAbortRef.current;
 
-    map.addControl(
-      new wemapgl.GeolocateControl({
-        positionOptions: { enableHighAccuracy: true },
-        trackUserLocation: false,
-        showUserLocation: true,
-      }),
-      'bottom-right',
-    );
-    map.addControl(new wemapgl.NavigationControl({ visualizePitch: true }), 'bottom-right');
-    map.addControl(new wemapgl.FullscreenControl(), 'bottom-right');
-    map.addControl(new wemapgl.ScaleControl({ unit: 'metric' }), 'bottom-left');
+      const handleSiteClick = (e: wemapgl.MapMouseEvent) => {
+        if (!useMapStore.getState().isSiteSelectionActive) return;
 
-    // Re-hydrate all 6 layers + SiteBufferLayer + WeRouting route layers on every style switch
-    const handleStyleLoad = () => {
-      if (!isMountedRef.current) return;
-      restoreWeRoutingLayers(map, routingRef.current);
-      setStyleVersion((v) => v + 1);
-    };
+        const { lng, lat } = e.lngLat;
+        if (!Number.isFinite(lng) || !Number.isFinite(lat)) return;
 
-    const handleLoad = () => {
-      if (!isMountedRef.current) return;
-      hasLoadedOnceRef.current = true;
-      setMapInstance(map);
-      setIsLoaded(true);
-      fitToBbox(map, ACTIVE_PROVINCE.bbox, {
-        padding: 48,
-        duration: 0,
-        maxZoom: ACTIVE_PROVINCE.defaultZoom + 1.2,
-      });
-    };
+        const scoring = useSiteScoringStore.getState();
+        const targetSlot: SiteSlot = scoring.isCompareMode
+          ? scoring.activeCompareSlot
+          : 'A';
+        const requestId = ++clickSeqRef.current[targetSlot];
+        const locale = useMapStore.getState().language;
 
-    // Automatic single-shot fallback to CartoDB GL styles if initial WeMap style/tile load fails
-    const handleError = () => {
-      if (
-        !isMountedRef.current ||
-        !useWeMapRef.current ||
-        hasLoadedOnceRef.current ||
-        fallbackTriggeredRef.current ||
-        !isMapAlive(map)
-      ) {
-        return;
-      }
-      fallbackTriggeredRef.current = true;
-      useWeMapRef.current = false;
-      const fallbackTheme = lastThemeRef.current ?? useMapStore.getState().theme;
-      const fallbackStyle = resolveMapStyle(fallbackTheme, false);
-      setUsingFallback(true);
-      const selectorInternals = styleSelectorRef.current as unknown as WeStyleSelectorInternals | null;
-      if (selectorInternals) {
-        selectorInternals._styleList = getAvailableStyles(false);
-        selectorInternals._selectedId = fallbackStyle.id;
-        selectorInternals.renderStyles?.();
-      }
-      map.setStyle(
-        fallbackStyle.url,
-        { diff: false } as Parameters<wemapgl.Map['setStyle']>[1],
-      );
-    };
+        reverseAborts[targetSlot]?.abort();
+        const controller = new AbortController();
+        reverseAborts[targetSlot] = controller;
 
-    const reverseAborts = reverseAbortRef.current;
+        // Track race between scoring and reverse geocoding so neither overwrites the other
+        let resolvedReverse: {
+          status: 'resolved' | 'fallback';
+          address: string | null;
+        } | null = null;
 
-    const handleSiteClick = (e: wemapgl.MapMouseEvent) => {
-      if (!useMapStore.getState().isSiteSelectionActive) return;
+        scoring.setSlotAddress(targetSlot, 'loading', null);
 
-      const { lng, lat } = e.lngLat;
-      if (!Number.isFinite(lng) || !Number.isFinite(lat)) return;
-
-      const scoring = useSiteScoringStore.getState();
-      const targetSlot: SiteSlot = scoring.isCompareMode
-        ? scoring.activeCompareSlot
-        : 'A';
-      const requestId = ++clickSeqRef.current[targetSlot];
-      const locale = useMapStore.getState().language;
-
-      reverseAborts[targetSlot]?.abort();
-      const controller = new AbortController();
-      reverseAborts[targetSlot] = controller;
-
-      // Track race between scoring and reverse geocoding so neither overwrites the other
-      let resolvedReverse: {
-        status: 'resolved' | 'fallback';
-        address: string | null;
-      } | null = null;
-
-      scoring.setSlotAddress(targetSlot, 'loading', null);
-
-      void evaluateSiteAtCoordinates([lng, lat], {
-        weights: scoring.weights,
-        locale,
-        shouldCancel: () =>
-          !isMountedRef.current ||
-          requestId !== clickSeqRef.current[targetSlot] ||
-          !useMapStore.getState().isSiteSelectionActive,
-      })
-        .then((result) => {
-          if (!result) {
+        void evaluateSiteAtCoordinates([lng, lat], {
+          weights: scoring.weights,
+          locale,
+          shouldCancel: () =>
+            !isMountedRef.current ||
+            requestId !== clickSeqRef.current[targetSlot] ||
+            !useMapStore.getState().isSiteSelectionActive,
+        })
+          .then((result) => {
+            if (!result) {
+              if (isMountedRef.current && requestId === clickSeqRef.current[targetSlot]) {
+                const latestScoring = useSiteScoringStore.getState();
+                const currentSite =
+                  targetSlot === 'A' ? latestScoring.siteA : latestScoring.siteB;
+                if (!currentSite) {
+                  latestScoring.setSlotAddress(targetSlot, 'idle', null);
+                } else if (resolvedReverse) {
+                  latestScoring.setSlotAddress(
+                    targetSlot,
+                    resolvedReverse.status,
+                    resolvedReverse.address,
+                    currentSite.center,
+                  );
+                } else {
+                  latestScoring.setSlotAddress(
+                    targetSlot,
+                    'fallback',
+                    null,
+                    currentSite.center,
+                  );
+                }
+              }
+              return;
+            }
+            if (!isMountedRef.current || requestId !== clickSeqRef.current[targetSlot]) {
+              return;
+            }
+            const latestScoring = useSiteScoringStore.getState();
+            latestScoring.setSiteForSlot(targetSlot, result);
+            if (resolvedReverse) {
+              latestScoring.setSlotAddress(
+                targetSlot,
+                resolvedReverse.status,
+                resolvedReverse.address,
+                [lng, lat],
+              );
+            } else {
+              latestScoring.setSlotAddress(targetSlot, 'loading', null, [lng, lat]);
+            }
+            if (
+              latestScoring.isCompareMode &&
+              targetSlot === 'A' &&
+              !latestScoring.siteB
+            ) {
+              latestScoring.setActiveCompareSlot('B');
+            }
+          })
+          .catch((err) => {
+            console.error('Failed to evaluate candidate site:', err);
             if (isMountedRef.current && requestId === clickSeqRef.current[targetSlot]) {
               const latestScoring = useSiteScoringStore.getState();
               const currentSite =
@@ -650,124 +716,83 @@ export default function BaseMap() {
                 );
               }
             }
-            return;
-          }
-          if (!isMountedRef.current || requestId !== clickSeqRef.current[targetSlot]) {
-            return;
-          }
-          const latestScoring = useSiteScoringStore.getState();
-          latestScoring.setSiteForSlot(targetSlot, result);
-          if (resolvedReverse) {
-            latestScoring.setSlotAddress(
-              targetSlot,
-              resolvedReverse.status,
-              resolvedReverse.address,
-              [lng, lat],
-            );
-          } else {
-            latestScoring.setSlotAddress(targetSlot, 'loading', null, [lng, lat]);
-          }
-          if (
-            latestScoring.isCompareMode &&
-            targetSlot === 'A' &&
-            !latestScoring.siteB
-          ) {
-            latestScoring.setActiveCompareSlot('B');
-          }
+          });
+
+        void reverseGeocodeCoordinates([lng, lat], {
+          language: locale,
+          signal: controller.signal,
         })
-        .catch((err) => {
-          console.error('Failed to evaluate candidate site:', err);
-          if (isMountedRef.current && requestId === clickSeqRef.current[targetSlot]) {
-            const latestScoring = useSiteScoringStore.getState();
-            const currentSite =
-              targetSlot === 'A' ? latestScoring.siteA : latestScoring.siteB;
-            if (!currentSite) {
-              latestScoring.setSlotAddress(targetSlot, 'idle', null);
-            } else if (resolvedReverse) {
-              latestScoring.setSlotAddress(
-                targetSlot,
-                resolvedReverse.status,
-                resolvedReverse.address,
-                currentSite.center,
-              );
-            } else {
-              latestScoring.setSlotAddress(
-                targetSlot,
-                'fallback',
-                null,
-                currentSite.center,
-              );
+          .then((rev) => {
+            if (
+              controller.signal.aborted ||
+              !isMountedRef.current ||
+              requestId !== clickSeqRef.current[targetSlot]
+            ) {
+              return;
             }
-          }
-        });
+            resolvedReverse = rev;
+            useSiteScoringStore
+              .getState()
+              .setSlotAddress(targetSlot, rev.status, rev.address, [lng, lat]);
+          })
+          .catch(() => {
+            if (
+              controller.signal.aborted ||
+              !isMountedRef.current ||
+              requestId !== clickSeqRef.current[targetSlot]
+            ) {
+              return;
+            }
+            resolvedReverse = { status: 'fallback', address: null };
+            useSiteScoringStore
+              .getState()
+              .setSlotAddress(targetSlot, 'fallback', null, [lng, lat]);
+          });
+      };
 
-      void reverseGeocodeCoordinates([lng, lat], {
-        language: locale,
-        signal: controller.signal,
-      })
-        .then((rev) => {
-          if (
-            controller.signal.aborted ||
-            !isMountedRef.current ||
-            requestId !== clickSeqRef.current[targetSlot]
-          ) {
-            return;
-          }
-          resolvedReverse = rev;
-          useSiteScoringStore
-            .getState()
-            .setSlotAddress(targetSlot, rev.status, rev.address, [lng, lat]);
-        })
-        .catch(() => {
-          if (
-            controller.signal.aborted ||
-            !isMountedRef.current ||
-            requestId !== clickSeqRef.current[targetSlot]
-          ) {
-            return;
-          }
-          resolvedReverse = { status: 'fallback', address: null };
-          useSiteScoringStore
-            .getState()
-            .setSlotAddress(targetSlot, 'fallback', null, [lng, lat]);
-        });
-    };
+      map.on('style.load', handleStyleLoad);
+      map.on('load', handleLoad);
+      map.on('error', handleError);
+      map.on('click', handleSiteClick);
 
-    map.on('style.load', handleStyleLoad);
-    map.on('load', handleLoad);
-    map.on('error', handleError);
-    map.on('click', handleSiteClick);
+      teardown = () => {
+        reverseAborts.A?.abort();
+        reverseAborts.B?.abort();
+        reverseAborts.A = null;
+        reverseAborts.B = null;
+        routingSearchAbort?.abort();
+        routingSearchAbort = null;
+        if (routingInternals._debounceTimeout) {
+          clearTimeout(routingInternals._debounceTimeout);
+        }
+        placeMarkerRef.current?.remove();
+        placeMarkerRef.current = null;
+        detachLocalizer();
+        container.removeEventListener('input', handleOriginInput);
+        routing.off('show', handleRoutingShow);
+        routing.off('hide', handleRoutingHide);
+        routing.off('route:ready', handleRouteReady);
+        if (routingRenderer && originalRoutingMouseMove) {
+          map.off('mousemove', guardedRoutingMouseMove);
+        }
+        routingRef.current = null;
+        styleSelectorRef.current = null;
+        map.off('style.load', handleStyleLoad);
+        map.off('load', handleLoad);
+        map.off('error', handleError);
+        map.off('click', handleSiteClick);
+        map.remove();
+        mapRef.current = null;
+        setMapInstance(null);
+        setIsLoaded(false);
+      };
+    })();
 
     return () => {
-      reverseAborts.A?.abort();
-      reverseAborts.B?.abort();
-      reverseAborts.A = null;
-      reverseAborts.B = null;
-      routingSearchAbort?.abort();
-      routingSearchAbort = null;
-      if (routingInternals._debounceTimeout) {
-        clearTimeout(routingInternals._debounceTimeout);
-      }
-      placeMarkerRef.current?.remove();
-      placeMarkerRef.current = null;
-      detachLocalizer();
-      container.removeEventListener('input', handleOriginInput);
-      routing.off('show', handleRoutingShow);
-      routing.off('hide', handleRoutingHide);
-      routing.off('route:ready', handleRouteReady);
-      if (routingRenderer && originalRoutingMouseMove) {
-        map.off('mousemove', guardedRoutingMouseMove);
-      }
-      routingRef.current = null;
-      styleSelectorRef.current = null;
-      map.off('style.load', handleStyleLoad);
-      map.off('load', handleLoad);
-      map.off('error', handleError);
-      map.off('click', handleSiteClick);
-      map.remove();
-      mapRef.current = null;
-      setMapInstance(null);
-      setIsLoaded(false);
+      cancelled = true;
+      statusController.abort();
+      teardown?.();
+      teardown = null;
     };
   }, []);
 
@@ -784,7 +809,11 @@ export default function BaseMap() {
     if (!map || !isLoaded || !isMapAlive(map)) return;
     if (!lastThemeRef.current || lastThemeRef.current === theme) return;
     lastThemeRef.current = theme;
-    const nextStyle = resolveMapStyle(theme, useWeMapRef.current);
+    const nextStyle = resolveMapStyle(
+      theme,
+      useWeMapRef.current,
+      window.location.origin,
+    );
     const styleSelector = styleSelectorRef.current as unknown as WeStyleSelectorInternals | null;
     if (styleSelector) {
       styleSelector._selectedId = nextStyle.id;
@@ -1035,7 +1064,7 @@ export default function BaseMap() {
         <SiteBufferLayer />
       </WeMapProvider>
 
-      {/* Dismissible fallback notice when NEXT_PUBLIC_WEMAP_ACCESS_TOKEN is missing or fails */}
+      {/* Dismissible fallback notice when server-side WeMap proxy is unavailable or fails */}
       {usingFallback && !dismissFallbackNotice && (
         <div
           data-testid="wemap-fallback-notice"

@@ -177,10 +177,67 @@ export interface WeMapStyleItem {
   isDark?: boolean;
 }
 
+export const WEMAP_PROXY_STATUS_URL = '/api/wemap/status';
+export const WEMAP_PROXY_GEOCODE_BASE_URL = '/api/wemap/geocode-2';
 export const CARTO_LIGHT_STYLE_URL =
   'https://basemaps.cartocdn.com/gl/positron-gl-style/style.json';
 export const CARTO_DARK_STYLE_URL =
   'https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json';
+
+let weMapProxyEnabled = false;
+
+export function isWeMapProxyEnabled(): boolean {
+  return weMapProxyEnabled;
+}
+
+export function setWeMapProxyEnabled(enabled: boolean): void {
+  weMapProxyEnabled = Boolean(enabled);
+}
+
+export function hasWeMapToken(): boolean {
+  return weMapProxyEnabled;
+}
+
+export async function fetchWeMapProxyStatus(options?: {
+  fetchImpl?: typeof fetch;
+  signal?: AbortSignal;
+}): Promise<boolean> {
+  const fetchFn = options?.fetchImpl ?? fetch;
+  try {
+    const res = await fetchFn(WEMAP_PROXY_STATUS_URL, {
+      cache: 'no-store',
+      headers: { Accept: 'application/json' },
+      ...(options?.signal ? { signal: options.signal } : {}),
+    });
+    if (!res.ok) {
+      if (!options?.signal?.aborted) {
+        weMapProxyEnabled = false;
+      }
+      return false;
+    }
+    const data = (await res.json()) as { enabled?: unknown } | null;
+    const enabled = data?.enabled === true;
+    if (!options?.signal?.aborted) {
+      weMapProxyEnabled = enabled;
+    }
+    return enabled;
+  } catch {
+    if (!options?.signal?.aborted) {
+      weMapProxyEnabled = false;
+    }
+    return false;
+  }
+}
+
+export function getWeMapStyleUrl(styleId: string, origin?: string): string {
+  const resolvedOrigin =
+    origin !== undefined
+      ? origin.replace(/\/+$/, '')
+      : typeof window !== 'undefined' && window.location?.origin
+        ? window.location.origin.replace(/\/+$/, '')
+        : '';
+  return `${resolvedOrigin}/api/wemap/styles/${encodeURIComponent(styleId)}/style.json`;
+}
 
 function makeSvgThumb(
   bg: string,
@@ -209,52 +266,52 @@ function makeSvgThumb(
 }
 
 /**
- * 6 official WeMap GL JS styles using `wemap://` scheme.
+ * 6 official WeMap GL JS styles routed through the same-origin `/api/wemap/styles/*` proxy.
  * Uses inline SVG data-URI thumbnails so selector icons never 401/break offline.
  */
 export const WEMAP_STYLE_OPTIONS: WeMapStyleItem[] = [
   {
     id: 'osm-bright',
     name: 'OSM Bright',
-    url: 'wemap://osm-bright/style.json',
+    url: getWeMapStyleUrl('osm-bright'),
     thumb: makeSvgThumb('#f6f4ef', '#aad3df', '#cfe8c5', '#f59e0b', '#ffffff', 'Bright', '#1e293b'),
   },
   {
     id: 'carto',
     name: 'Carto',
-    url: 'wemap://carto/style.json',
+    url: getWeMapStyleUrl('carto'),
     thumb: makeSvgThumb('#f8fafc', '#cfe2f3', '#e2ece9', '#cbd5e1', '#e2e8f0', 'Carto', '#334155'),
   },
   {
     id: 'mapbox-bright',
     name: 'MBox Street',
-    url: 'wemap://mapbox-bright/style.json',
+    url: getWeMapStyleUrl('mapbox-bright'),
     thumb: makeSvgThumb('#eef2f6', '#9dc6e8', '#cde5b7', '#fb923c', '#ffffff', 'Street', '#0f172a'),
   },
   {
     id: 'tomtom',
     name: 'TomTom',
-    url: 'wemap://tomtom/style.json',
+    url: getWeMapStyleUrl('tomtom'),
     thumb: makeSvgThumb('#f3f5f2', '#95c9e3', '#c8e4b6', '#ef4444', '#fde68a', 'TomTom', '#1e293b'),
   },
   {
     id: 'tomtom-night',
     name: 'TomTom Dark',
-    url: 'wemap://tomtom-night/style.json',
+    url: getWeMapStyleUrl('tomtom-night'),
     thumb: makeSvgThumb('#1e2430', '#16324f', '#1d3a35', '#f59e0b', '#334155', 'Dark', '#f8fafc'),
     isDark: true,
   },
   {
     id: 'osm-liberty',
     name: 'Liberty',
-    url: 'wemap://osm-liberty/style.json',
+    url: getWeMapStyleUrl('osm-liberty'),
     thumb: makeSvgThumb('#f5f3ec', '#a2cde0', '#d5e6c3', '#e0a96d', '#ffffff', 'Liberty', '#1e293b'),
   },
 ];
 
 /**
  * Tokenless fallback styles powered by public CartoDB GL styles.
- * Guarantees zero `wemap://` or `apis.wemap.asia` HTTP 401 requests.
+ * Guarantees zero WeMap HTTP 401/503 requests.
  */
 export const FALLBACK_STYLE_OPTIONS: WeMapStyleItem[] = [
   {
@@ -272,37 +329,204 @@ export const FALLBACK_STYLE_OPTIONS: WeMapStyleItem[] = [
   },
 ];
 
-export function getWeMapAccessToken(): string {
-  return process.env.NEXT_PUBLIC_WEMAP_ACCESS_TOKEN?.trim() ?? '';
+interface PeliasRawFeature {
+  type?: string;
+  geometry?: {
+    type?: string;
+    coordinates?: number[];
+  };
+  bbox?: number[];
+  properties?: Record<string, unknown>;
 }
 
-export function hasWeMapToken(): boolean {
-  return getWeMapAccessToken().length > 0;
+interface PeliasResponse {
+  features?: PeliasRawFeature[];
 }
 
-export function getAvailableStyles(useWeMap: boolean = hasWeMapToken()): WeMapStyleItem[] {
-  return useWeMap ? WEMAP_STYLE_OPTIONS : FALLBACK_STYLE_OPTIONS;
+function mapPeliasFeatureToGeocoderFeature(
+  feature: PeliasRawFeature | null | undefined,
+): GeocoderFeature | null {
+  const coords = feature?.geometry?.coordinates;
+  if (
+    !feature ||
+    !Array.isArray(coords) ||
+    coords.length < 2 ||
+    !Number.isFinite(coords[0]) ||
+    !Number.isFinite(coords[1])
+  ) {
+    return null;
+  }
+
+  const props = (feature.properties ?? {}) as Record<string, unknown>;
+  const label =
+    (typeof props.label === 'string' && props.label.trim()) ||
+    (typeof props.name === 'string' && props.name.trim()) ||
+    '';
+  const id = String(
+    props.id ?? props.gid ?? `${coords[0].toFixed(5)},${coords[1].toFixed(5)}`,
+  );
+  const bbox =
+    Array.isArray(feature.bbox) &&
+    feature.bbox.length >= 4 &&
+    feature.bbox.slice(0, 4).every((n) => Number.isFinite(n))
+      ? ([
+          feature.bbox[0],
+          feature.bbox[1],
+          feature.bbox[2],
+          feature.bbox[3],
+        ] as [number, number, number, number])
+      : undefined;
+  const placeType =
+    typeof props.layer === 'string' && props.layer.trim()
+      ? [props.layer.trim()]
+      : [];
+
+  return {
+    id,
+    place_name: label,
+    address: label || undefined,
+    center: [coords[0], coords[1]],
+    bbox,
+    place_type: placeType,
+    engine: 'pelias',
+    properties: props,
+    raw: feature,
+  };
+}
+
+/**
+ * Same-origin proxied WeMap Pelias geocoder provider (`/api/wemap/geocode-2`).
+ * Never appends `key=` or any client-side token.
+ */
+export function createProxiedWeMapGeocoderProvider(
+  language: LanguageCode,
+  options?: {
+    baseUrl?: string;
+    fetchImpl?: typeof fetch;
+  },
+): GeocoderProvider {
+  const baseUrl = (options?.baseUrl ?? WEMAP_PROXY_GEOCODE_BASE_URL).replace(
+    /\/+$/,
+    '',
+  );
+  const fetchFn = options?.fetchImpl ?? fetch;
+
+  return {
+    async search(query, searchOpts, signal) {
+      const params = new URLSearchParams();
+      params.set('text', query);
+      params.set('size', String(searchOpts?.limit ?? 6));
+      params.set('lang', searchOpts?.language || language);
+      params.set('boundary.country', searchOpts?.countries || 'vn');
+
+      if (
+        Array.isArray(searchOpts?.proximity) &&
+        searchOpts.proximity.length >= 2 &&
+        Number.isFinite(searchOpts.proximity[0]) &&
+        Number.isFinite(searchOpts.proximity[1])
+      ) {
+        params.set('location.lon', String(searchOpts.proximity[0]));
+        params.set('location.lat', String(searchOpts.proximity[1]));
+      }
+
+      if (searchOpts?.viewbox) {
+        const parts = searchOpts.viewbox.split(',').map(Number);
+        if (parts.length === 4 && parts.every((n) => Number.isFinite(n))) {
+          const [lon1, lat1, lon2, lat2] = parts;
+          params.set('bbox.min_lon', String(Math.min(lon1, lon2)));
+          params.set('bbox.max_lon', String(Math.max(lon1, lon2)));
+          params.set('bbox.min_lat', String(Math.min(lat1, lat2)));
+          params.set('bbox.max_lat', String(Math.max(lat1, lat2)));
+        }
+      }
+
+      if (searchOpts?.params) {
+        for (const [paramKey, val] of Object.entries(searchOpts.params)) {
+          if (val == null || paramKey === 'key' || paramKey === 'access_token') {
+            continue;
+          }
+          params.set(paramKey, String(val));
+        }
+      }
+
+      const res = await fetchFn(`${baseUrl}/search?${params.toString()}`, {
+        headers: { Accept: 'application/json' },
+        ...(signal ? { signal } : {}),
+      });
+      if (!res.ok) {
+        throw new Error(`WeMap proxy search failed with HTTP ${res.status}`);
+      }
+
+      const data = (await res.json()) as PeliasResponse | null;
+      const features = Array.isArray(data?.features) ? data.features : [];
+      const mapped: GeocoderFeature[] = [];
+      for (const raw of features) {
+        const feature = mapPeliasFeatureToGeocoderFeature(raw);
+        if (feature) mapped.push(feature);
+      }
+      return mapped;
+    },
+
+    async reverse(coords, searchOpts, signal) {
+      const params = new URLSearchParams();
+      params.set('point.lon', String(coords[0]));
+      params.set('point.lat', String(coords[1]));
+      params.set('lang', searchOpts?.language || language);
+
+      if (searchOpts?.params) {
+        for (const [paramKey, val] of Object.entries(searchOpts.params)) {
+          if (val == null || paramKey === 'key' || paramKey === 'access_token') {
+            continue;
+          }
+          params.set(paramKey, String(val));
+        }
+      }
+
+      const res = await fetchFn(`${baseUrl}/reverse?${params.toString()}`, {
+        headers: { Accept: 'application/json' },
+        ...(signal ? { signal } : {}),
+      });
+      if (!res.ok) {
+        throw new Error(
+          `WeMap proxy reverse geocode failed with HTTP ${res.status}`,
+        );
+      }
+
+      const data = (await res.json()) as PeliasResponse | null;
+      const first = Array.isArray(data?.features) ? data.features[0] : null;
+      return mapPeliasFeatureToGeocoderFeature(first);
+    },
+  };
+}
+
+export function getAvailableStyles(
+  useWeMap: boolean = isWeMapProxyEnabled(),
+  origin?: string,
+): WeMapStyleItem[] {
+  if (!useWeMap) return FALLBACK_STYLE_OPTIONS;
+  return WEMAP_STYLE_OPTIONS.map((style) => ({
+    ...style,
+    url: getWeMapStyleUrl(style.id, origin),
+  }));
 }
 
 export function resolveMapStyle(
   theme: ThemeMode,
-  useWeMap: boolean = hasWeMapToken(),
+  useWeMap: boolean = isWeMapProxyEnabled(),
+  origin?: string,
 ): WeMapStyleItem {
   if (useWeMap) {
+    const styles = getAvailableStyles(true, origin);
     const id = theme === 'dark' ? 'tomtom-night' : 'osm-bright';
-    return WEMAP_STYLE_OPTIONS.find((s) => s.id === id) ?? WEMAP_STYLE_OPTIONS[0];
+    return styles.find((s) => s.id === id) ?? styles[0];
   }
   const id = theme === 'dark' ? 'carto-dark' : 'carto-light';
   return FALLBACK_STYLE_OPTIONS.find((s) => s.id === id) ?? FALLBACK_STYLE_OPTIONS[0];
 }
 
 export function createGeocoderProvider(language: LanguageCode): GeocoderProvider {
-  const token = getWeMapAccessToken();
-  if (token) {
-    return wemapgl.weGeoCoderProvider({
-      version: 2,
-      apiKey: token,
-    });
+  if (isWeMapProxyEnabled()) {
+    return createProxiedWeMapGeocoderProvider(language);
   }
   return createPublicNominatimProvider(language);
 }
@@ -549,7 +773,7 @@ export function createBoundedHueGeocoderProvider(
   const fallbackProvider =
     options?.fallbackProvider !== undefined
       ? options.fallbackProvider
-      : !innerProvider && hasWeMapToken()
+      : !innerProvider && isWeMapProxyEnabled()
         ? createPublicNominatimProvider(language)
         : null;
   const checkInProvince = options?.isInProvince ?? defaultIsPointInHueProvince;
