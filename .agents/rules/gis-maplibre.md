@@ -1,13 +1,13 @@
 # GIS & WeMap GL JS Technical Guidelines
 
-This rulebook governs all geospatial, mapping, and spatial computation code in the project (Constitution v3.0.0).
+This rulebook governs all geospatial, mapping, and spatial computation code in the project (Constitution v3.1.0).
 
 ## Core Libraries & Versions
 - **Map Engine:** `wemap-gl-js` (WeMap GL JS SDK, Mapbox/MapLibre-compatible runtime API)
 - **Spatial Calculations:** `@turf/turf` (v7+)
 - **Basemap Styles:**
-  - With `NEXT_PUBLIC_WEMAP_ACCESS_TOKEN`: WeMap vector styles (`wemap://osm-bright/style.json`, dark/satellite presets via `WeStyleSelector`).
-  - Without token (graceful fallback): CartoDB Positron / Dark Matter GL vector styles (`https://basemaps.cartocdn.com/gl/positron-gl-style/style.json` / `dark-matter-gl-style/style.json`) with **zero HTTP 401 errors**.
+  - With server-only `WEMAP_ACCESS_TOKEN` (detected at runtime via `/api/wemap/status`): WeMap vector styles and geocoding served through the hardened same-origin proxy (`/api/wemap/*`), never via direct browser requests to `apis.wemap.asia` or client-side token URLs.
+  - Without token (graceful fallback): CartoDB Positron / Dark Matter GL vector styles (`https://basemaps.cartocdn.com/gl/positron-gl-style/style.json` / `dark-matter-gl-style/style.json`) with **zero HTTP 401/503 errors**.
 
 ---
 
@@ -28,10 +28,11 @@ WeMap GL JS requires the browser `window` and WebGL contexts. It **must never** 
    - Never call `map.getSource(...)`, `map.addSource(...)`, `map.addLayer(...)`, or `map.getLayer(...)` before the style is loaded (`map.isStyleLoaded()` or inside a `load` / `style.load` callback).
    - Whenever `WeStyleSelector` or theme switching calls `map.setStyle(...)`, Mapbox/WeMap removes all runtime sources and layers. Every layer module MUST subscribe to `style.load` (or a central `styleVersion` counter bumped on `style.load`) and idempotently re-register its sources, layers, filters, paint expressions, and event handlers.
    - Always check `if (map.getLayer(id))` / `if (map.getSource(id))` before adding or removing during cleanup or re-hydration.
-4. **Graceful Tokenless Fallback:**
-   - Check `const token = process.env.NEXT_PUBLIC_WEMAP_ACCESS_TOKEN?.trim() || '';`.
-   - Never pass an empty token into `wemap://` style requests or `weGeoCoderProvider(...)` when `token` is empty.
-   - In fallback mode, use CartoDB GL styles and disable WeMap authenticated geocoding calls (relying on local `search_index.json` via Fuse.js, optionally `nominatim`).
+4. **Server-Side Token Proxy & Graceful Tokenless Fallback:**
+   - Keep the WeMap token strictly server-side in `WEMAP_ACCESS_TOKEN`; never expose it to client bundles or prefix it with `NEXT_PUBLIC_`.
+   - Detect availability at runtime via `/api/wemap/status` and route all authenticated WeMap style, tile, and geocoding requests through the hardened same-origin proxy (`/api/wemap/[...path]`).
+   - Never issue direct browser requests to `apis.wemap.asia`, pass unproxied `wemap://` style URLs with client tokens, or invoke `weGeoCoderProvider(...)` when proxy mode is disabled.
+   - In fallback mode, use CartoDB GL styles and disable authenticated WeMap geocoding calls (relying on local `search_index.json` via Fuse.js, optionally `nominatim`) so the app produces **zero HTTP 401/503 errors**.
 
 ---
 
