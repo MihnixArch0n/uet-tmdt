@@ -39,8 +39,8 @@ export function parseStreamError(
       fallbackReason: 'service_error',
       localizedMessage:
         language === 'vi'
-          ? 'Model Gemini đang quá tải tạm thời. Vui lòng thử lại sau ít giây.'
-          : 'Gemini model is temporarily overloaded. Please retry in a few seconds.',
+          ? 'Model AI đang quá tải tạm thời. Vui lòng thử lại sau ít giây.'
+          : 'AI model is temporarily overloaded. Please retry in a few seconds.',
     };
   }
 

@@ -18,6 +18,7 @@
     "@ai-sdk/google": "^4.0.128",
     "@ai-sdk/react": "^4.0.189",
     "@base-ui/react": "^1.9.0",
+    "@openrouter/ai-sdk-provider": "^3.1.0",
     "@turf/turf": "^7.4.0",
     "ai": "^7.0.184",
     "class-variance-authority": "^0.7.1",
