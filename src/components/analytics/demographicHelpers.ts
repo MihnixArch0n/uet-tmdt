@@ -1,5 +1,4 @@
 import type {
-  CompanyEmployeeBand,
   CompanyIndustry,
   PoiCategory,
   WardDemographicMetric,
@@ -8,7 +7,6 @@ import type { Language } from '@/lib/i18n/translations';
 import {
   COMPANY_INDUSTRY_COLORS,
   getCompanyIndustryLabel,
-  getEmployeeBandLabel,
   getPoiCategoryLabel,
   POI_CATEGORY_COLORS,
 } from '@/lib/i18n/categoryTranslations';
@@ -270,26 +268,4 @@ export function buildCompanyIndustryChartData(
     }))
     .filter((item) => item.count > 0)
     .sort((a, b) => b.count - a.count);
-}
-
-export function buildCompanyBandChartData(
-  counts: Record<CompanyEmployeeBand, number>,
-  language: Language
-): CategoryBreakdownDatum[] {
-  const bandColors: Record<CompanyEmployeeBand, string> = {
-    micro: '#94a3b8',
-    small: '#38bdf8',
-    medium: '#6366f1',
-    large: '#7c3aed',
-  };
-  const entries = Object.entries(counts) as Array<[CompanyEmployeeBand, number]>;
-  const total = entries.reduce((sum, [, n]) => sum + (isFiniteNumber(n) ? n : 0), 0);
-
-  return entries.map(([band, count]) => ({
-    key: band,
-    label: getEmployeeBandLabel(band, language),
-    count: isFiniteNumber(count) ? count : 0,
-    pct: total > 0 ? Number((((count || 0) / total) * 100).toFixed(1)) : 0,
-    color: bandColors[band],
-  }));
 }

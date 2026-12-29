@@ -15,7 +15,6 @@ export interface TranslationDictionary {
     name: string;
     pageTitle: string;
     subtitle: string;
-    provinceLabel: string;
     resetView: string;
     lightMode: string;
     darkMode: string;
@@ -26,7 +25,6 @@ export interface TranslationDictionary {
   wemap: {
     fallbackBadge: string;
     fallbackNotice: string;
-    liveBadge: string;
     dismiss: string;
   };
   layers: {
@@ -36,14 +34,7 @@ export interface TranslationDictionary {
     hideAll: string;
     items: Record<LayerKey, { label: string; description: string }>;
     populationModeLabel: string;
-    mode2d: string;
-    mode3d: string;
-    metricLabel: string;
-    metricDensity: string;
-    metricPopulation: string;
     legendTitle: string;
-    legendLow: string;
-    legendHigh: string;
     units: {
       features: string;
       wards: string;
@@ -57,8 +48,6 @@ export interface TranslationDictionary {
     all: string;
     official: string;
     mock: string;
-    officialHint: string;
-    mockHint: string;
   };
   search: {
     placeholder: string;
@@ -81,7 +70,6 @@ export interface TranslationDictionary {
     close: string;
     activeCount: string;
     reset: string;
-    searchInput: string;
     wardLabel: string;
     allWards: string;
     poiCategories: string;
@@ -162,7 +150,6 @@ export interface TranslationDictionary {
     routeToLogistics: string;
     routeToCompetitor: string;
     noOriginHint: string;
-    offlineNotice: string;
   };
   site: {
     toggle: string;
@@ -178,13 +165,7 @@ export interface TranslationDictionary {
     excludedTitle: string;
     excludedDesc: string;
     clear: string;
-    ringLabels: {
-      ring1: string;
-      ring2: string;
-      ring3: string;
-    };
     reverseGeocodeLoading: string;
-    reverseGeocodeFallback: string;
     addressLabel: string;
     nearestLogistics: string;
     nearestCompetitor: string;
@@ -204,7 +185,6 @@ export interface TranslationDictionary {
     compareWinnerA: string;
     compareWinnerB: string;
     compareWinnerTie: string;
-    compareDeltaLabel: string;
     compareMetricLabel: string;
     compareExcludedBadge: string;
     compareHintA: string;
@@ -253,17 +233,6 @@ export interface TranslationDictionary {
   };
   ai: {
     buttonLabel: string;
-    title: string;
-    subtitle: string;
-    promptPlaceholder: string;
-    analyze: string;
-    analyzing: string;
-    close: string;
-    fallbackBadge: string;
-    liveBadge: string;
-    contextSummary: string;
-    emptyState: string;
-    error: string;
   };
   roadClasses: Record<RoadClass, string>;
   poiCategories: Record<PoiCategory, string>;
@@ -279,7 +248,6 @@ export const translations: Record<Language, TranslationDictionary> = {
       name: 'AtlasIQ Market Research',
       pageTitle: 'AtlasIQ — Phân tích Thị trường GIS Thành phố Huế',
       subtitle: 'GIS 6 lớp trên nền WeMap GL JS',
-      provinceLabel: 'Tỉnh/TP đang phân tích',
       resetView: 'Về toàn tỉnh',
       lightMode: 'Chế độ sáng',
       darkMode: 'Chế độ tối',
@@ -291,7 +259,6 @@ export const translations: Record<Language, TranslationDictionary> = {
       fallbackBadge: 'CartoDB Fallback',
       fallbackNotice:
         'Chưa cấu hình WEMAP_ACCESS_TOKEN trên máy chủ (hoặc proxy WeMap tạm gián đoạn). Bản đồ đang dùng nền CartoDB dự phòng và tìm kiếm cục bộ (0 lỗi 401).',
-      liveBadge: 'WeMap Live',
       dismiss: 'Ẩn thông báo',
     },
     layers: {
@@ -326,14 +293,7 @@ export const translations: Record<Language, TranslationDictionary> = {
         },
       },
       populationModeLabel: 'Hiển thị lớp dân số',
-      mode2d: '2D Choropleth',
-      mode3d: '3D Extrusion',
-      metricLabel: 'Chỉ tiêu',
-      metricDensity: 'Mật độ (người/km²)',
-      metricPopulation: 'Tổng dân số',
       legendTitle: 'Chú giải bản đồ',
-      legendLow: 'Thấp',
-      legendHigh: 'Cao',
       units: {
         features: 'đối tượng',
         wards: 'phường/xã',
@@ -347,8 +307,6 @@ export const translations: Record<Language, TranslationDictionary> = {
       all: 'Tất cả nguồn',
       official: 'Chính thức',
       mock: 'Dữ liệu mẫu',
-      officialHint: 'Ranh giới hành chính & POI OSM chính thức',
-      mockHint: 'Dữ liệu mô phỏng đúng schema, sẵn sàng thay 1:1',
     },
     search: {
       placeholder: 'Tìm phường/xã, đường, POI, doanh nghiệp...',
@@ -371,7 +329,6 @@ export const translations: Record<Language, TranslationDictionary> = {
       close: 'Đóng bộ lọc',
       activeCount: 'tiêu chí đang bật',
       reset: 'Đặt lại',
-      searchInput: 'Từ khóa lọc nhanh',
       wardLabel: 'Lọc theo phường/xã',
       allWards: 'Toàn bộ phường/xã',
       poiCategories: 'Nhóm POI',
@@ -452,7 +409,6 @@ export const translations: Record<Language, TranslationDictionary> = {
       routeToLogistics: 'Tới Logistics gần nhất',
       routeToCompetitor: 'Tới đối thủ gần nhất',
       noOriginHint: 'Chưa có điểm xuất phát — hãy chọn điểm đi hoặc định vị GPS của bạn.',
-      offlineNotice: 'Đang dùng định tuyến OSRM công cộng (chế độ không token, 0 lỗi 401).',
     },
     site: {
       toggle: 'Đánh giá vị trí',
@@ -468,13 +424,7 @@ export const translations: Record<Language, TranslationDictionary> = {
       excludedTitle: 'Khu vực bị loại trừ',
       excludedDesc: 'Dân số tiếp cận trong bán kính 3 km nhỏ hơn 5.000 người nên Điểm = 0.',
       clear: 'Xóa ghim',
-      ringLabels: {
-        ring1: 'Vòng 1 (0–1 km)',
-        ring2: 'Vòng 2 (1–2 km)',
-        ring3: 'Vòng 3 (2–3 km)',
-      },
       reverseGeocodeLoading: 'Đang tra cứu địa chỉ...',
-      reverseGeocodeFallback: 'Không lấy được địa chỉ chi tiết — hiển thị tọa độ',
       addressLabel: 'Địa chỉ',
       nearestLogistics: 'Logistics gần nhất',
       nearestCompetitor: 'Đối thủ gần nhất',
@@ -494,7 +444,6 @@ export const translations: Record<Language, TranslationDictionary> = {
       compareWinnerA: 'Vị trí A trội hơn',
       compareWinnerB: 'Vị trí B trội hơn',
       compareWinnerTie: 'Cân bằng',
-      compareDeltaLabel: 'Chênh lệch (A−B)',
       compareMetricLabel: 'Chỉ số',
       compareExcludedBadge: 'Loại trừ',
       compareHintA: 'Nhấp bản đồ để chọn hoặc thay đổi Vị trí A',
@@ -547,17 +496,6 @@ export const translations: Record<Language, TranslationDictionary> = {
     },
     ai: {
       buttonLabel: 'Tư vấn AI',
-      title: 'Chuyên gia Tư vấn Thị trường AI',
-      subtitle: 'Phân tích tổng hợp từ cả 6 lớp dữ liệu & điểm vị trí 3 vòng',
-      promptPlaceholder: 'VD: Đánh giá tiềm năng mở cửa hàng tiện lợi tại khu vực này...',
-      analyze: 'Phân tích ngay',
-      analyzing: 'Đang tổng hợp dữ liệu 6 lớp...',
-      close: 'Đóng',
-      fallbackBadge: 'Chế độ mô phỏng',
-      liveBadge: 'Gemini Live',
-      contextSummary: 'Ngữ cảnh dữ liệu gửi đi',
-      emptyState: 'Nhập câu hỏi hoặc nhấn "Phân tích ngay" để nhận khuyến nghị chiến lược.',
-      error: 'Không thể kết nối dịch vụ AI. Vui lòng thử lại.',
     },
     roadClasses: {
       arterial: 'Đường trục chính',
@@ -603,7 +541,6 @@ export const translations: Record<Language, TranslationDictionary> = {
       name: 'AtlasIQ Market Research',
       pageTitle: 'AtlasIQ — Hue City GIS Market Research',
       subtitle: '6-layer GIS powered by WeMap GL JS',
-      provinceLabel: 'Active province',
       resetView: 'Reset province',
       lightMode: 'Light mode',
       darkMode: 'Dark mode',
@@ -615,7 +552,6 @@ export const translations: Record<Language, TranslationDictionary> = {
       fallbackBadge: 'CartoDB Fallback',
       fallbackNotice:
         'Server-side WEMAP_ACCESS_TOKEN is not configured (or WeMap proxy is unavailable). Using CartoDB fallback basemap and local Fuse.js search (zero HTTP 401 errors).',
-      liveBadge: 'WeMap Live',
       dismiss: 'Dismiss',
     },
     layers: {
@@ -650,14 +586,7 @@ export const translations: Record<Language, TranslationDictionary> = {
         },
       },
       populationModeLabel: 'Population render mode',
-      mode2d: '2D Choropleth',
-      mode3d: '3D Extrusion',
-      metricLabel: 'Metric',
-      metricDensity: 'Density (ppl/km²)',
-      metricPopulation: 'Population',
       legendTitle: 'Map Legend',
-      legendLow: 'Low',
-      legendHigh: 'High',
       units: {
         features: 'features',
         wards: 'wards',
@@ -671,8 +600,6 @@ export const translations: Record<Language, TranslationDictionary> = {
       all: 'All sources',
       official: 'Official',
       mock: 'Mock',
-      officialHint: 'Official administrative boundaries & OSM POIs',
-      mockHint: 'Schema-matched mock records ready for 1:1 swap',
     },
     search: {
       placeholder: 'Search wards, roads, POIs, companies...',
@@ -695,7 +622,6 @@ export const translations: Record<Language, TranslationDictionary> = {
       close: 'Close filters',
       activeCount: 'active filters',
       reset: 'Reset',
-      searchInput: 'Quick keyword filter',
       wardLabel: 'Filter by ward',
       allWards: 'All wards',
       poiCategories: 'POI categories',
@@ -776,7 +702,6 @@ export const translations: Record<Language, TranslationDictionary> = {
       routeToLogistics: 'Nearest logistics',
       routeToCompetitor: 'Nearest competitor',
       noOriginHint: 'No origin set yet — pick a start point or locate yourself.',
-      offlineNotice: 'Using public OSRM routing fallback (tokenless mode, zero 401 errors).',
     },
     site: {
       toggle: 'Site Scoring',
@@ -792,13 +717,7 @@ export const translations: Record<Language, TranslationDictionary> = {
       excludedTitle: 'Excluded area',
       excludedDesc: 'Reachable population within 3 km is below 5,000, so Score = 0.',
       clear: 'Clear pin',
-      ringLabels: {
-        ring1: 'Ring 1 (0–1 km)',
-        ring2: 'Ring 2 (1–2 km)',
-        ring3: 'Ring 3 (2–3 km)',
-      },
       reverseGeocodeLoading: 'Resolving address...',
-      reverseGeocodeFallback: 'Detailed address unavailable — showing coordinates',
       addressLabel: 'Address',
       nearestLogistics: 'Nearest logistics',
       nearestCompetitor: 'Nearest competitor',
@@ -818,7 +737,6 @@ export const translations: Record<Language, TranslationDictionary> = {
       compareWinnerA: 'Site A leads',
       compareWinnerB: 'Site B leads',
       compareWinnerTie: 'Tie',
-      compareDeltaLabel: 'Delta (A−B)',
       compareMetricLabel: 'Metric',
       compareExcludedBadge: 'Excluded',
       compareHintA: 'Click map to place or update Site A',
@@ -871,17 +789,6 @@ export const translations: Record<Language, TranslationDictionary> = {
     },
     ai: {
       buttonLabel: 'AI Consultant',
-      title: 'AI Market Research Consultant',
-      subtitle: 'Grounded in all 6 active layers & 3-ring site scoring',
-      promptPlaceholder: 'e.g., Evaluate convenience store potential at this location...',
-      analyze: 'Analyze now',
-      analyzing: 'Synthesizing 6-layer evidence...',
-      close: 'Close',
-      fallbackBadge: 'Mock Mode',
-      liveBadge: 'Gemini Live',
-      contextSummary: 'Grounded context payload',
-      emptyState: 'Enter a question or click "Analyze now" for grounded recommendations.',
-      error: 'Unable to reach AI service. Please try again.',
     },
     roadClasses: {
       arterial: 'Arterial',

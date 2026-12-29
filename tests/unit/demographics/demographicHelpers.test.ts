@@ -2,7 +2,6 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   buildAgeChartData,
-  buildCompanyBandChartData,
   buildCompanyIndustryChartData,
   buildGenderChartData,
   buildPoiCategoryChartData,
@@ -106,7 +105,7 @@ describe('demographicHelpers — chart builders', () => {
     assert.equal(data[2].shortName, 'Vân Đồn');
   });
 
-  it('builds POI category, company industry, and employee band datasets', () => {
+  it('builds POI category and company industry datasets', () => {
     const poiData = buildPoiCategoryChartData(
       { retail: 10, logistics: 5, fnb: 0, education: 2, healthcare: 1, tourism_service: 2 },
       'en',
@@ -129,13 +128,6 @@ describe('demographicHelpers — chart builders', () => {
     );
     assert.equal(indData.length, 2);
     assert.equal(indData[0].pct, 60);
-
-    const bandData = buildCompanyBandChartData(
-      { micro: 2, small: 5, medium: 2, large: 1 },
-      'en',
-    );
-    assert.equal(bandData.length, 4);
-    assert.equal(bandData[1].pct, 50);
   });
 });
 

@@ -484,7 +484,3 @@ export function SiteSelectionPanel() {
     </div>
   );
 }
-
-export function SiteSelectionTool() {
-  return <SiteSelectionTrigger />;
-}
