@@ -44,11 +44,11 @@ export const CANONICAL_LAYER_ORDER = [
   // Layer 2: Ward Boundaries
   'ward-boundaries-fill',
   'ward-boundaries-line',
-  'ward-boundaries-label',
   // Layer 5: Ward Population (2D Choropleth / 3D Extrusion)
   'ward-population-fill',
   'ward-population-extrusion',
   'ward-population-outline',
+  'ward-boundaries-label',
   // Layer 3: Road Network
   'roads-casing',
   'roads-alley',

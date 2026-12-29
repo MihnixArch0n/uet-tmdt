@@ -128,6 +128,7 @@ interface WeRoutingInternals {
     _drawRoute?: (routes: unknown) => void;
     _updateMarker?: (field: 'from' | 'to', point: RoutingPointState) => void;
     _onMouseMove?: (e: wemapgl.MapMouseEvent) => void;
+    _onMapClick?: (e: wemapgl.MapMouseEvent) => void;
   };
 }
 
@@ -469,14 +470,46 @@ export default function BaseMap() {
       }
 
       const originalRoutingMouseMove = routingRenderer?._onMouseMove;
+      let routingSetCursor = false;
       const guardedRoutingMouseMove = (e: wemapgl.MapMouseEvent) => {
-        if (useMapStore.getState().isSiteSelectionActive) return;
-        originalRoutingMouseMove?.(e);
+        if (useMapStore.getState().isSiteSelectionActive) {
+          routingSetCursor = false;
+          return;
+        }
+        const routeLayers = [ROUTING_LAYER_ID, ROUTING_ALT_LAYER_ID].filter((id) =>
+          Boolean(map.getLayer(id)),
+        );
+        if (routeLayers.length === 0) {
+          if (routingSetCursor) {
+            map.getCanvas().style.cursor = '';
+            routingSetCursor = false;
+          }
+          return;
+        }
+        const hits = map.queryRenderedFeatures(e.point, { layers: routeLayers });
+        if (hits && hits.length > 0) {
+          map.getCanvas().style.cursor = 'pointer';
+          routingSetCursor = true;
+        } else if (routingSetCursor) {
+          map.getCanvas().style.cursor = '';
+          routingSetCursor = false;
+        }
       };
       if (routingRenderer && originalRoutingMouseMove) {
         map.off('mousemove', originalRoutingMouseMove);
         routingRenderer._onMouseMove = guardedRoutingMouseMove;
         map.on('mousemove', guardedRoutingMouseMove);
+      }
+
+      const originalRoutingMapClick = routingRenderer?._onMapClick;
+      const guardedRoutingMapClick = (e: wemapgl.MapMouseEvent) => {
+        if (useMapStore.getState().isSiteSelectionActive) return;
+        originalRoutingMapClick?.(e);
+      };
+      if (routingRenderer && originalRoutingMapClick) {
+        map.off('click', originalRoutingMapClick);
+        routingRenderer._onMapClick = guardedRoutingMapClick;
+        map.on('click', guardedRoutingMapClick);
       }
 
       const handleRoutingShow = () => useMapStore.getState().setRoutingOpen(true);
@@ -641,6 +674,29 @@ export default function BaseMap() {
         const requestId = ++clickSeqRef.current[targetSlot];
         const locale = useMapStore.getState().language;
 
+        const prevSite = targetSlot === 'A' ? scoring.siteA : scoring.siteB;
+        const prevAddress =
+          targetSlot === 'A' ? { ...scoring.addressA } : { ...scoring.addressB };
+        let scoringAborted = false;
+
+        const restorePreviousAddress = () => {
+          const latestScoring = useSiteScoringStore.getState();
+          if (!prevSite) {
+            const currentSite =
+              targetSlot === 'A' ? latestScoring.siteA : latestScoring.siteB;
+            if (!currentSite) {
+              latestScoring.setSlotAddress(targetSlot, 'idle', null);
+            }
+            return;
+          }
+          latestScoring.setSlotAddress(
+            targetSlot,
+            prevAddress.status,
+            prevAddress.text,
+            prevSite.center,
+          );
+        };
+
         reverseAborts[targetSlot]?.abort();
         const controller = new AbortController();
         reverseAborts[targetSlot] = controller;
@@ -663,31 +719,16 @@ export default function BaseMap() {
         })
           .then((result) => {
             if (!result) {
+              scoringAborted = true;
+              controller.abort();
               if (isMountedRef.current && requestId === clickSeqRef.current[targetSlot]) {
-                const latestScoring = useSiteScoringStore.getState();
-                const currentSite =
-                  targetSlot === 'A' ? latestScoring.siteA : latestScoring.siteB;
-                if (!currentSite) {
-                  latestScoring.setSlotAddress(targetSlot, 'idle', null);
-                } else if (resolvedReverse) {
-                  latestScoring.setSlotAddress(
-                    targetSlot,
-                    resolvedReverse.status,
-                    resolvedReverse.address,
-                    currentSite.center,
-                  );
-                } else {
-                  latestScoring.setSlotAddress(
-                    targetSlot,
-                    'fallback',
-                    null,
-                    currentSite.center,
-                  );
-                }
+                restorePreviousAddress();
               }
               return;
             }
             if (!isMountedRef.current || requestId !== clickSeqRef.current[targetSlot]) {
+              scoringAborted = true;
+              controller.abort();
               return;
             }
             const latestScoring = useSiteScoringStore.getState();
@@ -711,28 +752,11 @@ export default function BaseMap() {
             }
           })
           .catch((err) => {
+            scoringAborted = true;
+            controller.abort();
             console.error('Failed to evaluate candidate site:', err);
             if (isMountedRef.current && requestId === clickSeqRef.current[targetSlot]) {
-              const latestScoring = useSiteScoringStore.getState();
-              const currentSite =
-                targetSlot === 'A' ? latestScoring.siteA : latestScoring.siteB;
-              if (!currentSite) {
-                latestScoring.setSlotAddress(targetSlot, 'idle', null);
-              } else if (resolvedReverse) {
-                latestScoring.setSlotAddress(
-                  targetSlot,
-                  resolvedReverse.status,
-                  resolvedReverse.address,
-                  currentSite.center,
-                );
-              } else {
-                latestScoring.setSlotAddress(
-                  targetSlot,
-                  'fallback',
-                  null,
-                  currentSite.center,
-                );
-              }
+              restorePreviousAddress();
             }
           });
 
@@ -742,6 +766,7 @@ export default function BaseMap() {
         })
           .then((rev) => {
             if (
+              scoringAborted ||
               controller.signal.aborted ||
               !isMountedRef.current ||
               requestId !== clickSeqRef.current[targetSlot]
@@ -755,6 +780,7 @@ export default function BaseMap() {
           })
           .catch(() => {
             if (
+              scoringAborted ||
               controller.signal.aborted ||
               !isMountedRef.current ||
               requestId !== clickSeqRef.current[targetSlot]
@@ -793,6 +819,9 @@ export default function BaseMap() {
         if (routingRenderer && originalRoutingMouseMove) {
           map.off('mousemove', guardedRoutingMouseMove);
         }
+        if (routingRenderer && originalRoutingMapClick) {
+          map.off('click', guardedRoutingMapClick);
+        }
         routingRef.current = null;
         styleSelectorRef.current = null;
         map.off('style.load', handleStyleLoad);
@@ -813,13 +842,6 @@ export default function BaseMap() {
       teardown = null;
     };
   }, []);
-
-  // Re-restore WeRouting route layers after any style switch completes
-  useEffect(() => {
-    const map = mapRef.current;
-    if (!map || !isLoaded || !isMapAlive(map)) return;
-    restoreWeRoutingLayers(map, routingRef.current);
-  }, [styleVersion, isLoaded]);
 
   // Switch basemap style smoothly when app theme actually changes (never on initial hydration)
   useEffect(() => {
@@ -1031,10 +1053,11 @@ export default function BaseMap() {
   useEffect(() => {
     const is3dActive = showWardPopulation && populationRenderMode === '3d';
     const was3dActive = prev3dActiveRef.current;
-    prev3dActiveRef.current = is3dActive;
 
     const map = mapRef.current;
     if (!map || !isLoaded || !isMapAlive(map)) return;
+
+    prev3dActiveRef.current = is3dActive;
 
     if (is3dActive && !was3dActive) {
       map.easeTo({ pitch: 48, bearing: -15, duration: 700 });

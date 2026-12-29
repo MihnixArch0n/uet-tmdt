@@ -1,6 +1,5 @@
 import {
   clearMarketDataCache,
-  loadAllMarketDatasets,
   loadCompanies,
   loadPois,
   loadProvinceBoundary,
@@ -36,16 +35,6 @@ export async function loadCachedPois(): Promise<PoiCollection | null> {
   return loadPois().catch(() => null);
 }
 
-export async function loadCachedCompanies(): Promise<CompanyCollection | null> {
-  if (typeof window === 'undefined' || typeof fetch !== 'function') return null;
-  return loadCompanies().catch(() => null);
-}
-
-export async function loadCachedRoads(): Promise<RoadCollection | null> {
-  if (typeof window === 'undefined' || typeof fetch !== 'function') return null;
-  return loadRoads().catch(() => null);
-}
-
 export async function loadCachedDemographicsList(): Promise<WardDemographicMetric[]> {
   if (typeof window === 'undefined' || typeof fetch !== 'function') return [];
   return loadWardDemographics().catch(() => []);
@@ -62,24 +51,11 @@ export async function loadDemographicsIndex(): Promise<
   return idx;
 }
 
-export async function loadCachedBoundaryHierarchy(): Promise<
-  SiteBoundaryCollection[]
-> {
-  if (typeof window === 'undefined' || typeof fetch !== 'function') return [];
-  const [wards, province] = await Promise.all([
-    loadWardBoundaries().catch(() => null),
-    loadProvinceBoundary().catch(() => null),
-  ]);
-  return [wards, province].filter(
-    (col): col is SiteBoundaryCollection =>
-      Boolean(col && Array.isArray(col.features) && col.features.length > 0),
-  );
-}
-
 /**
- * Loads and caches all 6 data layers needed for client-side 3-Concentric-Ring scoring
- * by reusing the centralized loader in `src/lib/marketData.ts`.
- * Never stores heavy GeoJSON payloads inside Zustand.
+ * Loads and caches only the 6 GIS layers needed for client-side 3-Concentric-Ring
+ * scoring (without fetching `search_index.json`), reusing `src/lib/marketData.ts`.
+ * Fails fast if required ward boundaries or demographics fail to load or are empty;
+ * optional layers degrade gracefully to `null`.
  */
 export async function loadSiteScoringDatasets(): Promise<SiteScoringDatasets> {
   if (typeof window === 'undefined' || typeof fetch !== 'function') {
@@ -94,36 +70,67 @@ export async function loadSiteScoringDatasets(): Promise<SiteScoringDatasets> {
     };
   }
 
-  try {
-    const all = await loadAllMarketDatasets();
-    const boundaries: SiteBoundaryCollection[] = [
-      all.wards,
-      all.province,
-    ].filter(
-      (col): col is SiteBoundaryCollection =>
-        Boolean(col && Array.isArray(col.features) && col.features.length > 0),
-    );
+  const [
+    wardsResult,
+    demographicsResult,
+    poisResult,
+    companiesResult,
+    roadsResult,
+    provinceResult,
+  ] = await Promise.allSettled([
+    loadWardBoundaries(),
+    loadWardDemographics(),
+    loadPois(),
+    loadCompanies(),
+    loadRoads(),
+    loadProvinceBoundary(),
+  ]);
 
-    return {
-      poisGeoJson: all.pois,
-      companiesGeoJson: all.companies,
-      roadsGeoJson: all.roads,
-      demographics: all.wardDemographics,
-      wardsGeoJson: all.wards,
-      provinceGeoJson: all.province,
-      boundaries,
-    };
-  } catch {
-    return {
-      poisGeoJson: null,
-      companiesGeoJson: null,
-      roadsGeoJson: null,
-      demographics: [],
-      wardsGeoJson: null,
-      provinceGeoJson: null,
-      boundaries: [],
-    };
+  if (wardsResult.status === 'rejected') {
+    const reason =
+      wardsResult.reason instanceof Error
+        ? wardsResult.reason.message
+        : String(wardsResult.reason);
+    throw new Error(`Failed to load required ward boundaries: ${reason}`);
   }
+  const wards = wardsResult.value;
+  if (!wards || !Array.isArray(wards.features) || wards.features.length === 0) {
+    throw new Error('Failed to load required ward boundaries: dataset is empty');
+  }
+
+  if (demographicsResult.status === 'rejected') {
+    const reason =
+      demographicsResult.reason instanceof Error
+        ? demographicsResult.reason.message
+        : String(demographicsResult.reason);
+    throw new Error(`Failed to load required ward demographics: ${reason}`);
+  }
+  const demographics = demographicsResult.value;
+  if (!Array.isArray(demographics) || demographics.length === 0) {
+    throw new Error('Failed to load required ward demographics: dataset is empty');
+  }
+
+  const poisGeoJson = poisResult.status === 'fulfilled' ? poisResult.value : null;
+  const companiesGeoJson =
+    companiesResult.status === 'fulfilled' ? companiesResult.value : null;
+  const roadsGeoJson = roadsResult.status === 'fulfilled' ? roadsResult.value : null;
+  const provinceGeoJson =
+    provinceResult.status === 'fulfilled' ? provinceResult.value : null;
+
+  const boundaries: SiteBoundaryCollection[] = [wards, provinceGeoJson].filter(
+    (col): col is SiteBoundaryCollection =>
+      Boolean(col && Array.isArray(col.features) && col.features.length > 0),
+  );
+
+  return {
+    poisGeoJson,
+    companiesGeoJson,
+    roadsGeoJson,
+    demographics,
+    wardsGeoJson: wards,
+    provinceGeoJson,
+    boundaries,
+  };
 }
 
 export function clearSiteDataCache(): void {

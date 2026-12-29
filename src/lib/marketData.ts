@@ -35,13 +35,18 @@ function fetchJsonCached<T>(url: string): Promise<T> {
   const existing = cache.get(url);
   if (existing) return existing as Promise<T>;
 
-  const promise = fetch(url).then((res) => {
-    if (!res.ok) {
+  const promise = fetch(url)
+    .then((res) => {
+      if (!res.ok) {
+        cache.delete(url);
+        throw new Error(`Failed to load ${url}: HTTP ${res.status}`);
+      }
+      return res.json() as Promise<T>;
+    })
+    .catch((err) => {
       cache.delete(url);
-      throw new Error(`Failed to load ${url}: HTTP ${res.status}`);
-    }
-    return res.json() as Promise<T>;
-  });
+      throw err;
+    });
 
   cache.set(url, promise);
   return promise;
@@ -216,16 +221,6 @@ export function buildDemographicIndex(
   const map = new Map<string, WardDemographicMetric>();
   for (const item of demographics) {
     map.set(item.code, item);
-  }
-  return map;
-}
-
-export function buildWardIndex(
-  wards: WardBoundaryCollection,
-): Map<string, WardBoundaryCollection['features'][number]> {
-  const map = new Map<string, WardBoundaryCollection['features'][number]>();
-  for (const wf of wards.features) {
-    map.set(wf.properties.code, wf);
   }
   return map;
 }
