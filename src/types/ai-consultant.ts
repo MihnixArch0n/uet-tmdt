@@ -121,11 +121,14 @@ export interface SiteEvaluationContext extends SiteEvaluationPayload {
   attached: boolean;
 }
 
+export type GuardrailBlockReason = 'off_topic' | 'prompt_injection';
+
 export interface ConsultantMessageMetadata {
   modelId: string;
   modelLabel: string;
   isFallback: boolean;
   fallbackFrom?: string;
+  isGuardrail?: boolean;
   attemptIndex: number;
 }
 

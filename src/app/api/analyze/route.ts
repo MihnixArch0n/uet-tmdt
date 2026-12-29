@@ -10,6 +10,14 @@ import {
 import { connection, NextResponse } from 'next/server';
 import { buildFallbackReport } from '@/lib/ai/fallback';
 import {
+  GUARDRAIL_MODEL_ID,
+  buildGuardrailMetadata,
+  buildGuardrailRefusalText,
+  classifyConsultantInput,
+  createGuardrailRefusalStream,
+  stripGuardrailTurns,
+} from '@/lib/ai/guardrail';
+import {
   buildMockMetadata,
   createMockConsultantStream,
   createStalledMockStream,
@@ -26,6 +34,7 @@ import { buildConsultantInstructions } from '@/lib/ai/prompts';
 import { analyzeRateLimiter, extractClientIp } from '@/lib/ai/rateLimit';
 import {
   MAX_ANALYZE_BODY_BYTES,
+  extractMessageText,
   validateAnalyzeRequest,
 } from '@/lib/ai/schema';
 import type {
@@ -33,6 +42,7 @@ import type {
   BusinessScenario,
   ConsultantUIMessage,
   ConsultationRegionContext,
+  GuardrailBlockReason,
   MockOutcome,
   SiteComparisonPayload,
   SiteEvaluationPayload,
@@ -84,6 +94,55 @@ function buildFallbackJsonResponse(params: {
       headers: params.headers,
     }
   );
+}
+
+function buildGuardrailStreamResponse(params: {
+  reason: GuardrailBlockReason;
+  language: Language;
+  scenario: BusinessScenario;
+  regionContext: ConsultationRegionContext;
+  messages: ConsultantUIMessage[];
+  abortSignal: AbortSignal;
+  aiMode: 'mock' | 'live';
+}) {
+  const metadata = buildGuardrailMetadata(params.language);
+  const refusalText = buildGuardrailRefusalText({
+    reason: params.reason,
+    language: params.language,
+    scenario: params.scenario,
+    regionContext: params.regionContext,
+  });
+  const guardrailStream = createGuardrailRefusalStream({
+    text: refusalText,
+    abortSignal: params.abortSignal,
+  });
+
+  const headers: Record<string, string> = {
+    'X-AtlasIQ-Guardrail': params.reason,
+    'X-AtlasIQ-Model': GUARDRAIL_MODEL_ID,
+    'X-AtlasIQ-Fallback': 'false',
+  };
+  if (params.aiMode === 'mock') {
+    headers['X-AtlasIQ-Mode'] = 'mock';
+  }
+
+  return createUIMessageStreamResponse({
+    stream: toUIMessageStream<ToolSet, ConsultantUIMessage>({
+      stream: guardrailStream,
+      originalMessages: params.messages,
+      sendReasoning: false,
+      messageMetadata: ({ part }) => {
+        if (part.type === 'start') {
+          return metadata;
+        }
+        return undefined;
+      },
+      onError: (err) =>
+        err instanceof Error ? err.message : 'Guardrail stream error',
+    }),
+    consumeSseStream: consumeStream,
+    headers,
+  });
 }
 
 export async function GET() {
@@ -165,6 +224,8 @@ export async function POST(req: Request) {
   };
 
   const aiMode = resolveAiMode(process.env.AI_MODE);
+  const latestUserText = extractMessageText(messages[messages.length - 1]);
+
   if (aiMode === 'mock') {
     const outcome: MockOutcome = mockOutcome ?? 'success';
 
@@ -226,6 +287,19 @@ export async function POST(req: Request) {
       });
     }
 
+    const guardrailDecision = classifyConsultantInput(latestUserText);
+    if (!guardrailDecision.allowed) {
+      return buildGuardrailStreamResponse({
+        reason: guardrailDecision.reason,
+        language,
+        scenario,
+        regionContext,
+        messages,
+        abortSignal: req.signal,
+        aiMode: 'mock',
+      });
+    }
+
     const metadata = buildMockMetadata(outcome);
     const mockStream = createMockConsultantStream({
       mode,
@@ -263,6 +337,19 @@ export async function POST(req: Request) {
 
   if (req.signal.aborted) {
     return new Response(null, { status: 499 });
+  }
+
+  const liveGuardrailDecision = classifyConsultantInput(latestUserText);
+  if (!liveGuardrailDecision.allowed) {
+    return buildGuardrailStreamResponse({
+      reason: liveGuardrailDecision.reason,
+      language,
+      scenario,
+      regionContext,
+      messages,
+      abortSignal: req.signal,
+      aiMode: 'live',
+    });
   }
 
   const clientIp = extractClientIp(req);
@@ -318,7 +405,10 @@ export async function POST(req: Request) {
       comparisonSites: comparisonSites ?? null,
     });
 
-    const modelMessages = await convertToModelMessages(messages);
+    const sanitized = stripGuardrailTurns(messages);
+    const messagesForModel =
+      sanitized.length > 0 ? sanitized : [messages[messages.length - 1]];
+    const modelMessages = await convertToModelMessages(messagesForModel);
 
     const probeResult = await probeAndLockModelStream({
       candidates: modelChain,

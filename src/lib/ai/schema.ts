@@ -215,6 +215,7 @@ const consultantMetadataSchema = z.object({
   modelLabel: z.string().max(128),
   isFallback: z.boolean(),
   fallbackFrom: z.string().max(128).optional(),
+  isGuardrail: z.boolean().optional(),
   attemptIndex: z.number().int().nonnegative().max(100),
 });
 
