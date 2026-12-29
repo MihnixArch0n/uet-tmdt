@@ -1,4 +1,4 @@
-import wemapgl from 'wemap-gl-js';
+import type wemapgl from 'wemap-gl-js';
 import { ACTIVE_PROVINCE } from '@/config/province';
 import {
   isPointInProvincePolygon,
