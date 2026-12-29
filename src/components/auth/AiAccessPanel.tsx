@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
@@ -116,6 +116,34 @@ function formatExpiry(expiresAt: number | null, language: 'vi' | 'en'): string |
   }
 }
 
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function isAiSessionResponse(value: unknown): value is AiSessionResponse {
+  return (
+    isPlainObject(value) &&
+    (value.mode === 'mock' || value.mode === 'live') &&
+    typeof value.authRequired === 'boolean' &&
+    typeof value.configured === 'boolean' &&
+    typeof value.authenticated === 'boolean' &&
+    (value.expiresAt === null || typeof value.expiresAt === 'number')
+  );
+}
+
+async function fetchAiSession(
+  signal: AbortSignal,
+): Promise<AiSessionResponse | null> {
+  const response = await fetch('/api/auth/session', {
+    method: 'GET',
+    cache: 'no-store',
+    signal,
+  });
+  if (!response.ok) return null;
+  const raw: unknown = await response.json();
+  return isAiSessionResponse(raw) ? raw : null;
+}
+
 export function AiAccessPanel({ variant, onClose }: AiAccessPanelProps) {
   const { language } = useTranslation();
   const copy = COPY[language];
@@ -131,56 +159,63 @@ export function AiAccessPanel({ variant, onClose }: AiAccessPanelProps) {
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  const fetchSession = useCallback(async () => {
-    setIsLoading(true);
-    setLoadFailed(false);
-    setErrorMessage(null);
+  const sessionAbortRef = useRef<AbortController | null>(null);
+
+  const loadSession = useCallback(async () => {
+    sessionAbortRef.current?.abort();
+    const controller = new AbortController();
+    sessionAbortRef.current = controller;
+
     try {
-      const response = await fetch('/api/auth/session', {
-        method: 'GET',
-        cache: 'no-store',
-      });
-      if (!response.ok) {
+      const data = await fetchAiSession(controller.signal);
+      if (controller.signal.aborted) return;
+      if (!data) {
         setLoadFailed(true);
         return;
       }
-      const data = (await response.json()) as AiSessionResponse;
       setSession(data);
     } catch {
+      if (controller.signal.aborted) return;
       setLoadFailed(true);
     } finally {
-      setIsLoading(false);
+      if (!controller.signal.aborted) {
+        setIsLoading(false);
+      }
     }
   }, []);
 
+  const handleRetrySession = () => {
+    setIsLoading(true);
+    setLoadFailed(false);
+    setErrorMessage(null);
+    void loadSession();
+  };
+
   useEffect(() => {
-    let active = true;
-    const run = async () => {
-      try {
-        const response = await fetch('/api/auth/session', {
-          method: 'GET',
-          cache: 'no-store',
-        });
-        if (!active) return;
-        if (!response.ok) {
+    const controller = new AbortController();
+    sessionAbortRef.current = controller;
+
+    fetchAiSession(controller.signal)
+      .then((data) => {
+        if (controller.signal.aborted) return;
+        if (!data) {
           setLoadFailed(true);
           return;
         }
-        const data = (await response.json()) as AiSessionResponse;
-        if (!active) return;
         setSession(data);
-      } catch {
-        if (!active) return;
+      })
+      .catch(() => {
+        if (controller.signal.aborted) return;
         setLoadFailed(true);
-      } finally {
-        if (active) {
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) {
           setIsLoading(false);
         }
-      }
-    };
-    void run();
+      });
+
     return () => {
-      active = false;
+      controller.abort();
     };
   }, []);
 
@@ -205,7 +240,10 @@ export function AiAccessPanel({ variant, onClose }: AiAccessPanelProps) {
 
       let payload: Record<string, unknown> = {};
       try {
-        payload = (await response.json()) as Record<string, unknown>;
+        const raw: unknown = await response.json();
+        if (isPlainObject(raw)) {
+          payload = raw;
+        }
       } catch {
         // ignore non-JSON body
       }
@@ -382,7 +420,7 @@ export function AiAccessPanel({ variant, onClose }: AiAccessPanelProps) {
               {renderBackOrClose()}
               <button
                 type="button"
-                onClick={() => void fetchSession()}
+                onClick={handleRetrySession}
                 className="inline-flex items-center justify-center px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold cursor-pointer transition-colors"
               >
                 {copy.retry}

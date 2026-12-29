@@ -165,7 +165,7 @@ describe('handleWeMapProxyGet', () => {
     );
 
     assert.equal(res.status, 200);
-    assert.equal(res.headers.get('vary'), 'Origin, X-Forwarded-Host');
+    assert.equal(res.headers.get('vary'), 'Origin, Sec-Fetch-Site, X-Forwarded-Host');
     assert.equal(
       res.headers.get('content-type'),
       'application/json; charset=utf-8',
@@ -214,6 +214,7 @@ describe('handleWeMapProxyGet', () => {
     assert.equal(res.headers.get('content-length'), null);
     assert.equal(res.headers.get('set-cookie'), null);
     assert.equal(res.headers.get('www-authenticate'), null);
+    assert.equal(res.headers.get('vary'), 'Origin, Sec-Fetch-Site');
     assert.equal(res.headers.get('x-content-type-options'), 'nosniff');
 
     const received = new Uint8Array(await res.arrayBuffer());
@@ -482,5 +483,94 @@ describe('handleWeMapProxyGet', () => {
 
     await checkKeyLeak(specialToken);
     await checkKeyLeak(encodeURIComponent(specialToken));
+  });
+
+  it('handles body-read timeout (504), abort (499), and arrayBuffer reset (502 WEMAP_UPSTREAM_ERROR)', async () => {
+    // 1. arrayBuffer mid-stream socket reset -> 502 WEMAP_UPSTREAM_ERROR
+    const resetRes = await handleWeMapProxyGet(
+      makeSameOriginRequest(`${TEST_ORIGIN}/api/wemap/data/vietnam/14/13092/7465.pbf`),
+      ['data', 'vietnam', '14', '13092', '7465.pbf'],
+      {
+        token: TEST_TOKEN,
+        tileLimiter: createRateLimiter({ limit: 10, windowMs: 60_000 }),
+        fetchImpl: async () =>
+          new Response(
+            new ReadableStream({
+              start(controller) {
+                controller.error(new Error('ECONNRESET'));
+              },
+            }),
+            { status: 200 },
+          ),
+      },
+    );
+    assert.equal(resetRes.status, 502);
+    assert.equal(
+      ((await resetRes.json()) as { code: string }).code,
+      'WEMAP_UPSTREAM_ERROR',
+    );
+
+    // 2. Body-read timeout (headers arrived before timeout, body stalls past timeoutMs) -> 504
+    const timeoutRes = await handleWeMapProxyGet(
+      makeSameOriginRequest(`${TEST_ORIGIN}/api/wemap/data/vietnam/14/13092/7465.pbf`),
+      ['data', 'vietnam', '14', '13092', '7465.pbf'],
+      {
+        token: TEST_TOKEN,
+        tileLimiter: createRateLimiter({ limit: 10, windowMs: 60_000 }),
+        timeoutMs: 25,
+        fetchImpl: async (_input, init) =>
+          new Response(
+            new ReadableStream({
+              start(controller) {
+                init?.signal?.addEventListener('abort', () => {
+                  const err = new Error('aborted');
+                  err.name = 'AbortError';
+                  controller.error(err);
+                });
+              },
+            }),
+            { status: 200 },
+          ),
+      },
+    );
+    assert.equal(timeoutRes.status, 504);
+    assert.equal(
+      ((await timeoutRes.json()) as { code: string }).code,
+      'WEMAP_UPSTREAM_TIMEOUT',
+    );
+
+    // 3. Body-read client abort -> 499
+    const clientAbort = new AbortController();
+    const abortReq = new Request(
+      `${TEST_ORIGIN}/api/wemap/data/vietnam/14/13092/7465.pbf`,
+      {
+        signal: clientAbort.signal,
+        headers: { 'sec-fetch-site': 'same-origin' },
+      },
+    );
+    const abortRes = await handleWeMapProxyGet(
+      abortReq,
+      ['data', 'vietnam', '14', '13092', '7465.pbf'],
+      {
+        token: TEST_TOKEN,
+        tileLimiter: createRateLimiter({ limit: 10, windowMs: 60_000 }),
+        timeoutMs: 1000,
+        fetchImpl: async (_input, init) =>
+          new Response(
+            new ReadableStream({
+              start(controller) {
+                init?.signal?.addEventListener('abort', () => {
+                  const err = new Error('client aborted');
+                  err.name = 'AbortError';
+                  controller.error(err);
+                });
+                clientAbort.abort();
+              },
+            }),
+            { status: 200 },
+          ),
+      },
+    );
+    assert.equal(abortRes.status, 499);
   });
 });

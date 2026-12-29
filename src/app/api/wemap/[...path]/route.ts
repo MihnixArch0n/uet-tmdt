@@ -174,7 +174,7 @@ export async function handleWeMapProxyGet(
     );
   }
 
-  // 5. Upstream fetch with timeout linked to client abort signal
+  // 5. Upstream fetch & body consumption guarded by a single timeout + client abort signal
   const fetchFn = deps?.fetchImpl ?? fetch;
   const timeoutMs = deps?.timeoutMs ?? DEFAULT_UPSTREAM_TIMEOUT_MS;
   const upstreamUrl = buildUpstreamUrl(target, token);
@@ -183,22 +183,7 @@ export async function handleWeMapProxyGet(
     timeoutMs,
   );
 
-  let upstream: Response;
-  try {
-    const acceptHeader =
-      target.kind === 'tile' || target.kind === 'font'
-        ? 'application/x-protobuf, application/octet-stream, */*'
-        : target.kind === 'sprite' && target.contentType === 'image/png'
-          ? 'image/png, */*'
-          : 'application/json';
-
-    upstream = await fetchFn(upstreamUrl, {
-      method: 'GET',
-      headers: { Accept: acceptHeader },
-      redirect: 'error',
-      signal,
-    });
-  } catch (err) {
+  const mapUpstreamError = (err: unknown): Response => {
     if (didTimeout()) {
       return jsonError(
         504,
@@ -214,131 +199,171 @@ export async function handleWeMapProxyGet(
       'WEMAP_UPSTREAM_ERROR',
       'Upstream WeMap service could not be reached.',
     );
+  };
+
+  try {
+    let upstream: Response;
+    try {
+      const acceptHeader =
+        target.kind === 'tile' || target.kind === 'font'
+          ? 'application/x-protobuf, application/octet-stream, */*'
+          : target.kind === 'sprite' && target.contentType === 'image/png'
+            ? 'image/png, */*'
+            : 'application/json';
+
+      upstream = await fetchFn(upstreamUrl, {
+        method: 'GET',
+        headers: { Accept: acceptHeader },
+        redirect: 'error',
+        signal,
+      });
+    } catch (err) {
+      return mapUpstreamError(err);
+    }
+
+    // 6. Sanitized upstream error mapping (never echoes upstream body or URL)
+    if (!upstream.ok) {
+      void upstream.body?.cancel().catch(() => {});
+      switch (upstream.status) {
+        case 404:
+          return jsonError(
+            404,
+            'WEMAP_NOT_FOUND',
+            'Requested WeMap resource was not found.',
+          );
+        case 400:
+          return jsonError(
+            400,
+            'WEMAP_BAD_REQUEST',
+            'Upstream WeMap service rejected the request parameters.',
+          );
+        case 429: {
+          const retryAfter = parseSafeRetryAfter(
+            upstream.headers.get('retry-after'),
+          );
+          return jsonError(
+            429,
+            'WEMAP_UPSTREAM_RATE_LIMITED',
+            'Upstream WeMap service rate limit exceeded.',
+            retryAfter ? { 'Retry-After': retryAfter } : undefined,
+          );
+        }
+        case 401:
+        case 403:
+          return jsonError(
+            502,
+            'WEMAP_UPSTREAM_AUTH',
+            'Upstream WeMap authentication failed.',
+          );
+        default:
+          return jsonError(
+            502,
+            'WEMAP_UPSTREAM_ERROR',
+            'Upstream WeMap service returned an error.',
+          );
+      }
+    }
+
+    // 7. Rewritten style/TileJSON responses
+    if (target.kind === 'style' || target.kind === 'tilejson') {
+      let parsedJson: unknown;
+      try {
+        parsedJson = await upstream.json();
+      } catch (err) {
+        if (didTimeout() || (isAbortError(err) && req.signal?.aborted)) {
+          return mapUpstreamError(err);
+        }
+        if (err instanceof SyntaxError) {
+          return jsonError(
+            502,
+            'WEMAP_INVALID_UPSTREAM_JSON',
+            'Upstream WeMap service returned malformed JSON.',
+          );
+        }
+        return mapUpstreamError(err);
+      }
+
+      const rewritten = rewriteWeMapJsonPayload(parsedJson, publicOrigin, token);
+      const serialized = JSON.stringify(rewritten);
+      if (containsSecret(serialized, token)) {
+        return jsonError(
+          502,
+          'WEMAP_REDACTION_FAILED',
+          'Upstream response could not be safely sanitized.',
+        );
+      }
+
+      return new Response(serialized, {
+        status: 200,
+        headers: {
+          'Content-Type': 'application/json; charset=utf-8',
+          'Cache-Control': target.cacheControl,
+          Vary: 'Origin, Sec-Fetch-Site, X-Forwarded-Host',
+          'X-Content-Type-Options': 'nosniff',
+        },
+      });
+    }
+
+    // 8. Redacted JSON API responses (geocode, route)
+    if (target.kind === 'geocode' || target.kind === 'route') {
+      let parsedJson: unknown;
+      try {
+        const rawText = await upstream.text();
+        parsedJson = JSON.parse(rawText);
+      } catch (err) {
+        if (didTimeout() || (isAbortError(err) && req.signal?.aborted)) {
+          return mapUpstreamError(err);
+        }
+        if (err instanceof SyntaxError) {
+          return jsonError(
+            502,
+            'WEMAP_INVALID_UPSTREAM_JSON',
+            'Upstream WeMap service returned malformed JSON.',
+          );
+        }
+        return mapUpstreamError(err);
+      }
+
+      const sanitized = redactJsonSecrets(parsedJson, token);
+      const serialized = JSON.stringify(sanitized);
+      if (containsSecret(serialized, token)) {
+        return jsonError(
+          502,
+          'WEMAP_REDACTION_FAILED',
+          'Upstream response could not be safely sanitized.',
+        );
+      }
+
+      return new Response(serialized, {
+        status: 200,
+        headers: {
+          'Content-Type': 'application/json; charset=utf-8',
+          'Cache-Control': target.cacheControl,
+          'X-Content-Type-Options': 'nosniff',
+        },
+      });
+    }
+
+    // 9. Binary passthrough (tile, font, sprite) — explicit safe headers only
+    let bodyBuffer: ArrayBuffer;
+    try {
+      bodyBuffer = await upstream.arrayBuffer();
+    } catch (err) {
+      return mapUpstreamError(err);
+    }
+
+    return new Response(bodyBuffer, {
+      status: 200,
+      headers: {
+        'Content-Type': target.contentType,
+        'Cache-Control': target.cacheControl,
+        Vary: 'Origin, Sec-Fetch-Site',
+        'X-Content-Type-Options': 'nosniff',
+      },
+    });
   } finally {
     cleanup();
   }
-
-  // 6. Sanitized upstream error mapping (never echoes upstream body or URL)
-  if (!upstream.ok) {
-    void upstream.body?.cancel().catch(() => {});
-    switch (upstream.status) {
-      case 404:
-        return jsonError(
-          404,
-          'WEMAP_NOT_FOUND',
-          'Requested WeMap resource was not found.',
-        );
-      case 400:
-        return jsonError(
-          400,
-          'WEMAP_BAD_REQUEST',
-          'Upstream WeMap service rejected the request parameters.',
-        );
-      case 429: {
-        const retryAfter = parseSafeRetryAfter(
-          upstream.headers.get('retry-after'),
-        );
-        return jsonError(
-          429,
-          'WEMAP_UPSTREAM_RATE_LIMITED',
-          'Upstream WeMap service rate limit exceeded.',
-          retryAfter ? { 'Retry-After': retryAfter } : undefined,
-        );
-      }
-      case 401:
-      case 403:
-        return jsonError(
-          502,
-          'WEMAP_UPSTREAM_AUTH',
-          'Upstream WeMap authentication failed.',
-        );
-      default:
-        return jsonError(
-          502,
-          'WEMAP_UPSTREAM_ERROR',
-          'Upstream WeMap service returned an error.',
-        );
-    }
-  }
-
-  // 7. Rewritten style/TileJSON responses
-  if (target.kind === 'style' || target.kind === 'tilejson') {
-    let parsedJson: unknown;
-    try {
-      parsedJson = await upstream.json();
-    } catch {
-      return jsonError(
-        502,
-        'WEMAP_INVALID_UPSTREAM_JSON',
-        'Upstream WeMap service returned malformed JSON.',
-      );
-    }
-
-    const rewritten = rewriteWeMapJsonPayload(parsedJson, publicOrigin, token);
-    const serialized = JSON.stringify(rewritten);
-    if (containsSecret(serialized, token)) {
-      return jsonError(
-        502,
-        'WEMAP_REDACTION_FAILED',
-        'Upstream response could not be safely sanitized.',
-      );
-    }
-
-    return new Response(serialized, {
-      status: 200,
-      headers: {
-        'Content-Type': 'application/json; charset=utf-8',
-        'Cache-Control': target.cacheControl,
-        Vary: 'Origin, X-Forwarded-Host',
-        'X-Content-Type-Options': 'nosniff',
-      },
-    });
-  }
-
-  // 8. Redacted JSON API responses (geocode, route)
-  if (target.kind === 'geocode' || target.kind === 'route') {
-    let parsedJson: unknown;
-    try {
-      const rawText = await upstream.text();
-      parsedJson = JSON.parse(rawText);
-    } catch {
-      return jsonError(
-        502,
-        'WEMAP_INVALID_UPSTREAM_JSON',
-        'Upstream WeMap service returned malformed JSON.',
-      );
-    }
-
-    const sanitized = redactJsonSecrets(parsedJson, token);
-    const serialized = JSON.stringify(sanitized);
-    if (containsSecret(serialized, token)) {
-      return jsonError(
-        502,
-        'WEMAP_REDACTION_FAILED',
-        'Upstream response could not be safely sanitized.',
-      );
-    }
-
-    return new Response(serialized, {
-      status: 200,
-      headers: {
-        'Content-Type': 'application/json; charset=utf-8',
-        'Cache-Control': target.cacheControl,
-        'X-Content-Type-Options': 'nosniff',
-      },
-    });
-  }
-
-  // 9. Binary passthrough (tile, font, sprite) — explicit safe headers only
-  const bodyBuffer = await upstream.arrayBuffer();
-  return new Response(bodyBuffer, {
-    status: 200,
-    headers: {
-      'Content-Type': target.contentType,
-      'Cache-Control': target.cacheControl,
-      'X-Content-Type-Options': 'nosniff',
-    },
-  });
 }
 
 export async function GET(

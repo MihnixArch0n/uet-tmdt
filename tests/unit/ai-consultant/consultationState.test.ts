@@ -78,6 +78,24 @@ describe('consultationState error resolution helpers', () => {
       retryAfterSeconds: 45,
     });
 
+    const unconfiguredByCode = parseApiErrorBody(503, {
+      code: 'AI_UNCONFIGURED',
+      message: 'Service unavailable',
+    });
+    assert.deepEqual(resolveReportErrorFallback(unconfiguredByCode, true), {
+      reason: 'unconfigured',
+      customReport: null,
+      retryAfterSeconds: null,
+    });
+
+    assert.deepEqual(parseApiErrorBody(500, null), {
+      status: 500,
+      code: undefined,
+      message: undefined,
+      retryAfterSeconds: undefined,
+      fallbackReport: undefined,
+    });
+
     const unconfigured = parseApiErrorBody(503, {
       code: 'AI_UNAVAILABLE',
       message: 'Gemini API key is not configured.',

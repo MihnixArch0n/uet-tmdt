@@ -5,16 +5,17 @@ import {
   createUIMessageStreamResponse,
   streamText,
   toUIMessageStream,
+  type TextStreamPart,
   type ToolSet,
 } from 'ai';
 import { connection, NextResponse } from 'next/server';
-import { verifyAiSessionRequest } from '@/lib/ai/auth';
+import { verifyAiSessionRequest, verifyAuthOrigin } from '@/lib/ai/auth';
 import { buildFallbackReport } from '@/lib/ai/fallback';
 import {
   GUARDRAIL_MODEL_ID,
   buildGuardrailMetadata,
   buildGuardrailRefusalText,
-  classifyConsultantInput,
+  classifyConsultantConversation,
   createGuardrailRefusalStream,
   stripGuardrailTurns,
 } from '@/lib/ai/guardrail';
@@ -31,16 +32,21 @@ import {
   getCandidateProvider,
   probeAndLockModelStream,
   resolveLiveModelChain,
+  type ModelCandidateConfig,
+  type ModelCooldownTracker,
 } from '@/lib/ai/models';
 import {
   buildOpenRouterProviderOptions,
   createOpenRouterClient,
 } from '@/lib/ai/openrouter';
 import { buildConsultantInstructions } from '@/lib/ai/prompts';
-import { analyzeRateLimiter, extractClientIp } from '@/lib/ai/rateLimit';
+import {
+  analyzeRateLimiter,
+  extractClientIp,
+  type SlidingWindowRateLimiter,
+} from '@/lib/ai/rateLimit';
 import {
   MAX_ANALYZE_BODY_BYTES,
-  extractMessageText,
   validateAnalyzeRequest,
 } from '@/lib/ai/schema';
 import type {
@@ -62,9 +68,32 @@ const PROBE_BUDGET_MS = 50_000;
 
 const modelCooldownTracker = createModelCooldownTracker(60_000);
 
+export interface AnalyzePostDeps {
+  aiMode?: 'mock' | 'live';
+  env?: NodeJS.ProcessEnv;
+  rateLimiter?: SlidingWindowRateLimiter;
+  cooldownTracker?: ModelCooldownTracker;
+  verifySession?: typeof verifyAiSessionRequest;
+  verifyOrigin?: typeof verifyAuthOrigin;
+  clientIpExtractor?: (req: Request) => string;
+  createAttemptStream?: (args: {
+    candidate: ModelCandidateConfig;
+    attemptSignal: AbortSignal;
+    instructions: string;
+    modelMessages: Awaited<ReturnType<typeof convertToModelMessages>>;
+  }) => ReadableStream<TextStreamPart<ToolSet>>;
+  chunkTimeoutMs?: number;
+  probeBudgetMs?: number;
+}
+
 function buildFallbackJsonResponse(params: {
   status: number;
-  code: 'AI_UNAVAILABLE' | 'RATE_LIMITED' | 'AUTH_REQUIRED';
+  code:
+    | 'AI_UNAVAILABLE'
+    | 'AI_UNCONFIGURED'
+    | 'RATE_LIMITED'
+    | 'AUTH_REQUIRED'
+    | 'AUTH_NOT_CONFIGURED';
   message: string;
   mode: AnalyzeMode;
   language: Language;
@@ -160,7 +189,27 @@ export async function GET() {
   );
 }
 
-export async function POST(req: Request) {
+export async function handleAnalyzePost(
+  req: Request,
+  deps: AnalyzePostDeps = {}
+): Promise<Response> {
+  const originVerifier = deps.verifyOrigin ?? verifyAuthOrigin;
+  const originCheck = originVerifier(req);
+  if (!originCheck.ok) {
+    const message = originCheck.reason ?? 'Cross-origin analysis request blocked.';
+    return NextResponse.json(
+      {
+        error: message,
+        message,
+        code: 'FORBIDDEN_ORIGIN',
+      },
+      {
+        status: 403,
+        headers: { 'Cache-Control': 'no-store' },
+      }
+    );
+  }
+
   const contentLengthHeader = req.headers.get('content-length');
   if (contentLengthHeader) {
     const declaredBytes = Number(contentLengthHeader);
@@ -220,6 +269,19 @@ export async function POST(req: Request) {
     messages,
   } = validation.data;
 
+  if (mode === 'report' && messages.length > 1) {
+    return NextResponse.json(
+      {
+        code: 'INVALID_REQUEST',
+        message: 'Report mode accepts only a single initial user message.',
+      },
+      {
+        status: 400,
+        headers: { 'Cache-Control': 'no-store' },
+      }
+    );
+  }
+
   const fallbackParams = {
     mode,
     language,
@@ -229,8 +291,8 @@ export async function POST(req: Request) {
     comparisonSites: comparisonSites ?? null,
   };
 
-  const aiMode = resolveAiMode(process.env.AI_MODE);
-  const latestUserText = extractMessageText(messages[messages.length - 1]);
+  const env = deps.env ?? process.env;
+  const aiMode = deps.aiMode ?? resolveAiMode(env.AI_MODE);
 
   if (aiMode === 'mock') {
     const outcome: MockOutcome = mockOutcome ?? 'success';
@@ -269,7 +331,7 @@ export async function POST(req: Request) {
       return buildFallbackJsonResponse({
         ...fallbackParams,
         status: 503,
-        code: 'AI_UNAVAILABLE',
+        code: 'AI_UNCONFIGURED',
         message:
           language === 'vi'
             ? 'Khóa API Gemini chưa được cấu hình (mô phỏng). Đang trả về báo cáo dự phòng.'
@@ -293,7 +355,7 @@ export async function POST(req: Request) {
       });
     }
 
-    const guardrailDecision = classifyConsultantInput(latestUserText);
+    const guardrailDecision = classifyConsultantConversation(messages);
     if (!guardrailDecision.allowed) {
       return buildGuardrailStreamResponse({
         reason: guardrailDecision.reason,
@@ -345,7 +407,20 @@ export async function POST(req: Request) {
     return new Response(null, { status: 499 });
   }
 
-  const authState = verifyAiSessionRequest(req);
+  const sessionVerifier = deps.verifySession ?? verifyAiSessionRequest;
+  const authState = sessionVerifier(req, env);
+  if (authState.authRequired && !authState.configured) {
+    return buildFallbackJsonResponse({
+      ...fallbackParams,
+      status: 503,
+      code: 'AUTH_NOT_CONFIGURED',
+      message:
+        language === 'vi'
+          ? 'Hệ thống xác thực AI Live chưa được cấu hình trên máy chủ.'
+          : 'Live AI authentication is not configured on the server.',
+      headers: { 'Cache-Control': 'no-store' },
+    });
+  }
   if (authState.authRequired && !authState.authenticated) {
     return buildFallbackJsonResponse({
       ...fallbackParams,
@@ -359,7 +434,7 @@ export async function POST(req: Request) {
     });
   }
 
-  const liveGuardrailDecision = classifyConsultantInput(latestUserText);
+  const liveGuardrailDecision = classifyConsultantConversation(messages);
   if (!liveGuardrailDecision.allowed) {
     return buildGuardrailStreamResponse({
       reason: liveGuardrailDecision.reason,
@@ -372,8 +447,41 @@ export async function POST(req: Request) {
     });
   }
 
-  const clientIp = extractClientIp(req);
-  const rateLimit = analyzeRateLimiter.check(clientIp);
+  const googleApiKey =
+    env.GOOGLE_GENERATIVE_AI_API_KEY?.trim() ||
+    env.GEMINI_API_KEY?.trim() ||
+    '';
+  const openRouterApiKey = env.OPENROUTER_API_KEY?.trim() || '';
+
+  const modelChain = resolveLiveModelChain({
+    hasGoogleKey: Boolean(googleApiKey),
+    hasOpenRouterKey: Boolean(openRouterApiKey),
+    geminiModelsEnv: env.GEMINI_MODELS,
+    openRouterModelsEnv: env.OPENROUTER_MODELS,
+    onRejectedOpenRouterModel: (rejectedId) => {
+      console.warn(
+        `[api/analyze] Ignored non-free OpenRouter model override: ${rejectedId}`
+      );
+    },
+  });
+
+  if ((!googleApiKey && !openRouterApiKey) || modelChain.length === 0) {
+    return buildFallbackJsonResponse({
+      ...fallbackParams,
+      status: 503,
+      code: 'AI_UNCONFIGURED',
+      message:
+        language === 'vi'
+          ? 'Khóa API AI (Gemini / OpenRouter) chưa được cấu hình. Đang trả về báo cáo dự phòng.'
+          : 'AI API key (Gemini / OpenRouter) is not configured. Serving deterministic fallback analysis.',
+    });
+  }
+
+  const rateLimiter = deps.rateLimiter ?? analyzeRateLimiter;
+  const cooldownTracker = deps.cooldownTracker ?? modelCooldownTracker;
+  const getClientIp = deps.clientIpExtractor ?? extractClientIp;
+  const clientIp = getClientIp(req);
+  const rateLimit = rateLimiter.check(clientIp);
   if (!rateLimit.allowed) {
     return buildFallbackJsonResponse({
       ...fallbackParams,
@@ -394,41 +502,19 @@ export async function POST(req: Request) {
   const refundRateLimit = () => {
     if (rateLimitRefunded) return;
     rateLimitRefunded = true;
-    analyzeRateLimiter.refund(clientIp, rateLimit.timestamp);
+    rateLimiter.refund(clientIp, rateLimit.timestamp);
   };
 
-  const googleApiKey =
-    process.env.GOOGLE_GENERATIVE_AI_API_KEY?.trim() ||
-    process.env.GEMINI_API_KEY?.trim() ||
-    '';
-  const openRouterApiKey = process.env.OPENROUTER_API_KEY?.trim() || '';
-
-  if (!googleApiKey && !openRouterApiKey) {
-    return buildFallbackJsonResponse({
-      ...fallbackParams,
-      status: 503,
-      code: 'AI_UNAVAILABLE',
-      message:
-        language === 'vi'
-          ? 'Khóa API AI (Gemini / OpenRouter) chưa được cấu hình. Đang trả về báo cáo dự phòng.'
-          : 'AI API key (Gemini / OpenRouter) is not configured. Serving deterministic fallback analysis.',
-    });
-  }
-
   try {
-    const google = googleApiKey ? createGoogle({ apiKey: googleApiKey }) : null;
-    const openrouter = openRouterApiKey ? createOpenRouterClient() : null;
-    const modelChain = resolveLiveModelChain({
-      hasGoogleKey: Boolean(google),
-      hasOpenRouterKey: Boolean(openrouter),
-      geminiModelsEnv: process.env.GEMINI_MODELS,
-      openRouterModelsEnv: process.env.OPENROUTER_MODELS,
-      onRejectedOpenRouterModel: (rejectedId) => {
-        console.warn(
-          `[api/analyze] Ignored non-free OpenRouter model override: ${rejectedId}`
-        );
-      },
-    });
+    const customCreateAttemptStream = deps.createAttemptStream;
+    const google =
+      !customCreateAttemptStream && googleApiKey
+        ? createGoogle({ apiKey: googleApiKey })
+        : null;
+    const openrouter =
+      !customCreateAttemptStream && openRouterApiKey
+        ? createOpenRouterClient()
+        : null;
     const instructions = buildConsultantInstructions({
       mode,
       language,
@@ -445,15 +531,24 @@ export async function POST(req: Request) {
 
     const probeResult = await probeAndLockModelStream({
       candidates: modelChain,
-      cooldownTracker: modelCooldownTracker,
+      cooldownTracker,
       requestSignal: req.signal,
-      probeBudgetMs: PROBE_BUDGET_MS,
+      probeBudgetMs: deps.probeBudgetMs ?? PROBE_BUDGET_MS,
       onAttemptFailed: (info) => {
         console.warn(
           `[api/analyze] Model attempt failed, failing over if possible: ${JSON.stringify(info)}`
         );
       },
       createAttemptStream: ({ candidate, attemptSignal }) => {
+        if (customCreateAttemptStream) {
+          return customCreateAttemptStream({
+            candidate,
+            attemptSignal,
+            instructions,
+            modelMessages,
+          });
+        }
+        const chunkTimeoutMs = deps.chunkTimeoutMs ?? CHUNK_TIMEOUT_MS;
         const provider = getCandidateProvider(candidate);
         if (provider === 'openrouter') {
           if (!openrouter) {
@@ -466,7 +561,7 @@ export async function POST(req: Request) {
             messages: modelMessages,
             abortSignal: attemptSignal,
             timeout: {
-              chunkMs: CHUNK_TIMEOUT_MS,
+              chunkMs: chunkTimeoutMs,
             },
             providerOptions: buildOpenRouterProviderOptions(candidate),
             onError: () => {},
@@ -483,7 +578,7 @@ export async function POST(req: Request) {
           messages: modelMessages,
           abortSignal: attemptSignal,
           timeout: {
-            chunkMs: CHUNK_TIMEOUT_MS,
+            chunkMs: chunkTimeoutMs,
           },
           providerOptions: buildGoogleProviderOptions(candidate),
           onError: () => {},
@@ -540,13 +635,15 @@ export async function POST(req: Request) {
             typeof classified.cooldownMs === 'number' ||
             classified.kind === 'transient'
           ) {
-            modelCooldownTracker.markRateLimited(
+            cooldownTracker.markRateLimited(
               probeResult.candidate.id,
               Date.now(),
               classified.cooldownMs ?? classified.retryAfterMs ?? 60_000
             );
           }
-          refundRateLimit();
+          if (classified.kind !== 'aborted') {
+            refundRateLimit();
+          }
           console.error(
             `[api/analyze] Stream error: ${JSON.stringify({
               modelId: probeResult.candidate.id,
@@ -596,4 +693,8 @@ export async function POST(req: Request) {
           : 'AI service is temporarily unavailable. Serving deterministic fallback analysis.',
     });
   }
+}
+
+export async function POST(req: Request): Promise<Response> {
+  return handleAnalyzePost(req);
 }

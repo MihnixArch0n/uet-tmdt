@@ -106,20 +106,24 @@ export function shouldAutoRetryMidStream(params: {
  */
 export function parseApiErrorBody(
   status: number,
-  parsed: Record<string, unknown>
+  parsed: unknown
 ): ParsedApiErrorPayload {
+  const record =
+    parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : {};
   return {
     status,
-    code: typeof parsed.code === 'string' ? parsed.code : undefined,
-    message: typeof parsed.message === 'string' ? parsed.message : undefined,
+    code: typeof record.code === 'string' ? record.code : undefined,
+    message: typeof record.message === 'string' ? record.message : undefined,
     retryAfterSeconds:
-      typeof parsed.retryAfterSeconds === 'number' &&
-      Number.isFinite(parsed.retryAfterSeconds)
-        ? parsed.retryAfterSeconds
+      typeof record.retryAfterSeconds === 'number' &&
+      Number.isFinite(record.retryAfterSeconds)
+        ? record.retryAfterSeconds
         : undefined,
     fallbackReport:
-      typeof parsed.fallbackReport === 'string'
-        ? parsed.fallbackReport
+      typeof record.fallbackReport === 'string'
+        ? record.fallbackReport
         : undefined,
   };
 }
@@ -138,7 +142,10 @@ export function createAnalyzeTransport() {
       if (!response.ok) {
         let parsed: Record<string, unknown> = {};
         try {
-          parsed = (await response.clone().json()) as Record<string, unknown>;
+          const raw: unknown = await response.clone().json();
+          if (raw !== null && typeof raw === 'object' && !Array.isArray(raw)) {
+            parsed = raw as Record<string, unknown>;
+          }
         } catch {
           // ignore non-json error body
         }
@@ -253,6 +260,7 @@ export function resolveReportErrorFallback(
   if (apiErr?.status === 503) {
     const lowerMsg = apiErr.message?.toLowerCase() ?? '';
     const isUnconfigured =
+      apiErr.code === 'AI_UNCONFIGURED' ||
       lowerMsg.includes('not configured') ||
       lowerMsg.includes('chưa được cấu hình');
     return {

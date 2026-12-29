@@ -1,5 +1,6 @@
 import type { TextStreamPart, ToolSet } from 'ai';
 import { AI_DIALOG_COPY } from '@/lib/ai/copy';
+import { extractMessageText } from '@/lib/ai/schema';
 import type { Language } from '@/lib/i18n/translations';
 import type {
   BusinessScenario,
@@ -297,6 +298,27 @@ export function classifyConsultantInput(text: string): GuardrailDecision {
     }
   }
 
+  return { allowed: true };
+}
+
+/**
+ * Classifies every user message in a conversation so earlier turns cannot
+ * bypass guardrails via multi-turn prompt injection or off-topic framing.
+ */
+export function classifyConsultantConversation(
+  messages: ReadonlyArray<{
+    role: 'user' | 'assistant' | 'system';
+    parts?: Array<{ type: string; text?: string }>;
+    content?: string;
+  }>,
+): GuardrailDecision {
+  for (const msg of messages) {
+    if (msg.role !== 'user') continue;
+    const decision = classifyConsultantInput(extractMessageText(msg));
+    if (!decision.allowed) {
+      return decision;
+    }
+  }
   return { allowed: true };
 }
 

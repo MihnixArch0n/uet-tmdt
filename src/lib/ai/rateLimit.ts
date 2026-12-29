@@ -1,4 +1,11 @@
+import { isIP } from 'node:net';
 import type { RateLimitBucket } from '@/types/ai-consultant';
+
+export interface ExtractClientIpOptions {
+  trustVercel?: boolean;
+  trustCloudflare?: boolean;
+  trustProxyHeaders?: boolean;
+}
 
 export interface RateLimiterOptions {
   limit?: number;
@@ -25,50 +32,79 @@ const PRUNE_THRESHOLD = 500;
 const MAX_BUCKETS = 5_000;
 const MAX_IP_KEY_LENGTH = 64;
 
-const IPV4_REGEX =
-  /^(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(?:\.(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}$/;
-const IPV6_REGEX = /^[0-9a-fA-F:]{2,45}$/;
+function stripIpv4MappedPrefix(ipv6: string): string {
+  const mappedMatch = ipv6.match(/^::ffff:(.+)$/i);
+  if (mappedMatch && isIP(mappedMatch[1]) === 4) {
+    return mappedMatch[1];
+  }
+  return ipv6.toLowerCase();
+}
 
 function normalizeIpCandidate(raw: string | null): string | null {
   if (!raw) return null;
   const firstHop = raw.split(',')[0]?.trim();
   if (!firstHop || firstHop.length > MAX_IP_KEY_LENGTH) return null;
 
-  // Strip optional :port on IPv4 addresses (e.g. "203.0.113.1:54321")
-  const ipv4WithoutPort = firstHop.includes('.')
-    ? firstHop.replace(/:\d+$/, '')
-    : firstHop;
-
-  if (IPV4_REGEX.test(ipv4WithoutPort)) {
-    return ipv4WithoutPort;
+  const directVersion = isIP(firstHop);
+  if (directVersion === 4) {
+    return firstHop;
+  }
+  if (directVersion === 6) {
+    return stripIpv4MappedPrefix(firstHop);
   }
 
-  // Strip brackets around IPv6 (e.g. "[::1]:54321" -> "::1")
-  const ipv6Candidate = firstHop.startsWith('[')
-    ? firstHop.slice(1, firstHop.indexOf(']') > 0 ? firstHop.indexOf(']') : undefined)
-    : firstHop;
+  // Bracketed IPv6 with optional :port (e.g. "[::1]:54321" or "[::ffff:203.0.113.1]:8443")
+  if (firstHop.startsWith('[')) {
+    const closeIdx = firstHop.indexOf(']');
+    if (closeIdx <= 1) return null;
+    const tail = firstHop.slice(closeIdx + 1);
+    if (tail !== '' && !/^:\d+$/.test(tail)) return null;
+    const inside = firstHop.slice(1, closeIdx);
+    if (isIP(inside) === 6) {
+      return stripIpv4MappedPrefix(inside);
+    }
+    return null;
+  }
 
-  if (ipv6Candidate.includes(':') && IPV6_REGEX.test(ipv6Candidate)) {
-    return ipv6Candidate.toLowerCase();
+  // IPv4 with optional :port (e.g. "203.0.113.1:54321")
+  const ipv4PortMatch = firstHop.match(/^([^:]+):(\d+)$/);
+  if (ipv4PortMatch && isIP(ipv4PortMatch[1]) === 4) {
+    return ipv4PortMatch[1];
   }
 
   return null;
 }
 
 /**
- * Extracts a validated client IP key from proxy headers, prioritizing edge-verified headers.
+ * Extracts a validated client IP key from proxy headers gated by explicit trust options.
  */
-export function extractClientIp(req: Request): string {
-  const headerCandidates = [
-    req.headers.get('x-vercel-forwarded-for'),
-    req.headers.get('cf-connecting-ip'),
-    req.headers.get('x-real-ip'),
-    req.headers.get('x-forwarded-for'),
-  ];
+export function extractClientIp(
+  req: Request,
+  options?: ExtractClientIpOptions
+): string {
+  const isVercel = process.env.VERCEL === '1';
+  const trustVercel = options?.trustVercel ?? isVercel;
+  const trustCloudflare =
+    options?.trustCloudflare ?? process.env.TRUST_CLOUDFLARE_PROXY === '1';
+  const trustProxyHeaders =
+    options?.trustProxyHeaders ??
+    (process.env.TRUST_PROXY_HEADERS === '1' || isVercel);
 
-  for (const candidate of headerCandidates) {
-    const normalized = normalizeIpCandidate(candidate);
-    if (normalized) return normalized;
+  if (trustVercel) {
+    const vercelIp = normalizeIpCandidate(req.headers.get('x-vercel-forwarded-for'));
+    if (vercelIp) return vercelIp;
+  }
+
+  if (trustCloudflare) {
+    const cfIp = normalizeIpCandidate(req.headers.get('cf-connecting-ip'));
+    if (cfIp) return cfIp;
+  }
+
+  if (trustProxyHeaders) {
+    for (const headerName of ['x-real-ip', 'x-forwarded-for'] as const) {
+      const normalized = normalizeIpCandidate(req.headers.get(headerName));
+      if (normalized) return normalized;
+    }
   }
 
   return 'anonymous';
@@ -106,13 +142,6 @@ export function createRateLimiter(
         }
       }
     }
-
-    // Hard cap on active buckets to prevent memory exhaustion under spoofed/distributed floods
-    while (buckets.size >= MAX_BUCKETS) {
-      const oldestKey = buckets.keys().next().value;
-      if (oldestKey === undefined) break;
-      buckets.delete(oldestKey);
-    }
   }
 
   function setBucketLru(ipKey: string, timestamps: number[]) {
@@ -133,6 +162,14 @@ export function createRateLimiter(
     pruneStaleBuckets(currentMs, cutoff);
 
     const existing = buckets.get(ipKey);
+    // Hard cap on active buckets: only evict when inserting a brand-new key
+    if (!existing && buckets.size >= MAX_BUCKETS) {
+      while (buckets.size >= MAX_BUCKETS) {
+        const oldestKey = buckets.keys().next().value;
+        if (oldestKey === undefined) break;
+        buckets.delete(oldestKey);
+      }
+    }
     const recentTimestamps = existing
       ? existing.timestamps.filter((ts) => ts > cutoff)
       : [];

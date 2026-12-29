@@ -59,16 +59,29 @@ describe('createRateLimiter (5 req/min sliding window)', () => {
     assert.equal(otherIp.remaining, 4);
   });
 
-  it('bounds memory when flooded with thousands of unique IP keys', () => {
+  it('bounds memory when flooded with thousands of unique IP keys and preserves existing hot key at cap', () => {
     const limiter = createRateLimiter({ limit: 5, windowMs: 60_000, now: () => 1_000_000 });
-    for (let i = 0; i < 6_000; i += 1) {
+    // Fill exactly to MAX_BUCKETS (5,000), hitting 10.0.0.0 once (now oldest)
+    for (let i = 0; i < 5_000; i += 1) {
       const a = Math.floor(i / 256);
       const b = i % 256;
       const decision = limiter.check(`10.0.${a}.${b}`);
       assert.equal(decision.allowed, true);
     }
-    // Oldest entry (10.0.0.0) was evicted after exceeding MAX_BUCKETS (5,000)
-    const afterEviction = limiter.check('10.0.0.0');
+
+    // Re-checking the existing oldest key while at MAX_BUCKETS must NOT evict it before lookup
+    const existingOldest = limiter.check('10.0.0.0');
+    assert.equal(existingOldest.allowed, true);
+    assert.equal(existingOldest.remaining, 3);
+
+    // Next key (10.0.0.1) is now oldest; inserting 1,000 brand-new keys evicts 10.0.0.1 and keeps map bounded
+    for (let i = 5_000; i < 6_000; i += 1) {
+      const a = Math.floor(i / 256);
+      const b = i % 256;
+      const decision = limiter.check(`10.0.${a}.${b}`);
+      assert.equal(decision.allowed, true);
+    }
+    const afterEviction = limiter.check('10.0.0.1');
     assert.equal(afterEviction.allowed, true);
     assert.equal(afterEviction.remaining, 4);
   });
@@ -112,7 +125,66 @@ describe('createRateLimiter (5 req/min sliding window)', () => {
 });
 
 describe('extractClientIp', () => {
-  it('prioritizes edge-verified headers over x-forwarded-for and validates IP syntax', () => {
+  it('returns anonymous when no proxy trust options or env flags are enabled', () => {
+    const req = new Request('http://localhost/api/analyze', {
+      headers: {
+        'x-vercel-forwarded-for': '192.0.2.50',
+        'cf-connecting-ip': '198.51.100.77',
+        'x-real-ip': '198.51.100.10',
+        'x-forwarded-for': '203.0.113.99',
+      },
+    });
+    assert.equal(
+      extractClientIp(req, {
+        trustVercel: false,
+        trustCloudflare: false,
+        trustProxyHeaders: false,
+      }),
+      'anonymous'
+    );
+  });
+
+  it('respects explicit trust flags and never falls through from Vercel to untrusted Cloudflare header', () => {
+    const reqInvalidVercel = new Request('http://localhost/api/analyze', {
+      headers: {
+        'x-vercel-forwarded-for': 'not-an-ip',
+        'cf-connecting-ip': '198.51.100.77',
+        'x-real-ip': '198.51.100.10',
+      },
+    });
+    assert.equal(
+      extractClientIp(reqInvalidVercel, {
+        trustVercel: true,
+        trustCloudflare: false,
+        trustProxyHeaders: false,
+      }),
+      'anonymous'
+    );
+    assert.equal(
+      extractClientIp(reqInvalidVercel, {
+        trustVercel: true,
+        trustCloudflare: false,
+        trustProxyHeaders: true,
+      }),
+      '198.51.100.10'
+    );
+    assert.equal(
+      extractClientIp(reqInvalidVercel, {
+        trustVercel: false,
+        trustCloudflare: true,
+        trustProxyHeaders: true,
+      }),
+      '198.51.100.77'
+    );
+  });
+
+  it('prioritizes trusted headers, strips ports and ::ffff: IPv4-mapped IPv6, and rejects malformed IPv6', () => {
+    const trustAll = {
+      trustVercel: true,
+      trustCloudflare: true,
+      trustProxyHeaders: true,
+    };
+
     const reqWithEdge = new Request('http://localhost/api/analyze', {
       headers: {
         'x-forwarded-for': '203.0.113.99',
@@ -120,26 +192,51 @@ describe('extractClientIp', () => {
         'x-vercel-forwarded-for': '192.0.2.50',
       },
     });
-    assert.equal(extractClientIp(reqWithEdge), '192.0.2.50');
+    assert.equal(extractClientIp(reqWithEdge, trustAll), '192.0.2.50');
 
     const reqWithPort = new Request('http://localhost/api/analyze', {
       headers: { 'x-real-ip': '198.51.100.22:43210' },
     });
-    assert.equal(extractClientIp(reqWithPort), '198.51.100.22');
+    assert.equal(extractClientIp(reqWithPort, trustAll), '198.51.100.22');
 
     const reqWithIpv6 = new Request('http://localhost/api/analyze', {
-      headers: { 'x-forwarded-for': '[2001:db8::1]:8443, 10.0.0.1' },
+      headers: { 'x-forwarded-for': '[2001:DB8::1]:8443, 10.0.0.1' },
     });
-    assert.equal(extractClientIp(reqWithIpv6), '2001:db8::1');
+    assert.equal(extractClientIp(reqWithIpv6, trustAll), '2001:db8::1');
+
+    const reqMappedIpv4 = new Request('http://localhost/api/analyze', {
+      headers: { 'x-forwarded-for': '::ffff:203.0.113.1' },
+    });
+    assert.equal(extractClientIp(reqMappedIpv4, trustAll), '203.0.113.1');
+
+    const reqMappedUpperBracketed = new Request('http://localhost/api/analyze', {
+      headers: { 'x-real-ip': '[::FFFF:203.0.113.2]:443' },
+    });
+    assert.equal(extractClientIp(reqMappedUpperBracketed, trustAll), '203.0.113.2');
+
+    const reqMalformedIpv6 = new Request('http://localhost/api/analyze', {
+      headers: { 'x-forwarded-for': '::::' },
+    });
+    assert.equal(extractClientIp(reqMalformedIpv6, trustAll), 'anonymous');
+
+    const reqBadIpv6Tail = new Request('http://localhost/api/analyze', {
+      headers: { 'x-forwarded-for': '[2001:db8::1]garbage' },
+    });
+    assert.equal(extractClientIp(reqBadIpv6Tail, trustAll), 'anonymous');
   });
 
   it('falls back to anonymous for missing or spoofed non-IP header values', () => {
+    const trustAll = {
+      trustVercel: true,
+      trustCloudflare: true,
+      trustProxyHeaders: true,
+    };
     const reqInvalid = new Request('http://localhost/api/analyze', {
       headers: { 'x-forwarded-for': 'spoofed-arbitrary-key-12345' },
     });
-    assert.equal(extractClientIp(reqInvalid), 'anonymous');
+    assert.equal(extractClientIp(reqInvalid, trustAll), 'anonymous');
 
     const reqEmpty = new Request('http://localhost/api/analyze');
-    assert.equal(extractClientIp(reqEmpty), 'anonymous');
+    assert.equal(extractClientIp(reqEmpty, trustAll), 'anonymous');
   });
 });
