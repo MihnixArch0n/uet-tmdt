@@ -10,6 +10,14 @@ import {
 import { connection, NextResponse } from 'next/server';
 import { buildFallbackReport } from '@/lib/ai/fallback';
 import {
+  GUARDRAIL_MODEL_ID,
+  buildGuardrailMetadata,
+  buildGuardrailRefusalText,
+  classifyConsultantInput,
+  createGuardrailRefusalStream,
+  stripGuardrailTurns,
+} from '@/lib/ai/guardrail';
+import {
   buildMockMetadata,
   createMockConsultantStream,
   createStalledMockStream,
@@ -17,6 +25,7 @@ import {
 } from '@/lib/ai/mock';
 import {
   buildGoogleProviderOptions,
+  classifyModelError,
   createModelCooldownTracker,
   probeAndLockModelStream,
   resolveGeminiModelChain,
@@ -25,6 +34,7 @@ import { buildConsultantInstructions } from '@/lib/ai/prompts';
 import { analyzeRateLimiter, extractClientIp } from '@/lib/ai/rateLimit';
 import {
   MAX_ANALYZE_BODY_BYTES,
+  extractMessageText,
   validateAnalyzeRequest,
 } from '@/lib/ai/schema';
 import type {
@@ -32,16 +42,17 @@ import type {
   BusinessScenario,
   ConsultantUIMessage,
   ConsultationRegionContext,
+  GuardrailBlockReason,
   MockOutcome,
   SiteComparisonPayload,
   SiteEvaluationPayload,
 } from '@/types/ai-consultant';
 import type { Language } from '@/lib/i18n/translations';
 
-export const maxDuration = 30;
+export const maxDuration = 300;
 
-const CHUNK_TIMEOUT_MS = 10_000;
-const TOTAL_BUDGET_MS = 28_500;
+const CHUNK_TIMEOUT_MS = 20_000;
+const PROBE_BUDGET_MS = 34_000;
 
 const geminiCooldownTracker = createModelCooldownTracker(60_000);
 
@@ -83,6 +94,55 @@ function buildFallbackJsonResponse(params: {
       headers: params.headers,
     }
   );
+}
+
+function buildGuardrailStreamResponse(params: {
+  reason: GuardrailBlockReason;
+  language: Language;
+  scenario: BusinessScenario;
+  regionContext: ConsultationRegionContext;
+  messages: ConsultantUIMessage[];
+  abortSignal: AbortSignal;
+  aiMode: 'mock' | 'live';
+}) {
+  const metadata = buildGuardrailMetadata(params.language);
+  const refusalText = buildGuardrailRefusalText({
+    reason: params.reason,
+    language: params.language,
+    scenario: params.scenario,
+    regionContext: params.regionContext,
+  });
+  const guardrailStream = createGuardrailRefusalStream({
+    text: refusalText,
+    abortSignal: params.abortSignal,
+  });
+
+  const headers: Record<string, string> = {
+    'X-AtlasIQ-Guardrail': params.reason,
+    'X-AtlasIQ-Model': GUARDRAIL_MODEL_ID,
+    'X-AtlasIQ-Fallback': 'false',
+  };
+  if (params.aiMode === 'mock') {
+    headers['X-AtlasIQ-Mode'] = 'mock';
+  }
+
+  return createUIMessageStreamResponse({
+    stream: toUIMessageStream<ToolSet, ConsultantUIMessage>({
+      stream: guardrailStream,
+      originalMessages: params.messages,
+      sendReasoning: false,
+      messageMetadata: ({ part }) => {
+        if (part.type === 'start') {
+          return metadata;
+        }
+        return undefined;
+      },
+      onError: (err) =>
+        err instanceof Error ? err.message : 'Guardrail stream error',
+    }),
+    consumeSseStream: consumeStream,
+    headers,
+  });
 }
 
 export async function GET() {
@@ -164,6 +224,8 @@ export async function POST(req: Request) {
   };
 
   const aiMode = resolveAiMode(process.env.AI_MODE);
+  const latestUserText = extractMessageText(messages[messages.length - 1]);
+
   if (aiMode === 'mock') {
     const outcome: MockOutcome = mockOutcome ?? 'success';
 
@@ -225,6 +287,19 @@ export async function POST(req: Request) {
       });
     }
 
+    const guardrailDecision = classifyConsultantInput(latestUserText);
+    if (!guardrailDecision.allowed) {
+      return buildGuardrailStreamResponse({
+        reason: guardrailDecision.reason,
+        language,
+        scenario,
+        regionContext,
+        messages,
+        abortSignal: req.signal,
+        aiMode: 'mock',
+      });
+    }
+
     const metadata = buildMockMetadata(outcome);
     const mockStream = createMockConsultantStream({
       mode,
@@ -264,6 +339,19 @@ export async function POST(req: Request) {
     return new Response(null, { status: 499 });
   }
 
+  const liveGuardrailDecision = classifyConsultantInput(latestUserText);
+  if (!liveGuardrailDecision.allowed) {
+    return buildGuardrailStreamResponse({
+      reason: liveGuardrailDecision.reason,
+      language,
+      scenario,
+      regionContext,
+      messages,
+      abortSignal: req.signal,
+      aiMode: 'live',
+    });
+  }
+
   const clientIp = extractClientIp(req);
   const rateLimit = analyzeRateLimiter.check(clientIp);
   if (!rateLimit.allowed) {
@@ -281,6 +369,13 @@ export async function POST(req: Request) {
       },
     });
   }
+
+  let rateLimitRefunded = false;
+  const refundRateLimit = () => {
+    if (rateLimitRefunded) return;
+    rateLimitRefunded = true;
+    analyzeRateLimiter.refund(clientIp, rateLimit.timestamp);
+  };
 
   const apiKey =
     process.env.GOOGLE_GENERATIVE_AI_API_KEY?.trim() ||
@@ -310,29 +405,33 @@ export async function POST(req: Request) {
       comparisonSites: comparisonSites ?? null,
     });
 
-    const modelMessages = await convertToModelMessages(messages);
+    const sanitized = stripGuardrailTurns(messages);
+    const messagesForModel =
+      sanitized.length > 0 ? sanitized : [messages[messages.length - 1]];
+    const modelMessages = await convertToModelMessages(messagesForModel);
 
     const probeResult = await probeAndLockModelStream({
       candidates: modelChain,
       cooldownTracker: geminiCooldownTracker,
       requestSignal: req.signal,
-      totalBudgetMs: TOTAL_BUDGET_MS,
+      probeBudgetMs: PROBE_BUDGET_MS,
       onAttemptFailed: (info) => {
-        console.warn('[api/analyze] Model attempt failed, failing over if possible:', info);
+        console.warn(
+          `[api/analyze] Model attempt failed, failing over if possible: ${JSON.stringify(info)}`
+        );
       },
-      createAttemptStream: ({ candidate, firstChunkMs, totalMs }) => {
+      createAttemptStream: ({ candidate, attemptSignal }) => {
         const result = streamText({
           model: google(candidate.id),
           maxRetries: 0,
           instructions,
           messages: modelMessages,
-          abortSignal: req.signal,
+          abortSignal: attemptSignal,
           timeout: {
-            firstChunkMs,
             chunkMs: CHUNK_TIMEOUT_MS,
-            totalMs,
           },
           providerOptions: buildGoogleProviderOptions(candidate),
+          onError: () => {},
         });
         return result.stream;
       },
@@ -343,10 +442,14 @@ export async function POST(req: Request) {
         return new Response(null, { status: 499 });
       }
 
-      console.error('[api/analyze] All Gemini candidates failed:', {
-        detail: probeResult.detail,
-        attempts: probeResult.attempts,
-      });
+      refundRateLimit();
+
+      console.error(
+        `[api/analyze] All Gemini candidates failed: ${JSON.stringify({
+          detail: probeResult.detail,
+          attempts: probeResult.attempts,
+        })}`
+      );
 
       return buildFallbackJsonResponse({
         ...fallbackParams,
@@ -363,7 +466,7 @@ export async function POST(req: Request) {
       stream: toUIMessageStream<ToolSet, ConsultantUIMessage>({
         stream: probeResult.stream,
         originalMessages: messages,
-        sendReasoning: true,
+        sendReasoning: false,
         messageMetadata: ({ part }) => {
           if (part.type === 'start') {
             return probeResult.metadata;
@@ -371,8 +474,37 @@ export async function POST(req: Request) {
           return undefined;
         },
         onError: (err) => {
-          console.error('[api/analyze] Stream error:', err);
-          return 'Upstream AI error';
+          const classified = classifyModelError(err, req.signal.aborted);
+          if (
+            classified.kind === 'rate_limited' ||
+            typeof classified.cooldownMs === 'number' ||
+            classified.kind === 'transient'
+          ) {
+            geminiCooldownTracker.markRateLimited(
+              probeResult.candidate.id,
+              Date.now(),
+              classified.cooldownMs ?? classified.retryAfterMs ?? 60_000
+            );
+          }
+          refundRateLimit();
+          console.error(
+            `[api/analyze] Stream error: ${JSON.stringify({
+              modelId: probeResult.candidate.id,
+              kind: classified.kind,
+              statusCode: classified.statusCode,
+              detail: classified.detail,
+            })}`
+          );
+          if (classified.kind === 'rate_limited') {
+            return 'STREAM_RATE_LIMITED: Upstream model rate limited';
+          }
+          if (
+            classified.statusCode === 503 ||
+            /high demand|UNAVAILABLE|overloaded/i.test(classified.detail)
+          ) {
+            return 'STREAM_OVERLOADED: Upstream model experiencing high demand';
+          }
+          return 'STREAM_ERROR: Upstream AI stream interrupted';
         },
       }),
       consumeSseStream: consumeStream,
@@ -386,7 +518,11 @@ export async function POST(req: Request) {
       return new Response(null, { status: 499 });
     }
 
-    console.error('[api/analyze] Unhandled route error:', error);
+    refundRateLimit();
+
+    const errorMessage =
+      error instanceof Error ? `${error.name}: ${error.message}` : String(error);
+    console.error(`[api/analyze] Unhandled route error: ${errorMessage}`);
 
     return buildFallbackJsonResponse({
       ...fallbackParams,

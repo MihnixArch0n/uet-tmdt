@@ -7,9 +7,12 @@ import {
   getPrimaryReportText,
   getReasoningText,
   hasActiveReasoningPart,
+  hasSubstantialPartialText,
   parseApiErrorBody,
+  parseStreamError,
   resolveFollowUpErrorState,
   resolveReportErrorFallback,
+  shouldAutoRetryMidStream,
 } from '@/lib/ai/consultationState';
 import type { ConsultantUIMessage } from '@/types/ai-consultant';
 
@@ -102,5 +105,85 @@ describe('consultationState error resolution helpers', () => {
     const customErr = parseApiErrorBody(503, { message: 'Custom failure' });
     const enState = resolveFollowUpErrorState('Question?', customErr, 'en');
     assert.equal(enState.errorMessage, 'Custom failure');
+  });
+
+  it('classifies mid-stream errors via parseStreamError', () => {
+    const overloaded = parseStreamError(
+      new Error('STREAM_OVERLOADED: model experiencing high demand'),
+      'vi'
+    );
+    assert.equal(overloaded.kind, 'overloaded');
+    assert.equal(overloaded.fallbackReason, 'service_error');
+    assert.match(overloaded.localizedMessage, /quá tải/i);
+
+    const rateLimited = parseStreamError(
+      new Error('STREAM_RATE_LIMITED: upstream 429'),
+      'en'
+    );
+    assert.equal(rateLimited.kind, 'rate_limited');
+    assert.equal(rateLimited.fallbackReason, 'rate_limited');
+    assert.match(rateLimited.localizedMessage, /rate limit/i);
+
+    const generic = parseStreamError(new Error('socket hang up'), 'en');
+    assert.equal(generic.kind, 'stream_error');
+    assert.equal(generic.fallbackReason, 'service_error');
+    assert.match(generic.localizedMessage, /interrupted/i);
+  });
+
+  it('surfaces localized streamError messages in resolveFollowUpErrorState when apiErr is null', () => {
+    const overloadedState = resolveFollowUpErrorState(
+      'Phân tích thêm?',
+      null,
+      'vi',
+      new Error('STREAM_OVERLOADED: UNAVAILABLE')
+    );
+    assert.match(overloadedState.errorMessage, /quá tải/i);
+
+    const rateState = resolveFollowUpErrorState(
+      'More detail?',
+      null,
+      'en',
+      new Error('STREAM_RATE_LIMITED: quota exceeded')
+    );
+    assert.match(rateState.errorMessage, /rate limit/i);
+  });
+
+  it('evaluates hasSubstantialPartialText thresholds for report vs follow-up', () => {
+    assert.equal(hasSubstantialPartialText('a'.repeat(119), false), false);
+    assert.equal(hasSubstantialPartialText('a'.repeat(120), false), true);
+    assert.equal(hasSubstantialPartialText('  ' + 'a'.repeat(59) + '  ', true), false);
+    assert.equal(hasSubstantialPartialText('  ' + 'a'.repeat(60) + '  ', true), true);
+  });
+
+  it('gates shouldAutoRetryMidStream accurately', () => {
+    const base = {
+      isUserAbort: false,
+      isOnline: true,
+      apiErr: null,
+      retryCount: 0,
+      currentTextLength: 0,
+      isFollowUp: false,
+      isMockMode: false,
+    };
+
+    assert.equal(shouldAutoRetryMidStream(base), true);
+    assert.equal(shouldAutoRetryMidStream({ ...base, currentTextLength: 119 }), true);
+    assert.equal(shouldAutoRetryMidStream({ ...base, currentTextLength: 120 }), false);
+    assert.equal(
+      shouldAutoRetryMidStream({ ...base, isFollowUp: true, currentTextLength: 59 }),
+      true
+    );
+    assert.equal(
+      shouldAutoRetryMidStream({ ...base, isFollowUp: true, currentTextLength: 60 }),
+      false
+    );
+    assert.equal(shouldAutoRetryMidStream({ ...base, isUserAbort: true }), false);
+    assert.equal(shouldAutoRetryMidStream({ ...base, isOnline: false }), false);
+    assert.equal(shouldAutoRetryMidStream({ ...base, isMockMode: true }), false);
+    assert.equal(shouldAutoRetryMidStream({ ...base, retryCount: 1 }), false);
+    assert.equal(
+      shouldAutoRetryMidStream({ ...base, apiErr: parseApiErrorBody(429, {}) }),
+      false
+    );
   });
 });

@@ -51,40 +51,62 @@ function makeApiError(
 }
 
 describe('resolveGeminiModelChain & buildGoogleProviderOptions', () => {
-  it('returns the 4-model Free-Tier chain by default when env is unset', () => {
+  it('returns the 5-model Free-Tier chain by default with thinking OFF when env is unset', () => {
     const chain = resolveGeminiModelChain(undefined);
     assert.deepEqual(
       chain.map((m) => m.id),
       [
+        'gemini-helium',
         'gemini-4-hydrogen',
         'gemini-3.8-flash',
-        'gemini-3.5-flash-lite',
+        'gemini-3-flash-preview',
         'gemini-3.1-flash-lite',
       ]
     );
-    assert.equal(chain[0].thinkingLevel, 'low');
-    assert.equal(chain[1].thinkingLevel, 'low');
-    assert.equal(chain[2].thinkingLevel, 'minimal');
-    assert.equal(chain[3].thinkingLevel, 'minimal');
+    assert.deepEqual(
+      chain.map((m) => m.thinkingLevel),
+      ['minimal', 'low', 'low', 'minimal', 'minimal']
+    );
+    assert.deepEqual(
+      chain.map((m) => m.includeThoughts),
+      [false, false, false, false, false]
+    );
+    assert.deepEqual(
+      chain.map((m) => m.firstChunkMs),
+      [6_000, 6_000, 6_000, 7_000, 7_000]
+    );
   });
 
-  it('parses, trims, deduplicates GEMINI_MODELS and handles gemma-* safely', () => {
+  it('parses, trims, deduplicates GEMINI_MODELS, retains catalog entries, and handles gemma-* safely', () => {
     const chain = resolveGeminiModelChain(
-      ' gemini-3.6-flash , gemma-4-26b-a4b-it, gemini-3.6-flash , gemini-custom-next '
+      ' gemini-3.6-flash , gemini-3.5-flash-lite , gemini-3.1-flash-lite-preview , gemma-4-26b-a4b-it, gemini-3.6-flash , gemini-custom-next '
     );
     assert.deepEqual(
       chain.map((m) => m.id),
-      ['gemini-3.6-flash', 'gemma-4-26b-a4b-it', 'gemini-custom-next']
+      [
+        'gemini-3.6-flash',
+        'gemini-3.5-flash-lite',
+        'gemini-3.1-flash-lite-preview',
+        'gemma-4-26b-a4b-it',
+        'gemini-custom-next',
+      ]
     );
     assert.equal(chain[0].thinkingLevel, 'minimal');
-    assert.equal(chain[1].thinkingLevel, undefined);
-    assert.equal(buildGoogleProviderOptions(chain[1]), undefined);
-    assert.equal(chain[2].thinkingLevel, 'low');
-    assert.deepEqual(buildGoogleProviderOptions(chain[2]), {
+    assert.equal(chain[0].includeThoughts, false);
+    assert.equal(chain[1].thinkingLevel, 'minimal');
+    assert.equal(chain[1].firstChunkMs, 6_000);
+    assert.equal(chain[2].thinkingLevel, 'minimal');
+    assert.equal(chain[2].firstChunkMs, 7_000);
+    assert.equal(chain[3].thinkingLevel, undefined);
+    assert.equal(buildGoogleProviderOptions(chain[3]), undefined);
+    assert.equal(chain[4].thinkingLevel, 'minimal');
+    assert.equal(chain[4].includeThoughts, false);
+    assert.equal(chain[4].firstChunkMs, 6_000);
+    assert.deepEqual(buildGoogleProviderOptions(chain[4]), {
       google: {
         thinkingConfig: {
-          thinkingLevel: 'low',
-          includeThoughts: true,
+          thinkingLevel: 'minimal',
+          includeThoughts: false,
         },
       },
     });
@@ -96,8 +118,8 @@ describe('createModelCooldownTracker', () => {
     let clock = 1_000_000;
     const tracker = createModelCooldownTracker(60_000);
 
-    tracker.markRateLimited('gemini-4-hydrogen', clock);
-    assert.equal(tracker.isCoolingDown('gemini-4-hydrogen', clock), true);
+    tracker.markRateLimited('gemini-helium', clock);
+    assert.equal(tracker.isCoolingDown('gemini-helium', clock), true);
 
     const orderDuringCooldown = tracker.selectAttemptOrder(
       DEFAULT_GEMINI_MODELS,
@@ -105,35 +127,46 @@ describe('createModelCooldownTracker', () => {
     );
     assert.deepEqual(
       orderDuringCooldown.map((m) => m.id),
-      ['gemini-3.8-flash', 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite']
+      [
+        'gemini-4-hydrogen',
+        'gemini-3.8-flash',
+        'gemini-3-flash-preview',
+        'gemini-3.1-flash-lite',
+      ]
     );
 
     clock += 60_000;
-    assert.equal(tracker.isCoolingDown('gemini-4-hydrogen', clock), false);
+    assert.equal(tracker.isCoolingDown('gemini-helium', clock), false);
     const orderAfterExpiry = tracker.selectAttemptOrder(
       DEFAULT_GEMINI_MODELS,
       clock
     );
-    assert.equal(orderAfterExpiry[0].id, 'gemini-4-hydrogen');
+    assert.equal(orderAfterExpiry[0].id, 'gemini-helium');
   });
 
-  it('clamps Retry-After and returns single earliest-expiring candidate if all cool down', () => {
+  it('clamps Retry-After to [15s, 300s] and returns single earliest-expiring candidate if all cool down', () => {
     const clock = 2_000_000;
     const tracker = createModelCooldownTracker(60_000);
 
-    tracker.markRateLimited('gemini-4-hydrogen', clock, 90_000);
-    tracker.markRateLimited('gemini-3.8-flash', clock, 5_000); // clamped to 15_000
-    tracker.markRateLimited('gemini-3.5-flash-lite', clock, 60_000);
-    tracker.markRateLimited('gemini-3.1-flash-lite', clock, 300_000); // clamped to 120_000
+    tracker.markRateLimited('gemini-helium', clock, 90_000);
+    tracker.markRateLimited('gemini-4-hydrogen', clock, 5_000); // clamped to 15_000
+    tracker.markCooldown('gemini-3.8-flash', clock, 60_000);
+    tracker.markRateLimited('gemini-3-flash-preview', clock, 300_000); // preserved at 300_000
+    tracker.markRateLimited('gemini-3.1-flash-lite', clock, 500_000); // clamped to 300_000
 
     const probeOrder = tracker.selectAttemptOrder(DEFAULT_GEMINI_MODELS, clock + 1_000);
     assert.equal(probeOrder.length, 1);
-    assert.equal(probeOrder[0].id, 'gemini-3.8-flash');
+    assert.equal(probeOrder[0].id, 'gemini-4-hydrogen');
+
+    assert.equal(tracker.isCoolingDown('gemini-3-flash-preview', clock + 299_000), true);
+    assert.equal(tracker.isCoolingDown('gemini-3-flash-preview', clock + 300_000), false);
+    assert.equal(tracker.isCoolingDown('gemini-3.1-flash-lite', clock + 299_000), true);
+    assert.equal(tracker.isCoolingDown('gemini-3.1-flash-lite', clock + 300_000), false);
   });
 });
 
 describe('classifyModelError', () => {
-  it('distinguishes 429, transient, non-retryable, and client aborts', () => {
+  it('distinguishes 429, 503, timeout, 404, non-retryable, and client aborts with cooldownMs', () => {
     const aborted = classifyModelError(new Error('anything'), true);
     assert.equal(aborted.kind, 'aborted');
 
@@ -144,12 +177,43 @@ describe('classifyModelError', () => {
     assert.equal(rateLimited.kind, 'rate_limited');
     assert.equal(rateLimited.statusCode, 429);
     assert.equal(rateLimited.retryAfterMs, 25_000);
+    assert.equal(rateLimited.cooldownMs, 25_000);
+
+    const rateLimitedNoHeader = classifyModelError(
+      makeApiError(429, 'Quota exceeded'),
+      false
+    );
+    assert.equal(rateLimitedNoHeader.kind, 'rate_limited');
+    assert.equal(rateLimitedNoHeader.cooldownMs, 60_000);
 
     const unavailable = classifyModelError(
       makeApiError(503, 'Service unavailable'),
       false
     );
     assert.equal(unavailable.kind, 'transient');
+    assert.equal(unavailable.cooldownMs, 60_000);
+
+    const highDemand = classifyModelError(
+      new Error('This model is currently experiencing high demand'),
+      false
+    );
+    assert.equal(highDemand.kind, 'transient');
+    assert.equal(highDemand.cooldownMs, 60_000);
+
+    const timedOut = classifyModelError(
+      new Error('Model gemini-helium timed out after 6000ms waiting for first chunk'),
+      false
+    );
+    assert.equal(timedOut.kind, 'transient');
+    assert.equal(timedOut.cooldownMs, 60_000);
+
+    const notFound = classifyModelError(
+      makeApiError(404, 'Model NOT_FOUND: no longer available'),
+      false
+    );
+    assert.equal(notFound.kind, 'transient');
+    assert.equal(notFound.statusCode, 404);
+    assert.equal(notFound.cooldownMs, 300_000);
 
     const badKey = classifyModelError(
       makeApiError(401, 'API_KEY_INVALID'),
@@ -163,11 +227,12 @@ describe('classifyModelError', () => {
     );
     assert.equal(mixedCaseHeader.kind, 'rate_limited');
     assert.equal(mixedCaseHeader.retryAfterMs, 30_000);
+    assert.equal(mixedCaseHeader.cooldownMs, 30_000);
   });
 });
 
 describe('probeAndLockModelStream', () => {
-  it('locks primary model on healthy stream and replays buffered parts in exact order', async () => {
+  it('locks primary model on healthy text-delta stream and replays buffered parts in exact order', async () => {
     const tracker = createModelCooldownTracker(60_000);
     const result = await probeAndLockModelStream({
       candidates: DEFAULT_GEMINI_MODELS,
@@ -204,7 +269,7 @@ describe('probeAndLockModelStream', () => {
     assert.equal(result.ok, true);
     if (!result.ok) return;
 
-    assert.equal(result.metadata.modelId, 'gemini-4-hydrogen');
+    assert.equal(result.metadata.modelId, 'gemini-helium');
     assert.equal(result.metadata.isFallback, false);
     assert.equal(result.metadata.fallbackFrom, undefined);
     assert.equal(result.metadata.attemptIndex, 0);
@@ -227,7 +292,7 @@ describe('probeAndLockModelStream', () => {
       now: () => clock,
       createAttemptStream: ({ candidate }) => {
         attemptedModelsFirstRun.push(candidate.id);
-        if (candidate.id === 'gemini-4-hydrogen') {
+        if (candidate.id === 'gemini-helium') {
           return createPartStream([
             { type: 'start' },
             { type: 'start-step', request: {}, warnings: [] },
@@ -248,15 +313,15 @@ describe('probeAndLockModelStream', () => {
     assert.equal(first.ok, true);
     if (!first.ok) return;
     assert.deepEqual(attemptedModelsFirstRun, [
+      'gemini-helium',
       'gemini-4-hydrogen',
-      'gemini-3.8-flash',
     ]);
-    assert.equal(first.metadata.modelId, 'gemini-3.8-flash');
+    assert.equal(first.metadata.modelId, 'gemini-4-hydrogen');
     assert.equal(first.metadata.isFallback, true);
-    assert.equal(first.metadata.fallbackFrom, 'Gemini 4 Hydrogen');
-    assert.equal(tracker.isCoolingDown('gemini-4-hydrogen', clock), true);
+    assert.equal(first.metadata.fallbackFrom, 'Gemini Helium');
+    assert.equal(tracker.isCoolingDown('gemini-helium', clock), true);
 
-    // Second request 5s later should skip gemini-4-hydrogen completely
+    // Second request 5s later should skip gemini-helium completely
     clock += 5_000;
     const attemptedModelsSecondRun: string[] = [];
     const second = await probeAndLockModelStream({
@@ -268,19 +333,161 @@ describe('probeAndLockModelStream', () => {
         return createPartStream([
           { type: 'start' },
           { type: 'text-start', id: 't2' },
-          { type: 'text-delta', id: 't2', text: 'Still on 3.8 Flash' },
+          { type: 'text-delta', id: 't2', text: 'Still on 4 Hydrogen' },
         ]);
       },
     });
 
     assert.equal(second.ok, true);
     if (!second.ok) return;
-    assert.deepEqual(attemptedModelsSecondRun, ['gemini-3.8-flash']);
+    assert.deepEqual(attemptedModelsSecondRun, ['gemini-4-hydrogen']);
     assert.equal(second.metadata.isFallback, true);
-    assert.equal(second.metadata.fallbackFrom, 'Gemini 4 Hydrogen');
+    assert.equal(second.metadata.fallbackFrom, 'Gemini Helium');
   });
 
-  it('fails over on 503 and empty stream without marking 429 cooldown', async () => {
+  it('marks 60s cooldown on 503 high demand and skips on next request, while empty stream does not mark cooldown', async () => {
+    let clock = 6_000_000;
+    const tracker = createModelCooldownTracker(60_000);
+    const attempted: string[] = [];
+
+    const result = await probeAndLockModelStream({
+      candidates: DEFAULT_GEMINI_MODELS,
+      cooldownTracker: tracker,
+      now: () => clock,
+      createAttemptStream: ({ candidate }) => {
+        attempted.push(candidate.id);
+        if (candidate.id === 'gemini-helium') {
+          return createPartStream([
+            { type: 'start' },
+            { type: 'error', error: makeApiError(503, 'Experiencing high demand') },
+          ]);
+        }
+        if (candidate.id === 'gemini-4-hydrogen') {
+          return createPartStream([{ type: 'start' }]); // empty stream
+        }
+        return createPartStream([
+          { type: 'start' },
+          { type: 'text-start', id: 't3' },
+          { type: 'text-delta', id: 't3', text: '3.8 recovered' },
+        ]);
+      },
+    });
+
+    assert.equal(result.ok, true);
+    if (!result.ok) return;
+    assert.deepEqual(attempted, [
+      'gemini-helium',
+      'gemini-4-hydrogen',
+      'gemini-3.8-flash',
+    ]);
+    assert.equal(result.metadata.modelId, 'gemini-3.8-flash');
+    assert.equal(tracker.isCoolingDown('gemini-helium', clock), true);
+    assert.equal(tracker.isCoolingDown('gemini-helium', clock + 59_000), true);
+    assert.equal(tracker.isCoolingDown('gemini-4-hydrogen', clock), false);
+
+    // Next request immediately after should skip gemini-helium
+    clock += 5_000;
+    const secondAttempted: string[] = [];
+    const second = await probeAndLockModelStream({
+      candidates: DEFAULT_GEMINI_MODELS,
+      cooldownTracker: tracker,
+      now: () => clock,
+      createAttemptStream: ({ candidate }) => {
+        secondAttempted.push(candidate.id);
+        return createPartStream([
+          { type: 'start' },
+          { type: 'text-start', id: 't4' },
+          { type: 'text-delta', id: 't4', text: 'Hydrogen ok' },
+        ]);
+      },
+    });
+    assert.equal(second.ok, true);
+    assert.deepEqual(secondAttempted, ['gemini-4-hydrogen']);
+
+    // Cooldown expires after 60s total from initial 503 failure
+    assert.equal(tracker.isCoolingDown('gemini-helium', clock + 55_000), false);
+  });
+
+  it('marks 300s cooldown on 404 model not found errors', async () => {
+    const clock = 7_000_000;
+    const tracker = createModelCooldownTracker(60_000);
+
+    const result = await probeAndLockModelStream({
+      candidates: DEFAULT_GEMINI_MODELS,
+      cooldownTracker: tracker,
+      now: () => clock,
+      createAttemptStream: ({ candidate }) => {
+        if (candidate.id === 'gemini-helium') {
+          return createPartStream([
+            { type: 'start' },
+            {
+              type: 'error',
+              error: makeApiError(404, 'Model is no longer available'),
+            },
+          ]);
+        }
+        return createPartStream([
+          { type: 'start' },
+          { type: 'text-start', id: 't-404' },
+          { type: 'text-delta', id: 't-404', text: 'Fallback after 404' },
+        ]);
+      },
+    });
+
+    assert.equal(result.ok, true);
+    if (!result.ok) return;
+    assert.equal(result.metadata.modelId, 'gemini-4-hydrogen');
+    assert.equal(tracker.isCoolingDown('gemini-helium', clock + 299_000), true);
+    assert.equal(tracker.isCoolingDown('gemini-helium', clock + 300_000), false);
+  });
+
+  it('aborts hanging stream after firstChunkMs, marks cooldown, and fails over', async () => {
+    const clock = 8_000_000;
+    const tracker = createModelCooldownTracker(60_000);
+    const attempted: string[] = [];
+    let primarySignalAborted = false;
+    let primaryCancelled = false;
+
+    const fastCandidates = [
+      { ...DEFAULT_GEMINI_MODELS[0], firstChunkMs: 40 },
+      { ...DEFAULT_GEMINI_MODELS[1], firstChunkMs: 200 },
+    ];
+
+    const result = await probeAndLockModelStream({
+      candidates: fastCandidates,
+      cooldownTracker: tracker,
+      now: () => clock,
+      createAttemptStream: ({ candidate, attemptSignal }) => {
+        attempted.push(candidate.id);
+        if (candidate.id === 'gemini-helium') {
+          attemptSignal.addEventListener('abort', () => {
+            primarySignalAborted = true;
+          });
+          // Intentionally hangs and ignores attemptSignal to verify read race too
+          return new ReadableStream<TextStreamPart<ToolSet>>({
+            cancel() {
+              primaryCancelled = true;
+            },
+          });
+        }
+        return createPartStream([
+          { type: 'start' },
+          { type: 'text-start', id: 't-fast' },
+          { type: 'text-delta', id: 't-fast', text: 'Backup responded' },
+        ]);
+      },
+    });
+
+    assert.equal(result.ok, true);
+    if (!result.ok) return;
+    assert.deepEqual(attempted, ['gemini-helium', 'gemini-4-hydrogen']);
+    assert.equal(result.metadata.modelId, 'gemini-4-hydrogen');
+    assert.equal(primarySignalAborted, true);
+    assert.equal(primaryCancelled, true);
+    assert.equal(tracker.isCoolingDown('gemini-helium', clock), true);
+  });
+
+  it('does NOT lock on empty text-start followed by error and fails over cleanly', async () => {
     const tracker = createModelCooldownTracker(60_000);
     const attempted: string[] = [];
 
@@ -289,33 +496,55 @@ describe('probeAndLockModelStream', () => {
       cooldownTracker: tracker,
       createAttemptStream: ({ candidate }) => {
         attempted.push(candidate.id);
-        if (candidate.id === 'gemini-4-hydrogen') {
+        if (candidate.id === 'gemini-helium') {
           return createPartStream([
             { type: 'start' },
-            { type: 'error', error: makeApiError(503, 'Service unavailable') },
+            { type: 'text-start', id: 'empty-1' },
+            { type: 'error', error: makeApiError(503, 'Overloaded after text-start') },
           ]);
-        }
-        if (candidate.id === 'gemini-3.8-flash') {
-          return createPartStream([{ type: 'start' }]); // empty stream
         }
         return createPartStream([
           { type: 'start' },
-          { type: 'text-start', id: 't3' },
-          { type: 'text-delta', id: 't3', text: 'Lite recovered' },
+          { type: 'text-start', id: 'ok-2' },
+          { type: 'text-delta', id: 'ok-2', text: 'Real content' },
         ]);
       },
     });
 
     assert.equal(result.ok, true);
     if (!result.ok) return;
-    assert.deepEqual(attempted, [
-      'gemini-4-hydrogen',
-      'gemini-3.8-flash',
-      'gemini-3.5-flash-lite',
-    ]);
-    assert.equal(result.metadata.modelId, 'gemini-3.5-flash-lite');
-    assert.equal(tracker.isCoolingDown('gemini-4-hydrogen'), false);
-    assert.equal(tracker.isCoolingDown('gemini-3.8-flash'), false);
+    assert.deepEqual(attempted, ['gemini-helium', 'gemini-4-hydrogen']);
+    assert.equal(result.metadata.modelId, 'gemini-4-hydrogen');
+    const replayed = await drainParts(result.stream);
+    assert.deepEqual(
+      replayed.map((p) => p.type),
+      ['start', 'text-start', 'text-delta']
+    );
+    assert.equal(replayed[2].type === 'text-delta' ? replayed[2].text : '', 'Real content');
+  });
+
+  it('locks on text-start + non-empty text-delta and replays both chunks', async () => {
+    const tracker = createModelCooldownTracker(60_000);
+
+    const result = await probeAndLockModelStream({
+      candidates: DEFAULT_GEMINI_MODELS,
+      cooldownTracker: tracker,
+      createAttemptStream: () =>
+        createPartStream([
+          { type: 'text-start', id: 't1' },
+          { type: 'text-delta', id: 't1', text: 'Hello Hue' },
+          { type: 'text-end', id: 't1' },
+        ]),
+    });
+
+    assert.equal(result.ok, true);
+    if (!result.ok) return;
+    const replayed = await drainParts(result.stream);
+    assert.deepEqual(
+      replayed.map((p) => p.type),
+      ['text-start', 'text-delta', 'text-end']
+    );
+    assert.equal(replayed[1].type === 'text-delta' ? replayed[1].text : '', 'Hello Hue');
   });
 
   it('stops immediately on 401/403 non-retryable errors without trying backup models', async () => {
@@ -337,7 +566,7 @@ describe('probeAndLockModelStream', () => {
     assert.equal(result.ok, false);
     if (result.ok) return;
     assert.equal(result.aborted, false);
-    assert.deepEqual(attempted, ['gemini-4-hydrogen']);
+    assert.deepEqual(attempted, ['gemini-helium']);
   });
 
   it('stops immediately when requestSignal is aborted', async () => {
@@ -378,11 +607,11 @@ describe('probeAndLockModelStream', () => {
     assert.equal(result.ok, false);
     if (result.ok) return;
     assert.equal(result.aborted, false);
-    assert.equal(attempted.length, 4);
-    assert.equal(result.attempts.length, 4);
+    assert.equal(attempted.length, 5);
+    assert.equal(result.attempts.length, 5);
   });
 
-  it('fails over when a model emits start/finish parts without any text or reasoning deltas', async () => {
+  it('fails over when a model emits start/finish parts without any non-empty text delta', async () => {
     const tracker = createModelCooldownTracker(60_000);
     const attempted: string[] = [];
 
@@ -391,10 +620,13 @@ describe('probeAndLockModelStream', () => {
       cooldownTracker: tracker,
       createAttemptStream: ({ candidate }) => {
         attempted.push(candidate.id);
-        if (candidate.id === 'gemini-4-hydrogen') {
+        if (candidate.id === 'gemini-helium') {
           return createPartStream([
             { type: 'start' },
             { type: 'start-step', request: {}, warnings: [] },
+            { type: 'reasoning-delta', id: 'r1', text: 'hidden thinking' },
+            { type: 'text-start', id: 't0' },
+            { type: 'text-delta', id: 't0', text: '' },
             {
               type: 'finish-step',
               finishReason: 'stop',
@@ -445,8 +677,8 @@ describe('probeAndLockModelStream', () => {
 
     assert.equal(result.ok, true);
     if (!result.ok) return;
-    assert.deepEqual(attempted, ['gemini-4-hydrogen', 'gemini-3.8-flash']);
-    assert.equal(result.metadata.modelId, 'gemini-3.8-flash');
+    assert.deepEqual(attempted, ['gemini-helium', 'gemini-4-hydrogen']);
+    assert.equal(result.metadata.modelId, 'gemini-4-hydrogen');
   });
 
   it('cancels stalled probing stream immediately when requestSignal aborts mid-probe', async () => {

@@ -328,6 +328,39 @@ describe('validateAnalyzeRequest (6-layer single-province)', () => {
     ]);
   });
 
+  it('preserves valid metadata.isGuardrail: true round-trip', () => {
+    const result = validateAnalyzeRequest({
+      language: 'vi',
+      scenario: 'o2o_showroom',
+      regionContext: baseRegionContext,
+      messages: [
+        makeMessage('user', 'viết code python đếm từ 1 đến 10', 0),
+        {
+          id: 'a-guardrail',
+          role: 'assistant',
+          parts: [{ type: 'text', text: 'Xin lỗi, yêu cầu nằm ngoài phạm vi.' }],
+          metadata: {
+            modelId: 'atlasiq-guardrail',
+            modelLabel: 'Bảo vệ phạm vi',
+            isFallback: false,
+            isGuardrail: true,
+            attemptIndex: 0,
+          },
+        },
+        makeMessage('user', 'Đánh giá mật độ dân số phường này', 2),
+      ],
+    });
+    assert.equal(result.ok, true);
+    if (!result.ok) return;
+    assert.deepEqual(result.data.messages[1].metadata, {
+      modelId: 'atlasiq-guardrail',
+      modelLabel: 'Bảo vệ phạm vi',
+      isFallback: false,
+      isGuardrail: true,
+      attemptIndex: 0,
+    });
+  });
+
   it('accepts optional resolvedAddress, resolvedRegionName, and comparisonSites and rejects invalid comparisonSites', () => {
     const siteA = {
       center: [107.5909, 16.4637] as [number, number],

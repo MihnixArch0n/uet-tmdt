@@ -15,6 +15,92 @@ export interface ParsedApiErrorPayload {
   fallbackReport?: string;
 }
 
+export interface ParsedStreamError {
+  kind: 'overloaded' | 'rate_limited' | 'stream_error';
+  fallbackReason: FallbackReason;
+  localizedMessage: string;
+}
+
+const STREAM_OVERLOADED_RE = /high demand|UNAVAILABLE|overloaded/i;
+const STREAM_RATE_LIMITED_RE = /rate[- ]?limit|429/i;
+
+/**
+ * Classifies a mid-stream SSE/SDK error into a structured, localized descriptor.
+ */
+export function parseStreamError(
+  error: unknown,
+  language: Language
+): ParsedStreamError {
+  const raw = error instanceof Error ? error.message : String(error ?? '');
+
+  if (raw.includes('STREAM_OVERLOADED:') || STREAM_OVERLOADED_RE.test(raw)) {
+    return {
+      kind: 'overloaded',
+      fallbackReason: 'service_error',
+      localizedMessage:
+        language === 'vi'
+          ? 'Model Gemini đang quá tải tạm thời. Vui lòng thử lại sau ít giây.'
+          : 'Gemini model is temporarily overloaded. Please retry in a few seconds.',
+    };
+  }
+
+  if (
+    raw.includes('STREAM_RATE_LIMITED:') ||
+    STREAM_RATE_LIMITED_RE.test(raw)
+  ) {
+    return {
+      kind: 'rate_limited',
+      fallbackReason: 'rate_limited',
+      localizedMessage:
+        language === 'vi'
+          ? 'Vượt quá giới hạn tần suất từ dịch vụ AI. Vui lòng thử lại sau ít giây.'
+          : 'AI service rate limit exceeded. Please retry in a few seconds.',
+    };
+  }
+
+  return {
+    kind: 'stream_error',
+    fallbackReason: 'service_error',
+    localizedMessage:
+      language === 'vi'
+        ? 'Kết nối tới dịch vụ AI bị gián đoạn giữa chừng. Vui lòng thử lại.'
+        : 'Connection to the AI service was interrupted mid-stream. Please retry.',
+  };
+}
+
+/**
+ * Returns true when a mid-stream failure has produced enough text to preserve instead of discarding.
+ */
+export function hasSubstantialPartialText(
+  text: string,
+  isFollowUp: boolean
+): boolean {
+  return text.trim().length >= (isFollowUp ? 60 : 120);
+}
+
+/**
+ * Determines whether a failed stream should trigger a single automatic retry.
+ */
+export function shouldAutoRetryMidStream(params: {
+  isUserAbort: boolean;
+  isOnline: boolean;
+  apiErr: ParsedApiErrorPayload | null;
+  retryCount: number;
+  currentTextLength: number;
+  isFollowUp: boolean;
+  isMockMode: boolean;
+}): boolean {
+  const threshold = params.isFollowUp ? 60 : 120;
+  return (
+    !params.isUserAbort &&
+    params.isOnline &&
+    !params.isMockMode &&
+    params.apiErr === null &&
+    params.retryCount < 1 &&
+    params.currentTextLength < threshold
+  );
+}
+
 /**
  * Parses a structured JSON error payload returned by POST /api/analyze.
  */
@@ -188,7 +274,8 @@ export function resolveReportErrorFallback(
 export function resolveFollowUpErrorState(
   question: string,
   apiErr: ParsedApiErrorPayload | null,
-  language: Language
+  language: Language,
+  streamError?: unknown
 ): FailedFollowUpState {
   let errorMessage =
     language === 'vi'
@@ -203,6 +290,8 @@ export function resolveFollowUpErrorState(
         : `Rate limit exceeded (5 req/min). Please wait ${waitSec}s and retry.`;
   } else if (apiErr?.message) {
     errorMessage = apiErr.message;
+  } else if (streamError !== undefined && streamError !== null) {
+    errorMessage = parseStreamError(streamError, language).localizedMessage;
   }
 
   return {

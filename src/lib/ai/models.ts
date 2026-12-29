@@ -20,6 +20,7 @@ export interface ClassifiedModelError {
   kind: ModelErrorKind;
   statusCode?: number;
   retryAfterMs?: number;
+  cooldownMs?: number;
   detail: string;
 }
 
@@ -28,6 +29,11 @@ export interface ModelCooldownTracker {
     modelId: string,
     now?: number,
     retryAfterMs?: number
+  ) => number;
+  markCooldown: (
+    modelId: string,
+    now?: number,
+    durationMs?: number
   ) => number;
   isCoolingDown: (modelId: string, now?: number) => boolean;
   selectAttemptOrder: (
@@ -61,44 +67,71 @@ export type ProbeAndLockResult<TOOLS extends ToolSet = ToolSet> =
     };
 
 /**
- * Default Google Gemini Free-Tier priority chain (primary -> lighter Flash -> Flash-Lite).
- * Verified against Gemini API model docs:
- * - gemini-4-hydrogen & gemini-3.8-flash support thinkingLevel 'low' (not 'minimal')
- * - gemini-3.5-flash-lite & gemini-3.1-flash-lite support thinkingLevel 'minimal'
+ * Default Google Gemini Free-Tier priority chain (newer models first -> older verified fallbacks).
+ * Verified per-model thinkingConfig (thinking OFF):
+ * - gemini-helium, gemini-3-flash-preview & gemini-3.1-flash-lite support thinkingLevel 'minimal'
+ * - gemini-4-hydrogen & gemini-3.8-flash require thinkingLevel 'low' ('minimal' returns HTTP 400)
  */
 export const DEFAULT_GEMINI_MODELS: readonly ModelCandidateConfig[] = [
+  {
+    id: 'gemini-helium',
+    label: 'Gemini Helium',
+    thinkingLevel: 'minimal',
+    includeThoughts: false,
+    firstChunkMs: 6_000,
+  },
   {
     id: 'gemini-4-hydrogen',
     label: 'Gemini 4 Hydrogen',
     thinkingLevel: 'low',
-    includeThoughts: true,
-    firstChunkMs: 4_500,
+    includeThoughts: false,
+    firstChunkMs: 6_000,
   },
   {
     id: 'gemini-3.8-flash',
     label: 'Gemini 3.8 Flash',
     thinkingLevel: 'low',
-    includeThoughts: true,
-    firstChunkMs: 4_500,
+    includeThoughts: false,
+    firstChunkMs: 6_000,
   },
   {
-    id: 'gemini-3.5-flash-lite',
-    label: 'Gemini 3.5 Flash-Lite',
+    id: 'gemini-3-flash-preview',
+    label: 'Gemini 3 Flash',
     thinkingLevel: 'minimal',
     includeThoughts: false,
-    firstChunkMs: 4_000,
+    firstChunkMs: 7_000,
   },
   {
     id: 'gemini-3.1-flash-lite',
     label: 'Gemini 3.1 Flash-Lite',
     thinkingLevel: 'minimal',
     includeThoughts: false,
-    firstChunkMs: 4_000,
+    firstChunkMs: 7_000,
   },
 ];
 
 const KNOWN_MODEL_CATALOG = new Map<string, ModelCandidateConfig>([
   ...DEFAULT_GEMINI_MODELS.map((model) => [model.id, model] as const),
+  [
+    'gemini-3.1-flash-lite-preview',
+    {
+      id: 'gemini-3.1-flash-lite-preview',
+      label: 'Gemini 3.1 Flash-Lite Preview',
+      thinkingLevel: 'minimal',
+      includeThoughts: false,
+      firstChunkMs: 7_000,
+    },
+  ],
+  [
+    'gemini-3.5-flash-lite',
+    {
+      id: 'gemini-3.5-flash-lite',
+      label: 'Gemini 3.5 Flash-Lite',
+      thinkingLevel: 'minimal',
+      includeThoughts: false,
+      firstChunkMs: 6_000,
+    },
+  ],
   [
     'gemini-3.6-flash',
     {
@@ -106,21 +139,31 @@ const KNOWN_MODEL_CATALOG = new Map<string, ModelCandidateConfig>([
       label: 'Gemini 3.6 Flash',
       thinkingLevel: 'minimal',
       includeThoughts: false,
-      firstChunkMs: 4_500,
+      firstChunkMs: 6_000,
     },
   ],
 ]);
 
 const DEFAULT_COOLDOWN_MS = 60_000;
 const MIN_RETRY_AFTER_MS = 15_000;
-const MAX_RETRY_AFTER_MS = 120_000;
+const MAX_RETRY_AFTER_MS = 300_000;
 
-const HEALTHY_START_PART_TYPES = new Set<TextStreamPart<ToolSet>['type']>([
-  'reasoning-start',
-  'reasoning-delta',
-  'text-start',
-  'text-delta',
-]);
+function isHealthyStartPart<TOOLS extends ToolSet>(
+  part: TextStreamPart<TOOLS>,
+  candidate: ModelCandidateConfig
+): boolean {
+  if (part.type === 'text-delta') {
+    return typeof part.text === 'string' && part.text.length > 0;
+  }
+  if (part.type === 'reasoning-delta') {
+    return (
+      candidate.includeThoughts === true &&
+      typeof part.text === 'string' &&
+      part.text.length > 0
+    );
+  }
+  return false;
+}
 
 function formatModelLabel(modelId: string): string {
   const parts = modelId.split('-').filter(Boolean);
@@ -160,9 +203,9 @@ export function resolveGeminiModelChain(rawEnv?: string): ModelCandidateConfig[]
     resolved.push({
       id,
       label: formatModelLabel(id),
-      ...(isGemma ? {} : { thinkingLevel: 'low' as const }),
-      includeThoughts: !isGemma,
-      firstChunkMs: 4_500,
+      ...(isGemma ? {} : { thinkingLevel: 'minimal' as const }),
+      includeThoughts: false,
+      firstChunkMs: 6_000,
     });
   }
 
@@ -255,6 +298,7 @@ export function createModelCooldownTracker(
 
   return {
     markRateLimited,
+    markCooldown: markRateLimited,
     isCoolingDown,
     selectAttemptOrder,
     clear,
@@ -349,6 +393,31 @@ export function classifyModelError(
       kind: 'rate_limited',
       statusCode,
       retryAfterMs,
+      cooldownMs: retryAfterMs ?? DEFAULT_COOLDOWN_MS,
+      detail,
+    };
+  }
+
+  if (
+    statusCode === 404 ||
+    /NOT_FOUND|no longer available/i.test(detail)
+  ) {
+    return {
+      kind: 'transient',
+      statusCode,
+      cooldownMs: 300_000,
+      detail,
+    };
+  }
+
+  if (
+    statusCode === 503 ||
+    /UNAVAILABLE|high demand|overloaded|timed out|timeout/i.test(detail)
+  ) {
+    return {
+      kind: 'transient',
+      statusCode,
+      cooldownMs: 60_000,
       detail,
     };
   }
@@ -403,35 +472,70 @@ function createReplayStream<TOOLS extends ToolSet>(
   });
 }
 
+function readWithAbort<TOOLS extends ToolSet>(
+  reader: ReadableStreamDefaultReader<TextStreamPart<TOOLS>>,
+  signal: AbortSignal,
+  getAbortError: () => Error
+): Promise<ReadableStreamReadResult<TextStreamPart<TOOLS>>> {
+  if (signal.aborted) {
+    return Promise.reject(getAbortError());
+  }
+
+  return new Promise<ReadableStreamReadResult<TextStreamPart<TOOLS>>>(
+    (resolve, reject) => {
+      const onAbort = () => {
+        reject(getAbortError());
+      };
+      signal.addEventListener('abort', onAbort, { once: true });
+
+      reader.read().then(
+        (result) => {
+          signal.removeEventListener('abort', onAbort);
+          resolve(result);
+        },
+        (err) => {
+          signal.removeEventListener('abort', onAbort);
+          reject(err);
+        }
+      );
+    }
+  );
+}
+
 /**
  * Probes candidate Gemini streams before emitting HTTP headers.
- * Fails over on pre-first-chunk errors (429/5xx/404/timeout/empty stream) and locks on first content/reasoning signal.
+ * Fails over on pre-first-chunk errors (429/5xx/404/timeout/empty stream) and locks on first real content delta.
  */
 export async function probeAndLockModelStream<TOOLS extends ToolSet = ToolSet>(params: {
   candidates: readonly ModelCandidateConfig[];
   cooldownTracker: ModelCooldownTracker;
   requestSignal?: AbortSignal;
+  probeBudgetMs?: number;
   totalBudgetMs?: number;
   minAttemptRemainingMs?: number;
   now?: () => number;
   onAttemptFailed?: (failure: ModelAttemptFailure) => void;
   createAttemptStream: (args: {
     candidate: ModelCandidateConfig;
+    attemptSignal: AbortSignal;
     firstChunkMs: number;
     totalMs: number;
+    remainingProbeMs: number;
   }) => ReadableStream<TextStreamPart<TOOLS>>;
 }): Promise<ProbeAndLockResult<TOOLS>> {
   const {
     candidates,
     cooldownTracker,
     requestSignal,
-    totalBudgetMs = 28_500,
+    probeBudgetMs,
+    totalBudgetMs,
     minAttemptRemainingMs = 1_500,
     now = Date.now,
     onAttemptFailed,
     createAttemptStream,
   } = params;
 
+  const effectiveProbeBudgetMs = probeBudgetMs ?? totalBudgetMs ?? 34_000;
   const attempts: ModelAttemptFailure[] = [];
 
   if (candidates.length === 0) {
@@ -445,7 +549,7 @@ export async function probeAndLockModelStream<TOOLS extends ToolSet = ToolSet>(p
 
   const primaryModel = candidates[0];
   const attemptOrder = cooldownTracker.selectAttemptOrder(candidates, now());
-  const deadline = now() + totalBudgetMs;
+  const deadline = now() + effectiveProbeBudgetMs;
   let lastDetail = 'All Gemini models failed';
 
   for (let attemptIndex = 0; attemptIndex < attemptOrder.length; attemptIndex += 1) {
@@ -465,25 +569,54 @@ export async function probeAndLockModelStream<TOOLS extends ToolSet = ToolSet>(p
 
     const candidate = attemptOrder[attemptIndex];
     const firstChunkMs = Math.min(candidate.firstChunkMs, remainingMs);
+    const attemptAbortController = new AbortController();
+    let probeTimedOut = false;
+    const timeoutError = new Error(
+      `Model ${candidate.id} timed out after ${firstChunkMs}ms waiting for first chunk`
+    );
+    let probeTimer: ReturnType<typeof setTimeout> | null = setTimeout(() => {
+      probeTimedOut = true;
+      attemptAbortController.abort(timeoutError);
+    }, firstChunkMs);
+
+    const attemptSignal = requestSignal
+      ? AbortSignal.any([requestSignal, attemptAbortController.signal])
+      : attemptAbortController.signal;
+
     let reader: ReadableStreamDefaultReader<TextStreamPart<TOOLS>> | null = null;
-    const onRequestAbort = () => {
-      if (reader) {
-        void reader.cancel('Client aborted request').catch(() => undefined);
+    const clearProbeTimer = () => {
+      if (probeTimer !== null) {
+        clearTimeout(probeTimer);
+        probeTimer = null;
       }
     };
-    requestSignal?.addEventListener('abort', onRequestAbort, { once: true });
+    const getAbortError = (): Error => {
+      if (probeTimedOut && !requestSignal?.aborted) {
+        return timeoutError;
+      }
+      if (attemptSignal.reason instanceof Error) {
+        return attemptSignal.reason;
+      }
+      return new Error('Model attempt aborted or timed out');
+    };
 
     try {
       const rawStream = createAttemptStream({
         candidate,
+        attemptSignal,
         firstChunkMs,
         totalMs: remainingMs,
+        remainingProbeMs: remainingMs,
       });
       reader = rawStream.getReader();
       const buffered: TextStreamPart<TOOLS>[] = [];
 
       while (true) {
-        const { done, value } = await reader.read();
+        const { done, value } = await readWithAbort(
+          reader,
+          attemptSignal,
+          getAbortError
+        );
         if (done) {
           throw new Error('Empty model response stream');
         }
@@ -505,13 +638,17 @@ export async function probeAndLockModelStream<TOOLS extends ToolSet = ToolSet>(p
               attempts,
             };
           }
+          if (probeTimedOut) {
+            throw timeoutError;
+          }
           throw new Error('Model attempt aborted or timed out');
         }
 
         buffered.push(value);
 
-        if (HEALTHY_START_PART_TYPES.has(value.type)) {
-          requestSignal?.removeEventListener('abort', onRequestAbort);
+        if (isHealthyStartPart(value, candidate)) {
+          // Clear probe timeout immediately so attemptAbortController never aborts a locked stream
+          clearProbeTimer();
           const replayStream = createReplayStream(buffered, reader);
           reader = null;
           const isFallback = candidate.id !== primaryModel.id;
@@ -535,8 +672,10 @@ export async function probeAndLockModelStream<TOOLS extends ToolSet = ToolSet>(p
         await reader.cancel().catch(() => undefined);
       }
 
+      const effectiveError =
+        probeTimedOut && !requestSignal?.aborted ? timeoutError : error;
       const classified = classifyModelError(
-        error,
+        effectiveError,
         Boolean(requestSignal?.aborted)
       );
       lastDetail = classified.detail;
@@ -569,15 +708,18 @@ export async function probeAndLockModelStream<TOOLS extends ToolSet = ToolSet>(p
         };
       }
 
-      if (classified.kind === 'rate_limited') {
+      if (
+        classified.kind === 'rate_limited' ||
+        typeof classified.cooldownMs === 'number'
+      ) {
         cooldownTracker.markRateLimited(
           candidate.id,
           now(),
-          classified.retryAfterMs
+          classified.cooldownMs ?? classified.retryAfterMs
         );
       }
     } finally {
-      requestSignal?.removeEventListener('abort', onRequestAbort);
+      clearProbeTimer();
     }
   }
 

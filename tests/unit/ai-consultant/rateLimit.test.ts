@@ -72,6 +72,43 @@ describe('createRateLimiter (5 req/min sliding window)', () => {
     assert.equal(afterEviction.allowed, true);
     assert.equal(afterEviction.remaining, 4);
   });
+
+  it('refunds a consumed quota slot and safely handles unknown IP or already-removed timestamp', () => {
+    let clock = 10_000_000;
+    const limiter = createRateLimiter({
+      limit: 2,
+      windowMs: 60_000,
+      now: () => clock,
+    });
+
+    const first = limiter.check('203.0.113.55');
+    clock += 1_000;
+    const second = limiter.check('203.0.113.55');
+    assert.equal(first.allowed, true);
+    assert.equal(second.allowed, true);
+    assert.equal(typeof first.timestamp, 'number');
+    assert.equal(typeof second.timestamp, 'number');
+    assert.equal(limiter.check('203.0.113.55').allowed, false);
+
+    // Refund the second timestamp -> 1 slot restored
+    limiter.refund('203.0.113.55', second.timestamp);
+    // Double-refunding the same timestamp is a no-op
+    limiter.refund('203.0.113.55', second.timestamp);
+    // Unknown IP is safely ignored
+    limiter.refund('198.51.100.250', second.timestamp);
+
+    clock += 1_000;
+    const retried = limiter.check('203.0.113.55');
+    assert.equal(retried.allowed, true);
+    assert.equal(retried.remaining, 0);
+    assert.equal(limiter.check('203.0.113.55').allowed, false);
+
+    // Refund without explicit timestamp pops most recent
+    limiter.refund('203.0.113.55');
+    const afterPop = limiter.check('203.0.113.55');
+    assert.equal(afterPop.allowed, true);
+    assert.equal(afterPop.remaining, 0);
+  });
 });
 
 describe('extractClientIp', () => {

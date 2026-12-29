@@ -51,11 +51,18 @@ export interface AiDialogCopy {
   readyPrompt: string;
   requestAnalysis: string;
   regenerateAnalysis: string;
+  loadingDatasets: string;
   stopGeneration: string;
   stoppedNotice: string;
+  interruptedPartialNotice: string;
+  interruptedOverloadedNotice: string;
+  retryingAfterStreamError: string;
+  emptyFollowUpNotice: string;
   retryLiveAi: string;
   fallbackModelTag: string;
   fallbackModelTooltip: string;
+  guardrailBadgeLabel: string;
+  guardrailBadgeTooltip: string;
   fallbackBanners: Record<FallbackReason, string>;
   followUpTitle: string;
   followUpRemaining: string;
@@ -141,11 +148,22 @@ export const AI_DIALOG_COPY: Record<Language, AiDialogCopy> = {
       'Chọn kịch bản kinh doanh và nhấn "Tạo báo cáo phân tích" để nhận đánh giá chiến lược bám sát 6 lớp dữ liệu.',
     requestAnalysis: 'Tạo báo cáo phân tích',
     regenerateAnalysis: 'Phân tích lại',
+    loadingDatasets: 'Đang tải dữ liệu 6 lớp...',
     stopGeneration: 'Dừng tạo',
     stoppedNotice: 'Đã dừng quá trình tạo báo cáo. Bạn có thể bấm "Phân tích lại" bất kỳ lúc nào.',
+    interruptedPartialNotice:
+      'Kết nối AI bị gián đoạn giữa chừng (nội dung đã nhận vẫn được giữ nguyên). Bạn có thể bấm "Thử lại AI" để tạo lại đầy đủ.',
+    interruptedOverloadedNotice:
+      'Model Gemini đang quá tải và bị ngắt giữa chừng (nội dung đã nhận vẫn được giữ nguyên). Bấm "Thử lại AI" để tự chuyển sang model ổn định hơn.',
+    retryingAfterStreamError:
+      'Model đang quá tải, đang tự động chuyển sang model dự phòng...',
+    emptyFollowUpNotice: 'Không nhận được phản hồi từ AI.',
     retryLiveAi: 'Thử lại AI',
     fallbackModelTag: 'Dự phòng',
     fallbackModelTooltip: 'Tự động chuyển từ {primary} do giới hạn tốc độ hoặc lỗi tạm thời.',
+    guardrailBadgeLabel: 'Bảo vệ phạm vi',
+    guardrailBadgeTooltip:
+      'Yêu cầu nằm ngoài phạm vi tư vấn thị trường & GIS của AtlasIQ nên đã được chặn cục bộ.',
     fallbackBanners: {
       offline:
         'Trình duyệt đang ngoại tuyến. Hiển thị báo cáo dự phòng cục bộ từ 6 lớp dữ liệu.',
@@ -265,11 +283,22 @@ export const AI_DIALOG_COPY: Record<Language, AiDialogCopy> = {
       'Select a business scenario and click "Generate report" for a consultation grounded in all 6 active GIS layers.',
     requestAnalysis: 'Generate report',
     regenerateAnalysis: 'Regenerate',
+    loadingDatasets: 'Loading 6-layer data...',
     stopGeneration: 'Stop',
     stoppedNotice: 'Generation stopped. You can click "Regenerate" at any time.',
+    interruptedPartialNotice:
+      'AI stream was interrupted mid-response (partial content has been preserved). Click "Retry AI" to regenerate the full analysis.',
+    interruptedOverloadedNotice:
+      'Gemini model experienced high demand and disconnected mid-stream (partial content preserved). Click "Retry AI" to switch to a healthier model.',
+    retryingAfterStreamError:
+      'Model is overloaded, automatically switching to a backup model...',
+    emptyFollowUpNotice: 'No response received from AI.',
     retryLiveAi: 'Retry AI',
     fallbackModelTag: 'Fallback',
     fallbackModelTooltip: 'Automatically failed over from {primary} due to rate limit or transient error.',
+    guardrailBadgeLabel: 'Scope Guard',
+    guardrailBadgeTooltip:
+      'Request fell outside AtlasIQ market research & GIS scope and was blocked locally.',
     fallbackBanners: {
       offline:
         'Browser is offline. Showing deterministic local fallback report from all 6 layers.',

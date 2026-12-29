@@ -9,6 +9,7 @@ import {
   ChevronRight,
   Copy,
   Loader2,
+  ShieldAlert,
   User,
 } from 'lucide-react';
 import { useTranslation } from '@/lib/i18n/useTranslation';
@@ -50,7 +51,24 @@ const MARKDOWN_PROSE_CLASS =
 function ModelBadge({ metadata }: { metadata?: ConsultantMessageMetadata }) {
   const { language } = useTranslation();
   const copy = AI_DIALOG_COPY[language];
-  if (!metadata?.modelLabel) return null;
+  if (!metadata) return null;
+
+  const isGuardrail =
+    metadata.isGuardrail === true || metadata.modelId === 'atlasiq-guardrail';
+
+  if (isGuardrail) {
+    return (
+      <span
+        title={copy.guardrailBadgeTooltip}
+        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium border bg-sky-50 dark:bg-sky-950/50 text-sky-800 dark:text-sky-300 border-sky-300/80 dark:border-sky-700/70"
+      >
+        <ShieldAlert className="w-3 h-3 shrink-0" />
+        <span>{copy.guardrailBadgeLabel}</span>
+      </span>
+    );
+  }
+
+  if (!metadata.modelLabel) return null;
 
   if (metadata.isFallback) {
     const tooltip = metadata.fallbackFrom
@@ -285,11 +303,15 @@ export function ConsultationOutput({
                         {text}
                       </Streamdown>
                     </div>
-                  ) : (
+                  ) : isGenerating && isLastMessage ? (
                     <div className="flex items-center gap-2 py-1 text-xs text-zinc-500 dark:text-zinc-400">
                       <Loader2 className="w-3.5 h-3.5 animate-spin text-indigo-500" />
                       <span>{copy.analyzing}</span>
                     </div>
+                  ) : (
+                    <p className="py-1 text-xs text-zinc-400 dark:text-zinc-500 italic">
+                      {copy.emptyFollowUpNotice}
+                    </p>
                   )}
                 </div>
               </div>
