@@ -61,6 +61,8 @@ export interface AiDialogCopy {
   retryLiveAi: string;
   fallbackModelTag: string;
   fallbackModelTooltip: string;
+  guardrailBadgeLabel: string;
+  guardrailBadgeTooltip: string;
   fallbackBanners: Record<FallbackReason, string>;
   followUpTitle: string;
   followUpRemaining: string;
@@ -159,6 +161,9 @@ export const AI_DIALOG_COPY: Record<Language, AiDialogCopy> = {
     retryLiveAi: 'Thử lại AI',
     fallbackModelTag: 'Dự phòng',
     fallbackModelTooltip: 'Tự động chuyển từ {primary} do giới hạn tốc độ hoặc lỗi tạm thời.',
+    guardrailBadgeLabel: 'Bảo vệ phạm vi',
+    guardrailBadgeTooltip:
+      'Yêu cầu nằm ngoài phạm vi tư vấn thị trường & GIS của AtlasIQ nên đã được chặn cục bộ.',
     fallbackBanners: {
       offline:
         'Trình duyệt đang ngoại tuyến. Hiển thị báo cáo dự phòng cục bộ từ 6 lớp dữ liệu.',
@@ -291,6 +296,9 @@ export const AI_DIALOG_COPY: Record<Language, AiDialogCopy> = {
     retryLiveAi: 'Retry AI',
     fallbackModelTag: 'Fallback',
     fallbackModelTooltip: 'Automatically failed over from {primary} due to rate limit or transient error.',
+    guardrailBadgeLabel: 'Scope Guard',
+    guardrailBadgeTooltip:
+      'Request fell outside AtlasIQ market research & GIS scope and was blocked locally.',
     fallbackBanners: {
       offline:
         'Browser is offline. Showing deterministic local fallback report from all 6 layers.',
