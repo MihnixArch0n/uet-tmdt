@@ -314,12 +314,7 @@ export function verifyAuthOrigin(req: Request): VerifyAuthOriginResult {
     }
 
     const publicOrigin = resolvePublicOrigin(req);
-    let requestOrigin: string | null = null;
-    try {
-      requestOrigin = new URL(req.url).origin;
-    } catch {
-      requestOrigin = null;
-    }
+    const requestOrigin = new URL(req.url).origin;
 
     if (origin !== publicOrigin && origin !== requestOrigin) {
       return {

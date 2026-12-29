@@ -18,21 +18,21 @@ export const MAX_FOLLOWUP_LENGTH = 500;
 export const MAX_ASSISTANT_MESSAGE_LENGTH = 16_000;
 export const MAX_ANALYZE_BODY_BYTES = 512 * 1024;
 
-export const businessScenarioSchema = z.enum([
+const businessScenarioSchema = z.enum([
   'o2o_showroom',
   'sme_retail',
   'last_mile_logistics',
 ]);
 
-export const dataProvenanceSchema = z.enum(['official', 'mock', 'missing']);
+const dataProvenanceSchema = z.enum(['official', 'mock', 'missing']);
 
-export const adminScopeLevelSchema = z.enum(['province', 'ward']);
+const adminScopeLevelSchema = z.enum(['province', 'ward']);
 
-export const wardUnitTypeSchema = z.enum(['Phường', 'Xã', 'Đặc khu']);
+const wardUnitTypeSchema = z.enum(['Phường', 'Xã', 'Đặc khu']);
 
 const nonNegativeInt = z.number().finite().int().nonnegative();
 
-export const consultationDemographicsSchema = z.object({
+const consultationDemographicsSchema = z.object({
   areaKm2: z.number().finite().nonnegative().nullable().optional(),
   population: z.number().finite().nonnegative().nullable(),
   density: z.number().finite().nonnegative().nullable(),
@@ -55,7 +55,7 @@ export const consultationDemographicsSchema = z.object({
   provenance: dataProvenanceSchema,
 });
 
-export const consultationCompanySummarySchema = z.object({
+const consultationCompanySummarySchema = z.object({
   totalCompanies: nonNegativeInt,
   byIndustry: z.object({
     manufacturing: nonNegativeInt,
@@ -75,7 +75,7 @@ export const consultationCompanySummarySchema = z.object({
   provenance: dataProvenanceSchema,
 });
 
-export const consultationPoiSummarySchema = z.object({
+const consultationPoiSummarySchema = z.object({
   totalPois: nonNegativeInt,
   byCategory: z.object({
     retail: nonNegativeInt,
@@ -93,7 +93,7 @@ export const consultationPoiSummarySchema = z.object({
   provenance: dataProvenanceSchema,
 });
 
-export const consultationRoadSummarySchema = z.object({
+const consultationRoadSummarySchema = z.object({
   totalSegments: nonNegativeInt,
   totalLengthKm: z.number().finite().nonnegative(),
   byClass: z.object({
@@ -104,7 +104,7 @@ export const consultationRoadSummarySchema = z.object({
   provenance: dataProvenanceSchema,
 });
 
-export const regionContextSchema = z.object({
+const regionContextSchema = z.object({
   code: z.string().trim().min(1).max(64),
   name: z.string().trim().min(1).max(160),
   level: adminScopeLevelSchema,
@@ -117,7 +117,7 @@ export const regionContextSchema = z.object({
   roadSummary: consultationRoadSummarySchema,
 });
 
-export const siteEvaluationSchema = z.object({
+const siteEvaluationSchema = z.object({
   center: z.tuple([
     z.number().finite().min(-180).max(180),
     z.number().finite().min(-90).max(90),
@@ -136,7 +136,7 @@ export const siteEvaluationSchema = z.object({
   resolvedRegionName: z.string().trim().max(160).nullable().optional(),
 });
 
-export const comparisonSitesSchema = z.object({
+const comparisonSitesSchema = z.object({
   siteA: siteEvaluationSchema,
   siteB: siteEvaluationSchema,
 });
@@ -147,7 +147,7 @@ const uiMessagePartSchema = z.object({
   state: z.enum(['streaming', 'done']).optional(),
 });
 
-export const uiMessageInputSchema = z.object({
+const uiMessageInputSchema = z.object({
   id: z.string().max(128).optional(),
   role: z.enum(['user', 'assistant']),
   parts: z.array(uiMessagePartSchema).max(64).optional(),

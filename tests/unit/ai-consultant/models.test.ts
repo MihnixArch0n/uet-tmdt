@@ -156,7 +156,7 @@ describe('createModelCooldownTracker', () => {
 
     tracker.markRateLimited('gemini-helium', clock, 90_000);
     tracker.markRateLimited('gemini-4-hydrogen', clock, 5_000); // clamped to 15_000
-    tracker.markCooldown('gemini-3.8-flash', clock, 60_000);
+    tracker.markRateLimited('gemini-3.8-flash', clock, 60_000);
     tracker.markRateLimited('gemini-3-flash-preview', clock, 300_000); // preserved at 300_000
     tracker.markRateLimited('gemini-3.1-flash-lite', clock, 500_000); // clamped to 300_000
 

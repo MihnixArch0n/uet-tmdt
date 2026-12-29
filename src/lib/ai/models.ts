@@ -42,11 +42,6 @@ export interface ModelCooldownTracker {
     now?: number,
     retryAfterMs?: number
   ) => number;
-  markCooldown: (
-    modelId: string,
-    now?: number,
-    durationMs?: number
-  ) => number;
   isCoolingDown: (modelId: string, now?: number) => boolean;
   selectAttemptOrder: (
     candidates: readonly ModelCandidateConfig[],
@@ -483,7 +478,6 @@ export function createModelCooldownTracker(
 
   return {
     markRateLimited,
-    markCooldown: markRateLimited,
     isCoolingDown,
     selectAttemptOrder,
     clear,
@@ -754,16 +748,12 @@ export async function probeAndLockModelStream<TOOLS extends ToolSet = ToolSet>(p
   cooldownTracker: ModelCooldownTracker;
   requestSignal?: AbortSignal;
   probeBudgetMs?: number;
-  totalBudgetMs?: number;
   minAttemptRemainingMs?: number;
   now?: () => number;
   onAttemptFailed?: (failure: ModelAttemptFailure) => void;
   createAttemptStream: (args: {
     candidate: ModelCandidateConfig;
     attemptSignal: AbortSignal;
-    firstChunkMs: number;
-    totalMs: number;
-    remainingProbeMs: number;
   }) => ReadableStream<TextStreamPart<TOOLS>>;
 }): Promise<ProbeAndLockResult<TOOLS>> {
   const {
@@ -771,14 +761,13 @@ export async function probeAndLockModelStream<TOOLS extends ToolSet = ToolSet>(p
     cooldownTracker,
     requestSignal,
     probeBudgetMs,
-    totalBudgetMs,
     minAttemptRemainingMs = 1_500,
     now = Date.now,
     onAttemptFailed,
     createAttemptStream,
   } = params;
 
-  const effectiveProbeBudgetMs = probeBudgetMs ?? totalBudgetMs ?? 50_000;
+  const effectiveProbeBudgetMs = probeBudgetMs ?? 50_000;
   const attempts: ModelAttemptFailure[] = [];
 
   if (candidates.length === 0) {
@@ -853,9 +842,6 @@ export async function probeAndLockModelStream<TOOLS extends ToolSet = ToolSet>(p
       const rawStream = createAttemptStream({
         candidate,
         attemptSignal,
-        firstChunkMs,
-        totalMs: remainingMs,
-        remainingProbeMs: remainingMs,
       });
       reader = rawStream.getReader();
       const buffered: TextStreamPart<TOOLS>[] = [];

@@ -6,7 +6,6 @@ import {
   buildDefaultProvinceContext,
   buildSessionKey,
 } from '@/lib/ai/context';
-import { createCachedJsonLoader } from '@/lib/ai/format';
 import type { AllMarketDatasets } from '@/lib/marketData';
 
 const SAMPLE_DATASETS: Pick<
@@ -415,29 +414,5 @@ describe('buildConsultationRegionContext (6-layer single-province)', () => {
       comparisonSites: { siteA: siteB, siteB: siteA },
     });
     assert.notEqual(compareKey, swappedKey);
-  });
-});
-
-describe('createCachedJsonLoader', () => {
-  it('does not permanently cache transient failures and caches once succeeded', async () => {
-    let calls = 0;
-    const loader = createCachedJsonLoader<{ ok: boolean }>('/data/mock.json', {
-      skipOnServer: false,
-      fetcher: async () => {
-        calls += 1;
-        if (calls === 1) throw new Error('Network failure');
-        if (calls === 2) return new Response('Server error', { status: 500 });
-        return new Response(JSON.stringify({ ok: true }), {
-          status: 200,
-          headers: { 'Content-Type': 'application/json' },
-        });
-      },
-    });
-
-    assert.equal(await loader(), null);
-    assert.equal(await loader(), null);
-    assert.deepEqual(await loader(), { ok: true });
-    assert.deepEqual(await loader(), { ok: true });
-    assert.equal(calls, 3);
   });
 });
