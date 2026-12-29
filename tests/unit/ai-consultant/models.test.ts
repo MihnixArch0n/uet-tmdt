@@ -6,8 +6,14 @@ import {
   classifyModelError,
   createModelCooldownTracker,
   DEFAULT_GEMINI_MODELS,
+  DEFAULT_OPENROUTER_FREE_MODELS,
+  getCandidateProvider,
+  isFreeOpenRouterModelId,
   probeAndLockModelStream,
   resolveGeminiModelChain,
+  resolveLiveModelChain,
+  resolveOpenRouterFreeModelChain,
+  type ModelAttemptFailure,
 } from '@/lib/ai/models';
 
 function createPartStream(
@@ -706,5 +712,495 @@ describe('probeAndLockModelStream', () => {
       assert.equal(result.aborted, true);
     }
     assert.equal(cancelled, true);
+  });
+});
+
+describe('isFreeOpenRouterModelId & resolveOpenRouterFreeModelChain', () => {
+  it('accepts only :free slugs and openrouter/free (case-insensitive, trimmed)', () => {
+    assert.equal(isFreeOpenRouterModelId('nvidia/nemotron-3.5-lightning:free'), true);
+    assert.equal(isFreeOpenRouterModelId('  GOOGLE/GEMMA-4-31B-IT:FREE  '), true);
+    assert.equal(isFreeOpenRouterModelId('openrouter/free'), true);
+    assert.equal(isFreeOpenRouterModelId('  OpenRouter/Free '), true);
+
+    assert.equal(isFreeOpenRouterModelId(''), false);
+    assert.equal(isFreeOpenRouterModelId('   '), false);
+    assert.equal(isFreeOpenRouterModelId('openai/gpt-4o'), false);
+    assert.equal(isFreeOpenRouterModelId('anthropic/claude-3.5-sonnet'), false);
+    assert.equal(isFreeOpenRouterModelId('nvidia/nemotron-3.5-lightning'), false);
+    assert.equal(isFreeOpenRouterModelId('openrouter/auto'), false);
+    assert.equal(isFreeOpenRouterModelId('provider/model-free'), false);
+  });
+
+  it('returns the exact 5-model free chain by default with expected reasoning modes and timeouts', () => {
+    const chain = resolveOpenRouterFreeModelChain(undefined);
+    assert.deepEqual(
+      chain.map((m) => m.id),
+      [
+        'nvidia/nemotron-3.5-lightning:free',
+        'google/gemma-4-31b-it:free',
+        'z-ai/glm-5.3:free',
+        'google/gemma-4-26b-a4b-it:free',
+        'openrouter/free',
+      ]
+    );
+    assert.deepEqual(
+      chain.map((m) => m.openRouterReasoning),
+      ['disabled', 'disabled', 'low', 'disabled', 'default']
+    );
+    assert.deepEqual(
+      chain.map((m) => m.firstChunkMs),
+      [8_000, 8_000, 10_000, 8_000, 10_000]
+    );
+    assert.deepEqual(
+      chain.map((m) => m.provider),
+      ['openrouter', 'openrouter', 'openrouter', 'openrouter', 'openrouter']
+    );
+    assert.deepEqual(
+      chain.map((m) => m.includeThoughts),
+      [false, false, false, false, false]
+    );
+    assert.equal(
+      DEFAULT_OPENROUTER_FREE_MODELS.some(
+        (m) => m.id === 'nvidia/nemotron-3-ultra-550b-a55b:free'
+      ),
+      false
+    );
+    assert.equal(getCandidateProvider(chain[0]), 'openrouter');
+    assert.equal(
+      getCandidateProvider({ provider: undefined }),
+      'google'
+    );
+  });
+
+  it('enforces zero-cost guard by stripping paid slugs and invoking onRejected for each', () => {
+    const rejected: string[] = [];
+    const chain = resolveOpenRouterFreeModelChain(
+      'openai/gpt-4o, nvidia/nemotron-3.5-lightning:free, anthropic/claude-3.5-sonnet, nvidia/nemotron-3.5-lightning, openrouter/free',
+      (id) => rejected.push(id)
+    );
+
+    assert.deepEqual(
+      chain.map((m) => m.id),
+      ['nvidia/nemotron-3.5-lightning:free', 'openrouter/free']
+    );
+    assert.deepEqual(rejected, [
+      'openai/gpt-4o',
+      'anthropic/claude-3.5-sonnet',
+      'nvidia/nemotron-3.5-lightning',
+    ]);
+  });
+
+  it('falls back to DEFAULT_OPENROUTER_FREE_MODELS when env override contains only paid slugs', () => {
+    const rejected: string[] = [];
+    const chain = resolveOpenRouterFreeModelChain(
+      'openai/gpt-4o, anthropic/claude-3.5-sonnet',
+      (id) => rejected.push(id)
+    );
+
+    assert.deepEqual(rejected, ['openai/gpt-4o', 'anthropic/claude-3.5-sonnet']);
+    assert.deepEqual(
+      chain.map((m) => m.id),
+      DEFAULT_OPENROUTER_FREE_MODELS.map((m) => m.id)
+    );
+  });
+
+  it('deduplicates repeated IDs, resolves secondary catalog entries, and formats unknown :free slugs', () => {
+    const chain = resolveOpenRouterFreeModelChain(
+      ' prime-intellect/intellect-4:free , nvidia/nemotron-3.5-super-vl:free , PRIME-INTELLECT/INTELLECT-4:FREE , acme/mega-chat-7b-it:free '
+    );
+
+    assert.deepEqual(
+      chain.map((m) => m.id),
+      [
+        'prime-intellect/intellect-4:free',
+        'nvidia/nemotron-3.5-super-vl:free',
+        'acme/mega-chat-7b-it:free',
+      ]
+    );
+
+    assert.equal(chain[0].label, 'INTELLECT-4 (OpenRouter)');
+    assert.equal(chain[0].openRouterReasoning, 'low');
+    assert.equal(chain[0].firstChunkMs, 10_000);
+
+    assert.equal(chain[1].label, 'Nemotron 3.5 Super VL (OpenRouter)');
+    assert.equal(chain[1].openRouterReasoning, 'disabled');
+    assert.equal(chain[1].firstChunkMs, 8_000);
+
+    assert.equal(chain[2].label, 'Mega Chat 7b IT (OpenRouter)');
+    assert.equal(chain[2].provider, 'openrouter');
+    assert.equal(chain[2].openRouterReasoning, 'default');
+    assert.equal(chain[2].includeThoughts, false);
+    assert.equal(chain[2].firstChunkMs, 8_000);
+    assert.equal(chain[2].label.endsWith(' (OpenRouter)'), true);
+  });
+});
+
+describe('resolveLiveModelChain', () => {
+  it('concatenates Gemini chain followed by OpenRouter free chain when both keys exist', () => {
+    const chain = resolveLiveModelChain({
+      hasGoogleKey: true,
+      hasOpenRouterKey: true,
+    });
+    assert.deepEqual(
+      chain.map((m) => m.id),
+      [
+        ...DEFAULT_GEMINI_MODELS.map((m) => m.id),
+        ...DEFAULT_OPENROUTER_FREE_MODELS.map((m) => m.id),
+      ]
+    );
+  });
+
+  it('returns Gemini chain only when only Google key is configured', () => {
+    const chain = resolveLiveModelChain({
+      hasGoogleKey: true,
+      hasOpenRouterKey: false,
+    });
+    assert.deepEqual(
+      chain.map((m) => m.id),
+      DEFAULT_GEMINI_MODELS.map((m) => m.id)
+    );
+  });
+
+  it('returns OpenRouter free chain only when only OpenRouter key is configured', () => {
+    const rejected: string[] = [];
+    const chain = resolveLiveModelChain({
+      hasGoogleKey: false,
+      hasOpenRouterKey: true,
+      openRouterModelsEnv: 'openai/gpt-4o, google/gemma-4-31b-it:free',
+      onRejectedOpenRouterModel: (id) => rejected.push(id),
+    });
+    assert.deepEqual(rejected, ['openai/gpt-4o']);
+    assert.deepEqual(
+      chain.map((m) => m.id),
+      ['google/gemma-4-31b-it:free']
+    );
+  });
+
+  it('returns an empty array when neither key is configured', () => {
+    const chain = resolveLiveModelChain({
+      hasGoogleKey: false,
+      hasOpenRouterKey: false,
+    });
+    assert.deepEqual(chain, []);
+  });
+});
+
+describe('classifyModelError (OpenRouter extensions)', () => {
+  it('classifies 402 credit exhaustion as non_retryable and in_flight_budget_exhausted as rate_limited', () => {
+    const creditExhausted = classifyModelError(
+      makeApiError(402, 'Insufficient credits'),
+      false,
+      'openrouter'
+    );
+    assert.equal(creditExhausted.kind, 'non_retryable');
+    assert.equal(creditExhausted.statusCode, 402);
+
+    const inFlight = classifyModelError(
+      makeApiError(402, 'in_flight_budget_exhausted: please retry shortly'),
+      false,
+      'openrouter'
+    );
+    assert.equal(inFlight.kind, 'rate_limited');
+    assert.equal(inFlight.statusCode, 402);
+    assert.equal(inFlight.cooldownMs, 60_000);
+  });
+
+  it('classifies 408 and 502 as transient with 60s cooldown', () => {
+    const timeout408 = classifyModelError(
+      makeApiError(408, 'Request Timeout'),
+      false,
+      'openrouter'
+    );
+    assert.equal(timeout408.kind, 'transient');
+    assert.equal(timeout408.statusCode, 408);
+    assert.equal(timeout408.cooldownMs, 60_000);
+
+    const badGateway502 = classifyModelError(
+      makeApiError(502, 'Bad Gateway'),
+      false,
+      'openrouter'
+    );
+    assert.equal(badGateway502.kind, 'transient');
+    assert.equal(badGateway502.statusCode, 502);
+    assert.equal(badGateway502.cooldownMs, 60_000);
+  });
+
+  it('classifies 404 data policy errors as transient with 300s cooldown', () => {
+    const dataPolicy404 = classifyModelError(
+      makeApiError(404, 'No endpoints found matching your data policy'),
+      false,
+      'openrouter'
+    );
+    assert.equal(dataPolicy404.kind, 'transient');
+    assert.equal(dataPolicy404.statusCode, 404);
+    assert.equal(dataPolicy404.cooldownMs, 300_000);
+  });
+
+  it('classifies OpenRouter 400 as transient (300s cooldown) while Google 400 remains non_retryable', () => {
+    const orBadRequest = classifyModelError(
+      makeApiError(400, 'Reasoning is mandatory for this endpoint'),
+      false,
+      'openrouter'
+    );
+    assert.equal(orBadRequest.kind, 'transient');
+    assert.equal(orBadRequest.statusCode, 400);
+    assert.equal(orBadRequest.cooldownMs, 300_000);
+
+    const googleBadRequest = classifyModelError(
+      makeApiError(400, 'INVALID_ARGUMENT'),
+      false,
+      'google'
+    );
+    assert.equal(googleBadRequest.kind, 'non_retryable');
+    assert.equal(googleBadRequest.statusCode, 400);
+  });
+
+  it('parses X-RateLimit-Reset header as Unix epoch milliseconds and seconds in the future', () => {
+    const futureMs = Date.now() + 45_000;
+    const fromMs = classifyModelError(
+      makeApiError(429, 'Rate limit exceeded', {
+        'X-RateLimit-Reset': String(futureMs),
+      }),
+      false,
+      'openrouter'
+    );
+    assert.equal(fromMs.kind, 'rate_limited');
+    assert.ok(typeof fromMs.retryAfterMs === 'number');
+    assert.ok(fromMs.retryAfterMs > 30_000 && fromMs.retryAfterMs <= 46_000);
+    assert.equal(fromMs.cooldownMs, fromMs.retryAfterMs);
+
+    const futureSec = Math.floor(Date.now() / 1000) + 75;
+    const fromSec = classifyModelError(
+      makeApiError(429, 'Rate limit exceeded', {
+        'x-ratelimit-reset': String(futureSec),
+      }),
+      false,
+      'openrouter'
+    );
+    assert.equal(fromSec.kind, 'rate_limited');
+    assert.ok(typeof fromSec.retryAfterMs === 'number');
+    assert.ok(fromSec.retryAfterMs > 60_000 && fromSec.retryAfterMs <= 76_000);
+    assert.equal(fromSec.cooldownMs, fromSec.retryAfterMs);
+
+    const pastSec = Math.floor(Date.now() / 1000) - 60;
+    const fromPast = classifyModelError(
+      makeApiError(429, 'Rate limit exceeded', {
+        'X-RateLimit-Reset': String(pastSec),
+      }),
+      false,
+      'openrouter'
+    );
+    assert.equal(fromPast.kind, 'rate_limited');
+    assert.equal(fromPast.retryAfterMs, undefined);
+    assert.equal(fromPast.cooldownMs, 60_000);
+  });
+});
+
+describe('probeAndLockModelStream (multi-provider failover)', () => {
+  it('fails over from all 5 failing Gemini models to nvidia/nemotron-3.5-lightning:free', async () => {
+    const tracker = createModelCooldownTracker(60_000);
+    const candidates = resolveLiveModelChain({
+      hasGoogleKey: true,
+      hasOpenRouterKey: true,
+    });
+    const attempted: string[] = [];
+
+    const result = await probeAndLockModelStream({
+      candidates,
+      cooldownTracker: tracker,
+      createAttemptStream: ({ candidate }) => {
+        attempted.push(candidate.id);
+        if (candidate.provider === 'google') {
+          const status = attempted.length % 2 === 0 ? 503 : 429;
+          return createPartStream([
+            { type: 'start' },
+            { type: 'error', error: makeApiError(status, `Google ${status}`) },
+          ]);
+        }
+        return createPartStream([
+          { type: 'start' },
+          { type: 'text-start', id: 'or-1' },
+          { type: 'text-delta', id: 'or-1', text: 'OpenRouter answered' },
+        ]);
+      },
+    });
+
+    assert.equal(result.ok, true);
+    if (!result.ok) return;
+    assert.deepEqual(attempted, [
+      ...DEFAULT_GEMINI_MODELS.map((m) => m.id),
+      'nvidia/nemotron-3.5-lightning:free',
+    ]);
+    assert.equal(result.candidate.provider, 'openrouter');
+    assert.equal(result.metadata.modelId, 'nvidia/nemotron-3.5-lightning:free');
+    assert.equal(result.metadata.modelLabel, 'Nemotron 3.5 Lightning (OpenRouter)');
+    assert.equal(result.metadata.isFallback, true);
+    assert.equal(result.metadata.fallbackFrom, 'Gemini Helium');
+  });
+
+  it('skips remaining Google models immediately on 401 API_KEY_INVALID and fails over to OpenRouter', async () => {
+    const tracker = createModelCooldownTracker(60_000);
+    const candidates = resolveLiveModelChain({
+      hasGoogleKey: true,
+      hasOpenRouterKey: true,
+    });
+    const attempted: string[] = [];
+    const failures: ModelAttemptFailure[] = [];
+
+    const result = await probeAndLockModelStream({
+      candidates,
+      cooldownTracker: tracker,
+      onAttemptFailed: (f) => failures.push(f),
+      createAttemptStream: ({ candidate }) => {
+        attempted.push(candidate.id);
+        if (candidate.provider === 'google') {
+          return createPartStream([
+            { type: 'start' },
+            { type: 'error', error: makeApiError(401, 'API_KEY_INVALID') },
+          ]);
+        }
+        return createPartStream([
+          { type: 'start' },
+          { type: 'text-start', id: 'or-2' },
+          { type: 'text-delta', id: 'or-2', text: 'Recovered via OpenRouter' },
+        ]);
+      },
+    });
+
+    assert.equal(result.ok, true);
+    if (!result.ok) return;
+    assert.deepEqual(attempted, [
+      'gemini-helium',
+      'nvidia/nemotron-3.5-lightning:free',
+    ]);
+    assert.equal(failures.length, 1);
+    assert.equal(failures[0].modelId, 'gemini-helium');
+    assert.equal(failures[0].provider, 'google');
+    assert.equal(failures[0].kind, 'non_retryable');
+    assert.equal(failures[0].statusCode, 401);
+    assert.equal(result.metadata.modelId, 'nvidia/nemotron-3.5-lightning:free');
+    assert.equal(result.metadata.isFallback, true);
+    assert.equal(result.metadata.fallbackFrom, 'Gemini Helium');
+  });
+
+  it('skips remaining OpenRouter models immediately on OpenRouter 401 or 402', async () => {
+    for (const statusCode of [401, 402] as const) {
+      const tracker = createModelCooldownTracker(60_000);
+      const candidates = resolveLiveModelChain({
+        hasGoogleKey: false,
+        hasOpenRouterKey: true,
+      });
+      const attempted: string[] = [];
+      const failures: ModelAttemptFailure[] = [];
+
+      const result = await probeAndLockModelStream({
+        candidates,
+        cooldownTracker: tracker,
+        onAttemptFailed: (f) => failures.push(f),
+        createAttemptStream: ({ candidate }) => {
+          attempted.push(candidate.id);
+          return createPartStream([
+            { type: 'start' },
+            {
+              type: 'error',
+              error: makeApiError(
+                statusCode,
+                statusCode === 401 ? 'Unauthorized' : 'Insufficient credits'
+              ),
+            },
+          ]);
+        },
+      });
+
+      assert.equal(result.ok, false);
+      if (result.ok) return;
+      assert.equal(result.aborted, false);
+      assert.deepEqual(attempted, ['nvidia/nemotron-3.5-lightning:free']);
+      assert.equal(failures.length, 1);
+      assert.equal(failures[0].provider, 'openrouter');
+      assert.equal(failures[0].kind, 'non_retryable');
+      assert.equal(failures[0].statusCode, statusCode);
+    }
+  });
+
+  it('marks cooldown on OpenRouter per-model 400 and fails over up to openrouter/free', async () => {
+    const clock = 9_000_000;
+    const tracker = createModelCooldownTracker(60_000);
+    const candidates = resolveLiveModelChain({
+      hasGoogleKey: false,
+      hasOpenRouterKey: true,
+    });
+    const attempted: string[] = [];
+
+    const result = await probeAndLockModelStream({
+      candidates,
+      cooldownTracker: tracker,
+      now: () => clock,
+      createAttemptStream: ({ candidate }) => {
+        attempted.push(candidate.id);
+        if (candidate.id !== 'openrouter/free') {
+          return createPartStream([
+            { type: 'start' },
+            {
+              type: 'error',
+              error: makeApiError(400, 'Reasoning parameter rejected by model'),
+            },
+          ]);
+        }
+        return createPartStream([
+          { type: 'start' },
+          { type: 'text-start', id: 'or-router' },
+          { type: 'text-delta', id: 'or-router', text: 'Router succeeded' },
+        ]);
+      },
+    });
+
+    assert.equal(result.ok, true);
+    if (!result.ok) return;
+    assert.deepEqual(
+      attempted,
+      DEFAULT_OPENROUTER_FREE_MODELS.map((m) => m.id)
+    );
+    assert.equal(result.metadata.modelId, 'openrouter/free');
+    assert.equal(result.metadata.isFallback, true);
+    assert.equal(
+      result.metadata.fallbackFrom,
+      'Nemotron 3.5 Lightning (OpenRouter)'
+    );
+    assert.equal(
+      tracker.isCoolingDown('nvidia/nemotron-3.5-lightning:free', clock + 299_000),
+      true
+    );
+    assert.equal(
+      tracker.isCoolingDown('nvidia/nemotron-3.5-lightning:free', clock + 300_000),
+      false
+    );
+  });
+
+  it('locks primary OpenRouter model with isFallback: false on an OpenRouter-only chain', async () => {
+    const tracker = createModelCooldownTracker(60_000);
+    const candidates = resolveLiveModelChain({
+      hasGoogleKey: false,
+      hasOpenRouterKey: true,
+    });
+
+    const result = await probeAndLockModelStream({
+      candidates,
+      cooldownTracker: tracker,
+      createAttemptStream: () =>
+        createPartStream([
+          { type: 'start' },
+          { type: 'text-start', id: 'or-primary' },
+          { type: 'text-delta', id: 'or-primary', text: 'Direct OpenRouter ok' },
+        ]),
+    });
+
+    assert.equal(result.ok, true);
+    if (!result.ok) return;
+    assert.equal(result.candidate.provider, 'openrouter');
+    assert.equal(result.metadata.modelId, 'nvidia/nemotron-3.5-lightning:free');
+    assert.equal(result.metadata.isFallback, false);
+    assert.equal(result.metadata.fallbackFrom, undefined);
+    assert.equal(result.metadata.attemptIndex, 0);
   });
 });

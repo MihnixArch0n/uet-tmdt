@@ -39,8 +39,8 @@ export function parseStreamError(
       fallbackReason: 'service_error',
       localizedMessage:
         language === 'vi'
-          ? 'Model Gemini đang quá tải tạm thời. Vui lòng thử lại sau ít giây.'
-          : 'Gemini model is temporarily overloaded. Please retry in a few seconds.',
+          ? 'Model AI đang quá tải tạm thời. Vui lòng thử lại sau ít giây.'
+          : 'AI model is temporarily overloaded. Please retry in a few seconds.',
     };
   }
 
@@ -236,6 +236,13 @@ export function resolveReportErrorFallback(
   customReport: string | null;
   retryAfterSeconds: number | null;
 } {
+  if (apiErr?.status === 401 || apiErr?.code === 'AUTH_REQUIRED') {
+    return {
+      reason: 'auth_required',
+      customReport: apiErr?.fallbackReport ?? null,
+      retryAfterSeconds: null,
+    };
+  }
   if (apiErr?.status === 429) {
     return {
       reason: 'rate_limited',
@@ -282,7 +289,12 @@ export function resolveFollowUpErrorState(
       ? 'Không thể gửi câu hỏi nối tiếp. Dữ liệu báo cáo trước đó vẫn được giữ nguyên.'
       : 'Unable to complete follow-up question. Prior conversation turns remain preserved.';
 
-  if (apiErr?.status === 429) {
+  if (apiErr?.status === 401 || apiErr?.code === 'AUTH_REQUIRED') {
+    errorMessage =
+      language === 'vi'
+        ? 'Phiên truy cập AI Live đã hết hạn. Vui lòng thử lại sau khi làm mới phiên.'
+        : 'Live AI session has expired. Please refresh your session and retry.';
+  } else if (apiErr?.status === 429) {
     const waitSec = apiErr.retryAfterSeconds ?? 60;
     errorMessage =
       language === 'vi'

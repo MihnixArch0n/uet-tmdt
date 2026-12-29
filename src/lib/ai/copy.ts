@@ -154,7 +154,7 @@ export const AI_DIALOG_COPY: Record<Language, AiDialogCopy> = {
     interruptedPartialNotice:
       'Kết nối AI bị gián đoạn giữa chừng (nội dung đã nhận vẫn được giữ nguyên). Bạn có thể bấm "Thử lại AI" để tạo lại đầy đủ.',
     interruptedOverloadedNotice:
-      'Model Gemini đang quá tải và bị ngắt giữa chừng (nội dung đã nhận vẫn được giữ nguyên). Bấm "Thử lại AI" để tự chuyển sang model ổn định hơn.',
+      'Model AI đang quá tải và bị ngắt giữa chừng (nội dung đã nhận vẫn được giữ nguyên). Bấm "Thử lại AI" để tự chuyển sang model ổn định hơn.',
     retryingAfterStreamError:
       'Model đang quá tải, đang tự động chuyển sang model dự phòng...',
     emptyFollowUpNotice: 'Không nhận được phản hồi từ AI.',
@@ -165,10 +165,11 @@ export const AI_DIALOG_COPY: Record<Language, AiDialogCopy> = {
     guardrailBadgeTooltip:
       'Yêu cầu nằm ngoài phạm vi tư vấn thị trường & GIS của AtlasIQ nên đã được chặn cục bộ.',
     fallbackBanners: {
+      auth_required: '',
       offline:
         'Trình duyệt đang ngoại tuyến. Hiển thị báo cáo dự phòng cục bộ từ 6 lớp dữ liệu.',
       unconfigured:
-        'Chưa cấu hình khóa API Gemini (Live). Hiển thị báo cáo dự phòng cục bộ chính xác theo dữ liệu.',
+        'Chưa cấu hình khóa API AI (Gemini / OpenRouter) (Live). Hiển thị báo cáo dự phòng cục bộ chính xác theo dữ liệu.',
       timeout:
         'Quá thời gian phản hồi AI. Hiển thị báo cáo dự phòng cục bộ để không gián đoạn phân tích.',
       rate_limited:
@@ -289,7 +290,7 @@ export const AI_DIALOG_COPY: Record<Language, AiDialogCopy> = {
     interruptedPartialNotice:
       'AI stream was interrupted mid-response (partial content has been preserved). Click "Retry AI" to regenerate the full analysis.',
     interruptedOverloadedNotice:
-      'Gemini model experienced high demand and disconnected mid-stream (partial content preserved). Click "Retry AI" to switch to a healthier model.',
+      'AI model experienced high demand and disconnected mid-stream (partial content preserved). Click "Retry AI" to switch to a healthier model.',
     retryingAfterStreamError:
       'Model is overloaded, automatically switching to a backup model...',
     emptyFollowUpNotice: 'No response received from AI.',
@@ -300,10 +301,11 @@ export const AI_DIALOG_COPY: Record<Language, AiDialogCopy> = {
     guardrailBadgeTooltip:
       'Request fell outside AtlasIQ market research & GIS scope and was blocked locally.',
     fallbackBanners: {
+      auth_required: '',
       offline:
         'Browser is offline. Showing deterministic local fallback report from all 6 layers.',
       unconfigured:
-        'Gemini API key is not configured for live mode. Showing deterministic local fallback report.',
+        'AI API key (Gemini / OpenRouter) is not configured for live mode. Showing deterministic local fallback report.',
       timeout:
         'AI response timed out. Showing deterministic local fallback report so analysis is not blocked.',
       rate_limited:

@@ -2,12 +2,24 @@ import type { GoogleLanguageModelOptions } from '@ai-sdk/google';
 import { APICallError, type TextStreamPart, type ToolSet } from 'ai';
 import type { ConsultantMessageMetadata } from '@/types/ai-consultant';
 
+export type AiModelProvider = 'google' | 'openrouter';
+
+export type OpenRouterReasoningMode = 'disabled' | 'low' | 'default';
+
 export interface ModelCandidateConfig {
   id: string;
   label: string;
+  provider?: AiModelProvider;
   thinkingLevel?: 'minimal' | 'low';
   includeThoughts: boolean;
+  openRouterReasoning?: OpenRouterReasoningMode;
   firstChunkMs: number;
+}
+
+export function getCandidateProvider(
+  candidate: Pick<ModelCandidateConfig, 'provider'>
+): AiModelProvider {
+  return candidate.provider ?? 'google';
 }
 
 export type ModelErrorKind =
@@ -45,6 +57,7 @@ export interface ModelCooldownTracker {
 
 export interface ModelAttemptFailure {
   modelId: string;
+  provider?: AiModelProvider;
   kind: ModelErrorKind;
   statusCode?: number;
   detail: string;
@@ -76,6 +89,7 @@ export const DEFAULT_GEMINI_MODELS: readonly ModelCandidateConfig[] = [
   {
     id: 'gemini-helium',
     label: 'Gemini Helium',
+    provider: 'google',
     thinkingLevel: 'minimal',
     includeThoughts: false,
     firstChunkMs: 6_000,
@@ -83,6 +97,7 @@ export const DEFAULT_GEMINI_MODELS: readonly ModelCandidateConfig[] = [
   {
     id: 'gemini-4-hydrogen',
     label: 'Gemini 4 Hydrogen',
+    provider: 'google',
     thinkingLevel: 'low',
     includeThoughts: false,
     firstChunkMs: 6_000,
@@ -90,6 +105,7 @@ export const DEFAULT_GEMINI_MODELS: readonly ModelCandidateConfig[] = [
   {
     id: 'gemini-3.8-flash',
     label: 'Gemini 3.8 Flash',
+    provider: 'google',
     thinkingLevel: 'low',
     includeThoughts: false,
     firstChunkMs: 6_000,
@@ -97,6 +113,7 @@ export const DEFAULT_GEMINI_MODELS: readonly ModelCandidateConfig[] = [
   {
     id: 'gemini-3-flash-preview',
     label: 'Gemini 3 Flash',
+    provider: 'google',
     thinkingLevel: 'minimal',
     includeThoughts: false,
     firstChunkMs: 7_000,
@@ -104,6 +121,7 @@ export const DEFAULT_GEMINI_MODELS: readonly ModelCandidateConfig[] = [
   {
     id: 'gemini-3.1-flash-lite',
     label: 'Gemini 3.1 Flash-Lite',
+    provider: 'google',
     thinkingLevel: 'minimal',
     includeThoughts: false,
     firstChunkMs: 7_000,
@@ -117,6 +135,7 @@ const KNOWN_MODEL_CATALOG = new Map<string, ModelCandidateConfig>([
     {
       id: 'gemini-3.1-flash-lite-preview',
       label: 'Gemini 3.1 Flash-Lite Preview',
+      provider: 'google',
       thinkingLevel: 'minimal',
       includeThoughts: false,
       firstChunkMs: 7_000,
@@ -127,6 +146,7 @@ const KNOWN_MODEL_CATALOG = new Map<string, ModelCandidateConfig>([
     {
       id: 'gemini-3.5-flash-lite',
       label: 'Gemini 3.5 Flash-Lite',
+      provider: 'google',
       thinkingLevel: 'minimal',
       includeThoughts: false,
       firstChunkMs: 6_000,
@@ -137,12 +157,92 @@ const KNOWN_MODEL_CATALOG = new Map<string, ModelCandidateConfig>([
     {
       id: 'gemini-3.6-flash',
       label: 'Gemini 3.6 Flash',
+      provider: 'google',
       thinkingLevel: 'minimal',
       includeThoughts: false,
       firstChunkMs: 6_000,
     },
   ],
 ]);
+
+/**
+ * Default OpenRouter free-tier fallback chain (verified active models only).
+ * Excluded: nvidia/nemotron-3-ultra-550b-a55b:free (0.0% uptime).
+ * z-ai/glm-5.3:free requires reasoning (never set to 'disabled').
+ */
+export const DEFAULT_OPENROUTER_FREE_MODELS: readonly ModelCandidateConfig[] = [
+  {
+    id: 'nvidia/nemotron-3.5-lightning:free',
+    label: 'Nemotron 3.5 Lightning (OpenRouter)',
+    provider: 'openrouter',
+    includeThoughts: false,
+    openRouterReasoning: 'disabled',
+    firstChunkMs: 8_000,
+  },
+  {
+    id: 'google/gemma-4-31b-it:free',
+    label: 'Gemma 4 31B (OpenRouter)',
+    provider: 'openrouter',
+    includeThoughts: false,
+    openRouterReasoning: 'disabled',
+    firstChunkMs: 8_000,
+  },
+  {
+    id: 'z-ai/glm-5.3:free',
+    label: 'GLM 5.3 (OpenRouter)',
+    provider: 'openrouter',
+    includeThoughts: false,
+    openRouterReasoning: 'low',
+    firstChunkMs: 10_000,
+  },
+  {
+    id: 'google/gemma-4-26b-a4b-it:free',
+    label: 'Gemma 4 26B A4B (OpenRouter)',
+    provider: 'openrouter',
+    includeThoughts: false,
+    openRouterReasoning: 'disabled',
+    firstChunkMs: 8_000,
+  },
+  {
+    id: 'openrouter/free',
+    label: 'OpenRouter Free Router',
+    provider: 'openrouter',
+    includeThoughts: false,
+    openRouterReasoning: 'default',
+    firstChunkMs: 10_000,
+  },
+];
+
+const KNOWN_OPENROUTER_FREE_CATALOG = new Map<string, ModelCandidateConfig>([
+  ...DEFAULT_OPENROUTER_FREE_MODELS.map((model) => [model.id, model] as const),
+  [
+    'prime-intellect/intellect-4:free',
+    {
+      id: 'prime-intellect/intellect-4:free',
+      label: 'INTELLECT-4 (OpenRouter)',
+      provider: 'openrouter',
+      includeThoughts: false,
+      openRouterReasoning: 'low',
+      firstChunkMs: 10_000,
+    },
+  ],
+  [
+    'nvidia/nemotron-3.5-super-vl:free',
+    {
+      id: 'nvidia/nemotron-3.5-super-vl:free',
+      label: 'Nemotron 3.5 Super VL (OpenRouter)',
+      provider: 'openrouter',
+      includeThoughts: false,
+      openRouterReasoning: 'disabled',
+      firstChunkMs: 8_000,
+    },
+  ],
+]);
+
+export function isFreeOpenRouterModelId(modelId: string): boolean {
+  const normalized = modelId.trim().toLowerCase();
+  return normalized === 'openrouter/free' || normalized.endsWith(':free');
+}
 
 const DEFAULT_COOLDOWN_MS = 60_000;
 const MIN_RETRY_AFTER_MS = 15_000;
@@ -169,11 +269,21 @@ function formatModelLabel(modelId: string): string {
   const parts = modelId.split('-').filter(Boolean);
   return parts
     .map((part) => {
-      if (part === 'it' || part === 'a4b') return part.toUpperCase();
+      const lower = part.toLowerCase();
+      if (lower === 'it' || lower === 'a4b') return lower.toUpperCase();
       if (/^\d+(\.\d+)?$/.test(part)) return part;
       return part.charAt(0).toUpperCase() + part.slice(1);
     })
     .join(' ');
+}
+
+function formatOpenRouterModelLabel(modelId: string): string {
+  const trimmed = modelId.trim();
+  const slashIndex = trimmed.lastIndexOf('/');
+  const withoutProvider =
+    slashIndex >= 0 ? trimmed.slice(slashIndex + 1) : trimmed;
+  const withoutFreeSuffix = withoutProvider.replace(/:free$/i, '');
+  return `${formatModelLabel(withoutFreeSuffix)} (OpenRouter)`;
 }
 
 /**
@@ -203,6 +313,7 @@ export function resolveGeminiModelChain(rawEnv?: string): ModelCandidateConfig[]
     resolved.push({
       id,
       label: formatModelLabel(id),
+      provider: 'google',
       ...(isGemma ? {} : { thinkingLevel: 'minimal' as const }),
       includeThoughts: false,
       firstChunkMs: 6_000,
@@ -210,6 +321,80 @@ export function resolveGeminiModelChain(rawEnv?: string): ModelCandidateConfig[]
   }
 
   return resolved.length > 0 ? resolved : [...DEFAULT_GEMINI_MODELS];
+}
+
+/**
+ * Resolves the active OpenRouter free-tier model chain from an optional comma-separated env override.
+ * Strictly rejects any non-free model ID.
+ */
+export function resolveOpenRouterFreeModelChain(
+  rawEnv?: string,
+  onRejected?: (modelId: string) => void
+): ModelCandidateConfig[] {
+  const trimmed = rawEnv?.trim();
+  if (!trimmed) {
+    return [...DEFAULT_OPENROUTER_FREE_MODELS];
+  }
+
+  const seen = new Set<string>();
+  const resolved: ModelCandidateConfig[] = [];
+
+  for (const token of trimmed.split(',')) {
+    const id = token.trim();
+    if (!id) continue;
+    const normalized = id.toLowerCase();
+    if (seen.has(normalized)) continue;
+    seen.add(normalized);
+
+    if (!isFreeOpenRouterModelId(id)) {
+      onRejected?.(id);
+      continue;
+    }
+
+    const known =
+      KNOWN_OPENROUTER_FREE_CATALOG.get(id) ??
+      KNOWN_OPENROUTER_FREE_CATALOG.get(normalized);
+    if (known) {
+      resolved.push(known);
+      continue;
+    }
+
+    resolved.push({
+      id,
+      label: formatOpenRouterModelLabel(id),
+      provider: 'openrouter',
+      includeThoughts: false,
+      openRouterReasoning: 'default',
+      firstChunkMs: 8_000,
+    });
+  }
+
+  return resolved.length > 0 ? resolved : [...DEFAULT_OPENROUTER_FREE_MODELS];
+}
+
+/**
+ * Resolves the combined live failover chain across configured providers (Google Gemini first, then OpenRouter free).
+ */
+export function resolveLiveModelChain(params: {
+  hasGoogleKey: boolean;
+  hasOpenRouterKey: boolean;
+  geminiModelsEnv?: string;
+  openRouterModelsEnv?: string;
+  onRejectedOpenRouterModel?: (modelId: string) => void;
+}): ModelCandidateConfig[] {
+  const chain: ModelCandidateConfig[] = [];
+  if (params.hasGoogleKey) {
+    chain.push(...resolveGeminiModelChain(params.geminiModelsEnv));
+  }
+  if (params.hasOpenRouterKey) {
+    chain.push(
+      ...resolveOpenRouterFreeModelChain(
+        params.openRouterModelsEnv,
+        params.onRejectedOpenRouterModel
+      )
+    );
+  }
+  return chain;
 }
 
 /**
@@ -309,21 +494,42 @@ function parseRetryAfterMs(
   headers?: Record<string, string>
 ): number | undefined {
   if (!headers) return undefined;
-  const entry = Object.entries(headers).find(
+  const entries = Object.entries(headers);
+  const retryAfterEntry = entries.find(
     ([key]) => key.toLowerCase() === 'retry-after'
   );
-  const raw = entry?.[1]?.trim();
-  if (!raw) return undefined;
+  const rawRetryAfter = retryAfterEntry?.[1]?.trim();
+  if (rawRetryAfter) {
+    const seconds = Number(rawRetryAfter);
+    if (Number.isFinite(seconds) && seconds > 0) {
+      return Math.round(seconds * 1000);
+    }
 
-  const seconds = Number(raw);
-  if (Number.isFinite(seconds) && seconds > 0) {
-    return Math.round(seconds * 1000);
+    const parsedDate = Date.parse(rawRetryAfter);
+    if (!Number.isNaN(parsedDate)) {
+      const delta = parsedDate - Date.now();
+      if (delta > 0) return delta;
+    }
   }
 
-  const parsedDate = Date.parse(raw);
-  if (!Number.isNaN(parsedDate)) {
-    const delta = parsedDate - Date.now();
-    return delta > 0 ? delta : undefined;
+  const rateLimitResetEntry = entries.find(
+    ([key]) => key.toLowerCase() === 'x-ratelimit-reset'
+  );
+  const rawReset = rateLimitResetEntry?.[1]?.trim();
+  if (rawReset) {
+    const resetValue = Number(rawReset);
+    if (Number.isFinite(resetValue)) {
+      const targetMs =
+        resetValue > 1e12
+          ? resetValue
+          : resetValue > 1e9
+          ? resetValue * 1000
+          : Number.NaN;
+      if (Number.isFinite(targetMs)) {
+        const delta = Math.round(targetMs - Date.now());
+        return delta > 0 ? delta : undefined;
+      }
+    }
   }
 
   return undefined;
@@ -350,7 +556,8 @@ function extractStatusCode(error: unknown): number | undefined {
  */
 export function classifyModelError(
   error: unknown,
-  requestAborted: boolean
+  requestAborted: boolean,
+  provider: AiModelProvider = 'google'
 ): ClassifiedModelError {
   if (requestAborted) {
     return {
@@ -370,12 +577,44 @@ export function classifyModelError(
       ? error
       : 'Upstream AI error';
 
+  if (statusCode === 402 || /in_flight_budget_exhausted/i.test(detail)) {
+    if (/in_flight_budget_exhausted/i.test(detail)) {
+      return {
+        kind: 'rate_limited',
+        statusCode,
+        retryAfterMs,
+        cooldownMs: retryAfterMs ?? DEFAULT_COOLDOWN_MS,
+        detail,
+      };
+    }
+    return {
+      kind: 'non_retryable',
+      statusCode,
+      detail,
+    };
+  }
+
   if (
-    statusCode === 400 ||
     statusCode === 401 ||
     statusCode === 403 ||
-    /API[_ ]KEY[_ ]INVALID|PERMISSION_DENIED|INVALID_ARGUMENT/i.test(detail)
+    /API[_ ]KEY[_ ]INVALID|PERMISSION_DENIED/i.test(detail)
   ) {
+    return {
+      kind: 'non_retryable',
+      statusCode,
+      detail,
+    };
+  }
+
+  if (statusCode === 400 || /INVALID_ARGUMENT/i.test(detail)) {
+    if (provider === 'openrouter') {
+      return {
+        kind: 'transient',
+        statusCode,
+        cooldownMs: 300_000,
+        detail,
+      };
+    }
     return {
       kind: 'non_retryable',
       statusCode,
@@ -400,7 +639,7 @@ export function classifyModelError(
 
   if (
     statusCode === 404 ||
-    /NOT_FOUND|no longer available/i.test(detail)
+    /NOT_FOUND|no longer available|No endpoints found|data policy/i.test(detail)
   ) {
     return {
       kind: 'transient',
@@ -411,8 +650,12 @@ export function classifyModelError(
   }
 
   if (
+    statusCode === 408 ||
+    statusCode === 502 ||
     statusCode === 503 ||
-    /UNAVAILABLE|high demand|overloaded|timed out|timeout/i.test(detail)
+    /UNAVAILABLE|high demand|overloaded|timed out|timeout|bad gateway/i.test(
+      detail
+    )
   ) {
     return {
       kind: 'transient',
@@ -535,14 +778,14 @@ export async function probeAndLockModelStream<TOOLS extends ToolSet = ToolSet>(p
     createAttemptStream,
   } = params;
 
-  const effectiveProbeBudgetMs = probeBudgetMs ?? totalBudgetMs ?? 34_000;
+  const effectiveProbeBudgetMs = probeBudgetMs ?? totalBudgetMs ?? 50_000;
   const attempts: ModelAttemptFailure[] = [];
 
   if (candidates.length === 0) {
     return {
       ok: false,
       aborted: false,
-      detail: 'No Gemini models configured',
+      detail: 'No AI models configured',
       attempts,
     };
   }
@@ -550,7 +793,8 @@ export async function probeAndLockModelStream<TOOLS extends ToolSet = ToolSet>(p
   const primaryModel = candidates[0];
   const attemptOrder = cooldownTracker.selectAttemptOrder(candidates, now());
   const deadline = now() + effectiveProbeBudgetMs;
-  let lastDetail = 'All Gemini models failed';
+  const failedProviders = new Set<AiModelProvider>();
+  let lastDetail = 'All AI models failed';
 
   for (let attemptIndex = 0; attemptIndex < attemptOrder.length; attemptIndex += 1) {
     if (requestSignal?.aborted) {
@@ -562,12 +806,17 @@ export async function probeAndLockModelStream<TOOLS extends ToolSet = ToolSet>(p
       };
     }
 
+    const candidate = attemptOrder[attemptIndex];
+    const provider = getCandidateProvider(candidate);
+    if (failedProviders.has(provider)) {
+      continue;
+    }
+
     const remainingMs = deadline - now();
     if (remainingMs < minAttemptRemainingMs) {
       break;
     }
 
-    const candidate = attemptOrder[attemptIndex];
     const firstChunkMs = Math.min(candidate.firstChunkMs, remainingMs);
     const attemptAbortController = new AbortController();
     let probeTimedOut = false;
@@ -676,12 +925,14 @@ export async function probeAndLockModelStream<TOOLS extends ToolSet = ToolSet>(p
         probeTimedOut && !requestSignal?.aborted ? timeoutError : error;
       const classified = classifyModelError(
         effectiveError,
-        Boolean(requestSignal?.aborted)
+        Boolean(requestSignal?.aborted),
+        provider
       );
       lastDetail = classified.detail;
 
       const failure: ModelAttemptFailure = {
         modelId: candidate.id,
+        provider,
         kind: classified.kind,
         statusCode: classified.statusCode,
         detail: classified.detail,
@@ -700,12 +951,8 @@ export async function probeAndLockModelStream<TOOLS extends ToolSet = ToolSet>(p
       }
 
       if (classified.kind === 'non_retryable') {
-        return {
-          ok: false,
-          aborted: false,
-          detail: classified.detail,
-          attempts,
-        };
+        failedProviders.add(provider);
+        continue;
       }
 
       if (

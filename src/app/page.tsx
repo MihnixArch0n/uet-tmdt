@@ -5,6 +5,7 @@ import { Loader2 } from 'lucide-react';
 import { Navbar } from '@/components/layout/Navbar';
 import { RightWorkspaceDock } from '@/components/layout/RightWorkspaceDock';
 import { AiConsultantDialog } from '@/components/decision/AiConsultantDialog';
+import { HiddenAuthModal } from '@/components/auth/HiddenAuthModal';
 import { useTranslation } from '@/lib/i18n/useTranslation';
 
 function MapLoadingFallback() {
@@ -39,6 +40,9 @@ export default function Home() {
 
         {/* Strategic AI Consultant Modal */}
         <AiConsultantDialog />
+
+        {/* Hidden Live AI Access Modal (Ctrl+Shift+L) */}
+        <HiddenAuthModal />
       </main>
     </div>
   );

@@ -65,12 +65,14 @@ export function AiConsultantDialog() {
 
   const isFallback = activeSession?.status === 'fallback';
   const fallbackReason = activeSession?.fallbackReason ?? null;
-  const fallbackBannerText = fallbackReason
-    ? copy.fallbackBanners[fallbackReason].replace(
-        '{seconds}',
-        String(activeSession?.retryAfterSeconds ?? 60),
-      )
-    : null;
+  const isSilentAuthFallback = fallbackReason === 'auth_required';
+  const fallbackBannerText =
+    fallbackReason && !isSilentAuthFallback
+      ? copy.fallbackBanners[fallbackReason].replace(
+          '{seconds}',
+          String(activeSession?.retryAfterSeconds ?? 60),
+        )
+      : null;
 
   const primaryReportText = getPrimaryReportText(messages);
   const displayedReport = isFallback
@@ -170,7 +172,7 @@ export function AiConsultantDialog() {
   if (!isAiModalOpen) return null;
 
   const showFollowUpSection =
-    isFallback ||
+    (isFallback && !isSilentAuthFallback) ||
     (Boolean(primaryReportText) &&
       (activeSession?.status === 'completed' ||
         activeSession?.status === 'stopped' ||

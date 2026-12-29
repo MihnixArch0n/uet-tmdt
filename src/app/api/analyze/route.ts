@@ -8,6 +8,7 @@ import {
   type ToolSet,
 } from 'ai';
 import { connection, NextResponse } from 'next/server';
+import { verifyAiSessionRequest } from '@/lib/ai/auth';
 import { buildFallbackReport } from '@/lib/ai/fallback';
 import {
   GUARDRAIL_MODEL_ID,
@@ -27,9 +28,14 @@ import {
   buildGoogleProviderOptions,
   classifyModelError,
   createModelCooldownTracker,
+  getCandidateProvider,
   probeAndLockModelStream,
-  resolveGeminiModelChain,
+  resolveLiveModelChain,
 } from '@/lib/ai/models';
+import {
+  buildOpenRouterProviderOptions,
+  createOpenRouterClient,
+} from '@/lib/ai/openrouter';
 import { buildConsultantInstructions } from '@/lib/ai/prompts';
 import { analyzeRateLimiter, extractClientIp } from '@/lib/ai/rateLimit';
 import {
@@ -52,13 +58,13 @@ import type { Language } from '@/lib/i18n/translations';
 export const maxDuration = 300;
 
 const CHUNK_TIMEOUT_MS = 20_000;
-const PROBE_BUDGET_MS = 34_000;
+const PROBE_BUDGET_MS = 50_000;
 
-const geminiCooldownTracker = createModelCooldownTracker(60_000);
+const modelCooldownTracker = createModelCooldownTracker(60_000);
 
 function buildFallbackJsonResponse(params: {
   status: number;
-  code: 'AI_UNAVAILABLE' | 'RATE_LIMITED';
+  code: 'AI_UNAVAILABLE' | 'RATE_LIMITED' | 'AUTH_REQUIRED';
   message: string;
   mode: AnalyzeMode;
   language: Language;
@@ -339,6 +345,20 @@ export async function POST(req: Request) {
     return new Response(null, { status: 499 });
   }
 
+  const authState = verifyAiSessionRequest(req);
+  if (authState.authRequired && !authState.authenticated) {
+    return buildFallbackJsonResponse({
+      ...fallbackParams,
+      status: 401,
+      code: 'AUTH_REQUIRED',
+      message:
+        language === 'vi'
+          ? 'Vui lòng nhập mật khẩu truy cập AI để sử dụng chế độ trực tiếp.'
+          : 'Please enter the AI access password to use live mode.',
+      headers: { 'Cache-Control': 'no-store' },
+    });
+  }
+
   const liveGuardrailDecision = classifyConsultantInput(latestUserText);
   if (!liveGuardrailDecision.allowed) {
     return buildGuardrailStreamResponse({
@@ -377,25 +397,38 @@ export async function POST(req: Request) {
     analyzeRateLimiter.refund(clientIp, rateLimit.timestamp);
   };
 
-  const apiKey =
+  const googleApiKey =
     process.env.GOOGLE_GENERATIVE_AI_API_KEY?.trim() ||
-    process.env.GEMINI_API_KEY?.trim();
+    process.env.GEMINI_API_KEY?.trim() ||
+    '';
+  const openRouterApiKey = process.env.OPENROUTER_API_KEY?.trim() || '';
 
-  if (!apiKey) {
+  if (!googleApiKey && !openRouterApiKey) {
     return buildFallbackJsonResponse({
       ...fallbackParams,
       status: 503,
       code: 'AI_UNAVAILABLE',
       message:
         language === 'vi'
-          ? 'Khóa API Gemini chưa được cấu hình. Đang trả về báo cáo dự phòng.'
-          : 'Gemini API key is not configured. Serving deterministic fallback analysis.',
+          ? 'Khóa API AI (Gemini / OpenRouter) chưa được cấu hình. Đang trả về báo cáo dự phòng.'
+          : 'AI API key (Gemini / OpenRouter) is not configured. Serving deterministic fallback analysis.',
     });
   }
 
   try {
-    const google = createGoogle({ apiKey });
-    const modelChain = resolveGeminiModelChain(process.env.GEMINI_MODELS);
+    const google = googleApiKey ? createGoogle({ apiKey: googleApiKey }) : null;
+    const openrouter = openRouterApiKey ? createOpenRouterClient() : null;
+    const modelChain = resolveLiveModelChain({
+      hasGoogleKey: Boolean(google),
+      hasOpenRouterKey: Boolean(openrouter),
+      geminiModelsEnv: process.env.GEMINI_MODELS,
+      openRouterModelsEnv: process.env.OPENROUTER_MODELS,
+      onRejectedOpenRouterModel: (rejectedId) => {
+        console.warn(
+          `[api/analyze] Ignored non-free OpenRouter model override: ${rejectedId}`
+        );
+      },
+    });
     const instructions = buildConsultantInstructions({
       mode,
       language,
@@ -412,7 +445,7 @@ export async function POST(req: Request) {
 
     const probeResult = await probeAndLockModelStream({
       candidates: modelChain,
-      cooldownTracker: geminiCooldownTracker,
+      cooldownTracker: modelCooldownTracker,
       requestSignal: req.signal,
       probeBudgetMs: PROBE_BUDGET_MS,
       onAttemptFailed: (info) => {
@@ -421,6 +454,28 @@ export async function POST(req: Request) {
         );
       },
       createAttemptStream: ({ candidate, attemptSignal }) => {
+        const provider = getCandidateProvider(candidate);
+        if (provider === 'openrouter') {
+          if (!openrouter) {
+            throw new Error('OpenRouter client is not initialized');
+          }
+          const result = streamText({
+            model: openrouter.chat(candidate.id),
+            maxRetries: 0,
+            instructions,
+            messages: modelMessages,
+            abortSignal: attemptSignal,
+            timeout: {
+              chunkMs: CHUNK_TIMEOUT_MS,
+            },
+            providerOptions: buildOpenRouterProviderOptions(candidate),
+            onError: () => {},
+          });
+          return result.stream;
+        }
+        if (!google) {
+          throw new Error('Google Gemini client is not initialized');
+        }
         const result = streamText({
           model: google(candidate.id),
           maxRetries: 0,
@@ -445,7 +500,7 @@ export async function POST(req: Request) {
       refundRateLimit();
 
       console.error(
-        `[api/analyze] All Gemini candidates failed: ${JSON.stringify({
+        `[api/analyze] All AI candidates failed: ${JSON.stringify({
           detail: probeResult.detail,
           attempts: probeResult.attempts,
         })}`
@@ -474,13 +529,18 @@ export async function POST(req: Request) {
           return undefined;
         },
         onError: (err) => {
-          const classified = classifyModelError(err, req.signal.aborted);
+          const provider = getCandidateProvider(probeResult.candidate);
+          const classified = classifyModelError(
+            err,
+            req.signal.aborted,
+            provider
+          );
           if (
             classified.kind === 'rate_limited' ||
             typeof classified.cooldownMs === 'number' ||
             classified.kind === 'transient'
           ) {
-            geminiCooldownTracker.markRateLimited(
+            modelCooldownTracker.markRateLimited(
               probeResult.candidate.id,
               Date.now(),
               classified.cooldownMs ?? classified.retryAfterMs ?? 60_000
@@ -490,6 +550,7 @@ export async function POST(req: Request) {
           console.error(
             `[api/analyze] Stream error: ${JSON.stringify({
               modelId: probeResult.candidate.id,
+              provider,
               kind: classified.kind,
               statusCode: classified.statusCode,
               detail: classified.detail,
@@ -510,6 +571,7 @@ export async function POST(req: Request) {
       consumeSseStream: consumeStream,
       headers: {
         'X-AtlasIQ-Model': probeResult.metadata.modelId,
+        'X-AtlasIQ-Provider': getCandidateProvider(probeResult.candidate),
         'X-AtlasIQ-Fallback': String(probeResult.metadata.isFallback),
       },
     });
