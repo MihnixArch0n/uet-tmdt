@@ -8,6 +8,7 @@ import {
   type ToolSet,
 } from 'ai';
 import { connection, NextResponse } from 'next/server';
+import { verifyAiSessionRequest } from '@/lib/ai/auth';
 import { buildFallbackReport } from '@/lib/ai/fallback';
 import {
   GUARDRAIL_MODEL_ID,
@@ -58,7 +59,7 @@ const geminiCooldownTracker = createModelCooldownTracker(60_000);
 
 function buildFallbackJsonResponse(params: {
   status: number;
-  code: 'AI_UNAVAILABLE' | 'RATE_LIMITED';
+  code: 'AI_UNAVAILABLE' | 'RATE_LIMITED' | 'AUTH_REQUIRED';
   message: string;
   mode: AnalyzeMode;
   language: Language;
@@ -337,6 +338,20 @@ export async function POST(req: Request) {
 
   if (req.signal.aborted) {
     return new Response(null, { status: 499 });
+  }
+
+  const authState = verifyAiSessionRequest(req);
+  if (authState.authRequired && !authState.authenticated) {
+    return buildFallbackJsonResponse({
+      ...fallbackParams,
+      status: 401,
+      code: 'AUTH_REQUIRED',
+      message:
+        language === 'vi'
+          ? 'Vui lòng nhập mật khẩu truy cập AI để sử dụng chế độ trực tiếp.'
+          : 'Please enter the AI access password to use live mode.',
+      headers: { 'Cache-Control': 'no-store' },
+    });
   }
 
   const liveGuardrailDecision = classifyConsultantInput(latestUserText);
