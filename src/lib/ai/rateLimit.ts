@@ -10,10 +10,12 @@ export interface RateLimitDecision {
   allowed: boolean;
   remaining: number;
   retryAfterSeconds: number;
+  timestamp?: number;
 }
 
 export interface SlidingWindowRateLimiter {
   check: (ipKey: string) => RateLimitDecision;
+  refund: (ipKey: string, timestamp?: number) => void;
   reset: () => void;
 }
 
@@ -156,7 +158,28 @@ export function createRateLimiter(
       allowed: true,
       remaining: Math.max(0, limit - recentTimestamps.length),
       retryAfterSeconds: 0,
+      timestamp: currentMs,
     };
+  }
+
+  function refund(rawIpKey: string, timestamp?: number) {
+    const ipKey = rawIpKey.trim().slice(0, MAX_IP_KEY_LENGTH) || 'anonymous';
+    const existing = buckets.get(ipKey);
+    if (!existing || existing.timestamps.length === 0) {
+      return;
+    }
+
+    if (typeof timestamp === 'number') {
+      const idx = existing.timestamps.lastIndexOf(timestamp);
+      if (idx === -1) return;
+      existing.timestamps.splice(idx, 1);
+    } else {
+      existing.timestamps.pop();
+    }
+
+    if (existing.timestamps.length === 0) {
+      buckets.delete(ipKey);
+    }
   }
 
   function reset() {
@@ -164,7 +187,7 @@ export function createRateLimiter(
     lastPruneAt = -Infinity;
   }
 
-  return { check, reset };
+  return { check, refund, reset };
 }
 
 export const analyzeRateLimiter = createRateLimiter({
