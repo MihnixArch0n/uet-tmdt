@@ -107,9 +107,25 @@ export function DetailDrawer() {
   const { t, language } = useTranslation();
 
   const [datasets, setDatasets] = useState<AllMarketDatasets | null>(null);
-  const [loadFailed, setLoadFailed] = useState(false);
+  const [failedEntityKey, setFailedEntityKey] = useState<string | null>(null);
   const [retryNonce, setRetryNonce] = useState(0);
   const bodyRef = useRef<HTMLDivElement>(null);
+  const mountedRef = useRef(true);
+
+  const selectedEntityKey = selectedEntity
+    ? selectedEntity.type === 'province' || selectedEntity.type === 'ward'
+      ? `${selectedEntity.type}:${selectedEntity.code}`
+      : `${selectedEntity.type}:${selectedEntity.id}`
+    : null;
+  const loadFailed =
+    failedEntityKey !== null && failedEntityKey === selectedEntityKey;
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   const needsDatasets =
     selectedEntity?.type === 'province' || selectedEntity?.type === 'ward';
@@ -120,27 +136,27 @@ export function DetailDrawer() {
   }, [selectedEntity]);
 
   useEffect(() => {
-    if (!selectedEntity || datasets) return;
+    if (!selectedEntityKey || datasets) return;
     let mounted = true;
     loadAllMarketDatasets()
       .then((data) => {
         if (mounted) {
           setDatasets(data);
-          setLoadFailed(false);
+          setFailedEntityKey(null);
         }
       })
       .catch((err) => {
         console.error('Failed to load market datasets for drawer:', err);
-        if (mounted) setLoadFailed(true);
+        if (mounted) setFailedEntityKey(selectedEntityKey);
       });
     return () => {
       mounted = false;
     };
-  }, [selectedEntity, datasets, retryNonce]);
+  }, [selectedEntityKey, datasets, retryNonce]);
 
   const handleRetryLoad = () => {
     clearMarketDataCache();
-    setLoadFailed(false);
+    setFailedEntityKey(null);
     setRetryNonce((n) => n + 1);
   };
 
@@ -171,28 +187,40 @@ export function DetailDrawer() {
   if (!selectedEntity) return null;
 
   const handleJumpToWard = async (wardCode: string) => {
-    const loaded = datasets ?? (await loadAllMarketDatasets());
-    if (!datasets) setDatasets(loaded);
-    const wf = loaded.wards.features.find((w) => w.properties.code === wardCode);
-    if (!wf) return;
-    setSelectedEntity({
-      type: 'ward',
-      code: wf.properties.code,
-      name: wf.properties.name,
-      unitType: wf.properties.unitType,
-      areaKm2: wf.properties.areaKm2,
-    });
-    if (wf.properties.bbox) fitBounds(wf.properties.bbox, { duration: 850 });
-    else if (wf.properties.center) flyTo(wf.properties.center, 12.6);
+    try {
+      const loaded = datasets ?? (await loadAllMarketDatasets());
+      if (!mountedRef.current) return;
+      if (!datasets) setDatasets(loaded);
+      const wf = loaded.wards.features.find((w) => w.properties.code === wardCode);
+      if (!wf) return;
+      setSelectedEntity({
+        type: 'ward',
+        code: wf.properties.code,
+        name: wf.properties.name,
+        unitType: wf.properties.unitType,
+        areaKm2: wf.properties.areaKm2,
+      });
+      if (wf.properties.bbox) fitBounds(wf.properties.bbox, { duration: 850 });
+      else if (wf.properties.center) flyTo(wf.properties.center, 12.6);
+    } catch (err) {
+      console.error('Failed to jump to ward:', err);
+      if (mountedRef.current) setFailedEntityKey(selectedEntityKey);
+    }
   };
 
   const handleZoomToWard = async (wardCode: string) => {
-    const loaded = datasets ?? (await loadAllMarketDatasets());
-    if (!datasets) setDatasets(loaded);
-    const wf = loaded.wards.features.find((w) => w.properties.code === wardCode);
-    if (!wf) return;
-    if (wf.properties.bbox) fitBounds(wf.properties.bbox, { duration: 850 });
-    else if (wf.properties.center) flyTo(wf.properties.center, 12.6);
+    try {
+      const loaded = datasets ?? (await loadAllMarketDatasets());
+      if (!mountedRef.current) return;
+      if (!datasets) setDatasets(loaded);
+      const wf = loaded.wards.features.find((w) => w.properties.code === wardCode);
+      if (!wf) return;
+      if (wf.properties.bbox) fitBounds(wf.properties.bbox, { duration: 850 });
+      else if (wf.properties.center) flyTo(wf.properties.center, 12.6);
+    } catch (err) {
+      console.error('Failed to zoom to ward:', err);
+      if (mountedRef.current) setFailedEntityKey(selectedEntityKey);
+    }
   };
 
   const handleSelectCompany = (cf: CompanyFeature) => {

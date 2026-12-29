@@ -165,7 +165,7 @@ export function AiConsultantDialog() {
     if (!el) return;
     el.scrollTo({
       top: el.scrollHeight,
-      behavior: 'smooth',
+      behavior: textGrew && !startedGenerating && !followUpAppended ? 'auto' : 'smooth',
     });
   }, [isAiModalOpen, isGenerating, followUpMessagesCount, totalStreamLength]);
 

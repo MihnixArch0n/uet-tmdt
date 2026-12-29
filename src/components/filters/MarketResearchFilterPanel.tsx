@@ -7,6 +7,7 @@ import {
   ALL_POI_CATEGORIES,
   ALL_ROAD_CLASSES,
   type CompanyIndustry,
+  type LayerCounts,
   type MarketResearchFilters,
   type PoiCategory,
   type RoadClass,
@@ -148,12 +149,51 @@ export function MarketResearchFilterPanelDrawer() {
     }
   };
 
-  const totalFilteredCount =
-    (layerCounts.roads ?? 0) +
-    (layerCounts.pois ?? 0) +
-    (layerCounts.companies ?? 0) +
-    (layerCounts.wardBoundaries ?? 0);
-  const isEmptyFilteredResult = activeFilterCount > 0 && totalFilteredCount === 0;
+  const isEmptyFilteredResult = useMemo(() => {
+    if (activeFilterCount === 0) return false;
+
+    const constrainedLayers: Array<keyof LayerCounts> = [];
+    if (
+      (filters.minDensity !== null && filters.minDensity > 0) ||
+      (filters.minPopulation !== null && filters.minPopulation > 0)
+    ) {
+      constrainedLayers.push('wardBoundaries');
+    }
+    if (filters.poiCategories.length > 0) constrainedLayers.push('pois');
+    if (filters.companyIndustries.length > 0) constrainedLayers.push('companies');
+    if (filters.roadClasses.length > 0) constrainedLayers.push('roads');
+
+    if (constrainedLayers.length > 0) {
+      if (constrainedLayers.some((key) => layerCounts[key] === undefined)) {
+        return false;
+      }
+      return constrainedLayers.some((key) => layerCounts[key] === 0);
+    }
+
+    if (filters.wardCode) {
+      const wardScopedKeys: Array<keyof LayerCounts> = [
+        'wardBoundaries',
+        'roads',
+        'pois',
+        'companies',
+      ];
+      const loadedCounts = wardScopedKeys
+        .map((key) => layerCounts[key])
+        .filter((count): count is number => count !== undefined);
+      return loadedCounts.length > 0 && loadedCounts.every((count) => count === 0);
+    }
+
+    return false;
+  }, [
+    activeFilterCount,
+    filters.minDensity,
+    filters.minPopulation,
+    filters.poiCategories.length,
+    filters.companyIndustries.length,
+    filters.roadClasses.length,
+    filters.wardCode,
+    layerCounts,
+  ]);
 
   return (
     <div
@@ -415,8 +455,4 @@ export function MarketResearchFilterPanelDrawer() {
       </div>
     </div>
   );
-}
-
-export function MarketResearchFilterPanel() {
-  return <MarketResearchFilterTrigger />;
 }

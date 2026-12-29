@@ -10,8 +10,6 @@ import {
   countCompletedFollowUps,
   createAnalyzeTransport,
   getPrimaryReportText,
-  getReasoningText,
-  hasActiveReasoningPart,
   hasSubstantialPartialText,
   parseStreamError,
   resolveFollowUpErrorState,
@@ -37,13 +35,6 @@ import type {
   MockOutcome,
   SessionKey,
 } from '@/types/ai-consultant';
-
-export {
-  countCompletedFollowUps,
-  getPrimaryReportText,
-  getReasoningText,
-  hasActiveReasoningPart,
-};
 
 const INITIAL_RESPONSE_TIMEOUT_MS = 55_000;
 const MOCK_TIMEOUT_TEST_MS = 2_500;
@@ -109,7 +100,10 @@ export function useAiConsultation() {
   const inFlightLockRef = useRef(false);
   const userAbortedRef = useRef(false);
   const pendingFollowUpRef = useRef<PendingFollowUpRef | null>(null);
+  const requestTokenRef = useRef(0);
+  const activeRequestTokenRef = useRef<number | null>(null);
   const activeRequestSessionKeyRef = useRef<SessionKey | null>(null);
+  const abortedMessageIdsRef = useRef<Set<string>>(new Set());
   const midStreamRetryCountRef = useRef(0);
   const latestMessagesRef = useRef<ConsultantUIMessage[]>([]);
   const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -231,9 +225,11 @@ export function useAiConsultation() {
     ) => {
       clearRetryTimer();
       clearWatchdogTimers();
+      requestTokenRef.current += 1;
+      activeRequestTokenRef.current = null;
+      activeRequestSessionKeyRef.current = null;
       inFlightLockRef.current = false;
       pendingFollowUpRef.current = null;
-      activeRequestSessionKeyRef.current = null;
       const ctx = latestContextRef.current;
       const report =
         customReport ||
@@ -274,25 +270,47 @@ export function useAiConsultation() {
     messages: activeSession?.messages ?? [],
     transport: analyzeTransport,
     onFinish: ({
+      message: finishedMessage,
       messages: finishedMessages,
       isAbort,
       isDisconnect,
       isError,
       finishReason,
     }) => {
+      if (isAbort) {
+        const lastUserId = [...finishedMessages]
+          .reverse()
+          .find((m) => m.role === 'user')?.id;
+        if (finishedMessage?.id && abortedMessageIdsRef.current.has(finishedMessage.id)) {
+          abortedMessageIdsRef.current.delete(finishedMessage.id);
+          return;
+        }
+        if (lastUserId && abortedMessageIdsRef.current.has(lastUserId)) {
+          abortedMessageIdsRef.current.delete(lastUserId);
+          return;
+        }
+      }
+
+      const ctx = latestContextRef.current;
+      const token = activeRequestTokenRef.current;
+      const reqKey = activeRequestSessionKeyRef.current;
+      if (
+        token === null ||
+        token !== requestTokenRef.current ||
+        !reqKey ||
+        reqKey !== ctx.sessionKey
+      ) {
+        return;
+      }
+
+      activeRequestTokenRef.current = null;
+      activeRequestSessionKeyRef.current = null;
       clearWatchdogTimers();
       inFlightLockRef.current = false;
       const wasUserAbort = userAbortedRef.current;
       userAbortedRef.current = false;
       const pendingFollowUp = pendingFollowUpRef.current;
       pendingFollowUpRef.current = null;
-
-      const ctx = latestContextRef.current;
-      const reqKey = activeRequestSessionKeyRef.current;
-      activeRequestSessionKeyRef.current = null;
-      if (!reqKey || reqKey !== ctx.sessionKey) {
-        return;
-      }
 
       const isAbnormalEnd =
         !wasUserAbort &&
@@ -448,6 +466,20 @@ export function useAiConsultation() {
       });
     },
     onError: (error) => {
+      const ctx = latestContextRef.current;
+      const token = activeRequestTokenRef.current;
+      const reqKey = activeRequestSessionKeyRef.current;
+      if (
+        token === null ||
+        token !== requestTokenRef.current ||
+        !reqKey ||
+        reqKey !== ctx.sessionKey
+      ) {
+        return;
+      }
+
+      activeRequestTokenRef.current = null;
+      activeRequestSessionKeyRef.current = null;
       clearWatchdogTimers();
       inFlightLockRef.current = false;
       const wasUserAbort = userAbortedRef.current;
@@ -456,13 +488,6 @@ export function useAiConsultation() {
       clearLastError();
       const pendingFollowUp = pendingFollowUpRef.current;
       pendingFollowUpRef.current = null;
-
-      const ctx = latestContextRef.current;
-      const reqKey = activeRequestSessionKeyRef.current;
-      activeRequestSessionKeyRef.current = null;
-      if (!reqKey || reqKey !== ctx.sessionKey) {
-        return;
-      }
 
       const parsedStreamErr = apiErr ? null : parseStreamError(error, ctx.language);
       const partialMessages = latestMessagesRef.current;
@@ -614,23 +639,35 @@ export function useAiConsultation() {
 
   useEffect(() => {
     midStreamRetryCountRef.current = 0;
+    const abortedIds = abortedMessageIdsRef.current;
     return () => {
       clearRetryTimer();
+      requestTokenRef.current += 1;
       if (inFlightLockRef.current) {
+        const currentMessages = latestMessagesRef.current;
+        const lastMsg = currentMessages[currentMessages.length - 1];
+        const lastUserMsg = [...currentMessages]
+          .reverse()
+          .find((m) => m.role === 'user');
+        if (lastMsg?.id) abortedIds.add(lastMsg.id);
+        if (lastUserMsg?.id) abortedIds.add(lastUserMsg.id);
         userAbortedRef.current = true;
         void stop();
       }
       clearWatchdogTimers();
       inFlightLockRef.current = false;
       pendingFollowUpRef.current = null;
+      activeRequestTokenRef.current = null;
       activeRequestSessionKeyRef.current = null;
     };
   }, [sessionKey, clearRetryTimer, clearWatchdogTimers, stop]);
 
   useEffect(() => {
+    const abortedIds = abortedMessageIdsRef.current;
     return () => {
       clearRetryTimer();
       clearWatchdogTimers();
+      abortedIds.clear();
       if (copyTimerRef.current) {
         clearTimeout(copyTimerRef.current);
         copyTimerRef.current = null;
@@ -658,16 +695,30 @@ export function useAiConsultation() {
   }, []);
 
   const triggerTimeoutFallback = useCallback(() => {
-    void stop();
     const ctx = latestContextRef.current;
+    const token = activeRequestTokenRef.current;
     const reqKey = activeRequestSessionKeyRef.current;
-    activeRequestSessionKeyRef.current = null;
-    if (!reqKey || reqKey !== ctx.sessionKey) {
-      clearWatchdogTimers();
-      inFlightLockRef.current = false;
-      pendingFollowUpRef.current = null;
+    if (
+      token === null ||
+      token !== requestTokenRef.current ||
+      !reqKey ||
+      reqKey !== ctx.sessionKey
+    ) {
       return;
     }
+
+    const currentMessages = latestMessagesRef.current;
+    const lastMsg = currentMessages[currentMessages.length - 1];
+    const lastUserMsg = [...currentMessages]
+      .reverse()
+      .find((m) => m.role === 'user');
+    if (lastMsg?.id) abortedMessageIdsRef.current.add(lastMsg.id);
+    if (lastUserMsg?.id) abortedMessageIdsRef.current.add(lastUserMsg.id);
+
+    requestTokenRef.current += 1;
+    activeRequestTokenRef.current = null;
+    activeRequestSessionKeyRef.current = null;
+    void stop();
 
     const pendingFollowUp = pendingFollowUpRef.current;
     if (pendingFollowUp) {
@@ -741,12 +792,54 @@ export function useAiConsultation() {
   }, [clearWatchdog]);
 
   const handleStopGeneration = useCallback(() => {
+    const currentMessages = latestMessagesRef.current;
+    const lastMsg = currentMessages[currentMessages.length - 1];
+    const lastUserMsg = [...currentMessages]
+      .reverse()
+      .find((m) => m.role === 'user');
+    if (lastMsg?.id) abortedMessageIdsRef.current.add(lastMsg.id);
+    if (lastUserMsg?.id) abortedMessageIdsRef.current.add(lastUserMsg.id);
+
+    requestTokenRef.current += 1;
+    activeRequestTokenRef.current = null;
+    activeRequestSessionKeyRef.current = null;
     userAbortedRef.current = true;
     clearRetryTimer();
     clearWatchdogTimers();
     inFlightLockRef.current = false;
+
+    const pendingFollowUp = pendingFollowUpRef.current;
+    pendingFollowUpRef.current = null;
+    const ctx = latestContextRef.current;
+    if (pendingFollowUp) {
+      setMessages(pendingFollowUp.prevMessages);
+      persistSession({
+        key: ctx.sessionKey,
+        status: 'completed',
+        messages: pendingFollowUp.prevMessages,
+        fallbackReport: null,
+        fallbackReason: null,
+        retryAfterSeconds: null,
+        followUpCount: pendingFollowUp.prevFollowUpCount,
+        lastFailedFollowUp: null,
+        interruptedNotice: null,
+      });
+    } else if (ctx.sessionKey) {
+      persistSession({
+        key: ctx.sessionKey,
+        status: 'stopped',
+        messages: currentMessages,
+        fallbackReport: null,
+        fallbackReason: null,
+        retryAfterSeconds: null,
+        followUpCount: countCompletedFollowUps(currentMessages),
+        lastFailedFollowUp: null,
+        interruptedNotice: null,
+      });
+    }
+
     void stop();
-  }, [clearRetryTimer, clearWatchdogTimers, stop]);
+  }, [clearRetryTimer, clearWatchdogTimers, setMessages, persistSession, stop]);
 
   const handleClose = useCallback(() => {
     if (chatStatus === 'submitted' || chatStatus === 'streaming') {
@@ -769,18 +862,16 @@ export function useAiConsultation() {
         e.key.toLowerCase() === 'm'
       ) {
         e.preventDefault();
-        setMockDebugOverride((prev) => {
-          const currentlyOpen = prev ?? hasAiDebugParam;
-          if (currentlyOpen) {
-            setMockOutcome('success');
-          }
-          return !currentlyOpen;
-        });
+        const currentlyOpen = mockDebugOverride ?? hasAiDebugParam;
+        setMockDebugOverride(!currentlyOpen);
+        if (currentlyOpen) {
+          setMockOutcome('success');
+        }
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isAiModalOpen, handleClose, aiServerMode, hasAiDebugParam]);
+  }, [isAiModalOpen, handleClose, aiServerMode, mockDebugOverride, hasAiDebugParam]);
 
   const runGenerateReport = useCallback(
     (isAutoRetry: boolean) => {
@@ -802,6 +893,8 @@ export function useAiConsultation() {
         midStreamRetryCountRef.current = 0;
       }
 
+      const reqToken = ++requestTokenRef.current;
+      activeRequestTokenRef.current = reqToken;
       inFlightLockRef.current = true;
       userAbortedRef.current = false;
       pendingFollowUpRef.current = null;
@@ -911,6 +1004,8 @@ export function useAiConsultation() {
         midStreamRetryCountRef.current = 0;
       }
 
+      const reqToken = ++requestTokenRef.current;
+      activeRequestTokenRef.current = reqToken;
       inFlightLockRef.current = true;
       userAbortedRef.current = false;
       activeRequestSessionKeyRef.current = sessionKey;

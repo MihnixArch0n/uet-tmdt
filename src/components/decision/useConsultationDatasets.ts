@@ -122,8 +122,10 @@ export function useConsultationDatasets({
       });
     }
 
+    let controller: AbortController | null = null;
     if (aiServerMode === null) {
-      void fetch('/api/analyze', { cache: 'no-store' })
+      controller = new AbortController();
+      void fetch('/api/analyze', { cache: 'no-store', signal: controller.signal })
         .then((res) => (res.ok ? res.json() : null))
         .then((data: { mode?: unknown } | null) => {
           if (cancelled || !data) return;
@@ -132,12 +134,13 @@ export function useConsultationDatasets({
           }
         })
         .catch(() => {
-          // ignore status check failure
+          // ignore status check failure or abort
         });
     }
 
     return () => {
       cancelled = true;
+      controller?.abort();
     };
   }, [isAiModalOpen, datasets, siteAnalysisResult, boundaryCols.province, aiServerMode]);
 

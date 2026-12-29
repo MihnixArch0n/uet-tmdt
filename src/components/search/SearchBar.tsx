@@ -129,6 +129,8 @@ export function SearchBar({
   const optionRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const keyboardNavRef = useRef(false);
   const settledLocalQueryRef = useRef<string | null>(null);
+  const settledExternalQueryRef = useRef<string | null>(null);
+  const externalAbortRef = useRef<AbortController | null>(null);
   const localSeqRef = useRef(0);
   const externalSeqRef = useRef(0);
 
@@ -186,21 +188,24 @@ export function SearchBar({
     }
 
     const controller = new AbortController();
+    externalAbortRef.current = controller;
     const timer = window.setTimeout(() => {
       if (externalSeqRef.current === seq) setIsSearchingExternal(true);
       searchHueExternalPlaces(trimmed, language, controller.signal, { limit: 5 })
         .then((items) => {
           if (externalSeqRef.current !== seq || controller.signal.aborted) return;
           setExternalResults(items);
+          settledExternalQueryRef.current = trimmed;
           setSettledExternalQuery(trimmed);
         })
         .catch(() => {
           if (externalSeqRef.current !== seq || controller.signal.aborted) return;
           setExternalResults([]);
+          settledExternalQueryRef.current = trimmed;
           setSettledExternalQuery(trimmed);
         })
         .finally(() => {
-          if (externalSeqRef.current === seq && !controller.signal.aborted) {
+          if (externalSeqRef.current === seq) {
             setIsSearchingExternal(false);
           }
         });
@@ -209,6 +214,9 @@ export function SearchBar({
     return () => {
       window.clearTimeout(timer);
       controller.abort();
+      if (externalAbortRef.current === controller) {
+        externalAbortRef.current = null;
+      }
     };
   }, [query, isOpen, language]);
 
@@ -224,11 +232,12 @@ export function SearchBar({
   }, []);
 
   const visibleExternalResults = useMemo(() => {
-    if (query.trim().length < 2) return [];
+    const trimmed = query.trim();
+    if (trimmed.length < 2 || settledExternalQuery !== trimmed) return [];
     return externalResults.filter(
       (place) => !isDuplicateExternalPlace(place, localResults),
     );
-  }, [externalResults, localResults, query]);
+  }, [externalResults, localResults, query, settledExternalQuery]);
 
   const flatOptions = useMemo<SearchOption[]>(() => {
     const combined: SearchOption[] = localResults.map((entry) => ({
@@ -353,6 +362,7 @@ export function SearchBar({
   const handleSelectExternal = async (place: ExternalPlaceResult) => {
     setQuery(place.title);
     settledLocalQueryRef.current = place.title.trim();
+    settledExternalQueryRef.current = place.title.trim();
     setSettledExternalQuery(place.title.trim());
     setIsOpen(false);
     setActiveIndex(0);
@@ -428,7 +438,10 @@ export function SearchBar({
             setActiveIndex(0);
             if (fresh[0]) {
               await handleSelectLocal(fresh[0]);
-            } else if (visibleExternalResults[0]) {
+            } else if (
+              settledExternalQueryRef.current === trimmed &&
+              visibleExternalResults[0]
+            ) {
               await handleSelectExternal(visibleExternalResults[0]);
             }
           } catch (err) {
@@ -477,6 +490,7 @@ export function SearchBar({
             if (nextVal.trim().length < 2) {
               setExternalResults([]);
               setIsSearchingExternal(false);
+              settledExternalQueryRef.current = null;
               setSettledExternalQuery(null);
             }
             setIsOpen(true);
@@ -488,10 +502,18 @@ export function SearchBar({
           <button
             type="button"
             onClick={() => {
+              localSeqRef.current += 1;
+              externalSeqRef.current += 1;
+              externalAbortRef.current?.abort();
+              externalAbortRef.current = null;
+              settledLocalQueryRef.current = '';
+              settledExternalQueryRef.current = '';
               setQuery('');
               setLocalResults([]);
               setExternalResults([]);
-              setSettledExternalQuery(null);
+              setSettledExternalQuery('');
+              setIsSearchingLocal(false);
+              setIsSearchingExternal(false);
               setActiveIndex(0);
               setIsOpen(false);
             }}
