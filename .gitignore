@@ -48,3 +48,4 @@ next-env.d.ts
 /playwright/.cache/
 
 __pycache__
+tmp/

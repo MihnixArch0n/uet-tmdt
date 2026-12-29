@@ -50,7 +50,9 @@ All data structures conform to `src/types/market.ts` and `src/types/boundaries.t
 - **Thành phố Huế (`code: "46"`) runs 6/6 official real data layers** (0 mock records):
   - `scripts/build-layer3-roads.py` — Extracts, chains, simplifies, and classifies OSM road segments from Vietnam PBF into `roads.geojson` (archived at `web/data/layer3/roads_hue_official.geojson`).
   - `scripts/build-layer4-pois.py` — Extracts OSM POIs (nodes + way/area centroids), merges verified web-enriched logistics/retail/pharmacy records with cached 5-tier geocoding, deduplicates spatially, and validates strict PiP into `pois.geojson` (archived at `web/data/layer4/pois_hue_official.geojson`).
+  - `scripts/collect-sparse-ward-pois.py` — Collects and filters real official POIs from WeMap Geocoder APIs for sparse wards/communes into the Layer 4 enrichment archive (reads `WEMAP_ACCESS_TOKEN` or `--offline`).
   - `scripts/build-layer5-demographics.mjs` — Reconciles official NQ 1675/NQ-UBTVQH15 (2025) ward population/area with GSO 2025 province gender, urbanization, and income tables into `ward_demographics.json` (unpublished sub-metrics kept `null`; archived at `web/data/layer5/ward_demographics_hue_official.json`).
+  - `scripts/build-layer6-companies.mjs` — Builds, geocodes, deduplicates, and validates the official Huế companies registry dataset into `companies.geojson` and rebuilds `search_index.json` (reads `WEMAP_ACCESS_TOKEN` or `--offline`).
 - Generate or switch active province datasets / rebuild `search_index.json` deterministically (100% idempotent, validates Point-in-Polygon containment):
   ```bash
   # Re-run for Thành phố Huế (46) — preserves official layers 3, 4, 5, 6 and rebuilds search_index.json
@@ -112,7 +114,9 @@ uet-tmdt/
 ├── scripts/
 │   ├── build-layer3-roads.py       # Official Layer 3 OSM road network ETL
 │   ├── build-layer4-pois.py        # Official Layer 4 OSM + web-enriched POI ETL
+│   ├── collect-sparse-ward-pois.py # WeMap Geocoder POI enrichment for sparse wards
 │   ├── build-layer5-demographics.mjs # Official Layer 5 NQ 1675 + GSO 2025 ETL
+│   ├── build-layer6-companies.mjs  # Official Layer 6 companies registry ETL
 │   └── generate-province-mock.mjs  # Reusable generator (preserves official L3–L6) & search_index builder
 ├── specs/007-wemap-market-research/ # SDD spec, plan, data-model, contracts, tasks
 ├── src/
@@ -157,8 +161,8 @@ uet-tmdt/
 │       ├── market.ts               # Authoritative 6-layer RFC 7946 schemas
 │       └── site-selection.ts
 └── tests/
-    ├── unit/                       # Node/tsx unit test suite (95 tests)
-    └── playwright/                 # Integration, UI, and E2E Playwright specs (13 tests)
+    ├── unit/                       # Node/tsx unit test suite
+    └── playwright/                 # Integration, UI, and E2E Playwright specs
 ```
 
 ---
