@@ -27,6 +27,7 @@ import {
 } from '@/lib/ai/schema';
 import { useConsultationDatasets } from './useConsultationDatasets';
 import { useStreamWatchdog } from './useStreamWatchdog';
+import { AI_AUTH_CHANGE_EVENT } from '@/components/auth/AiAccessPanel';
 import type {
   BusinessScenario,
   ConsultantUIMessage,
@@ -636,6 +637,25 @@ export function useAiConsultation() {
       }
     };
   }, [clearRetryTimer, clearWatchdogTimers]);
+
+  useEffect(() => {
+    const handleAuthChanged = () => {
+      let removed = false;
+      for (const [key, session] of consultationSessions.entries()) {
+        if (session.fallbackReason === 'auth_required') {
+          consultationSessions.delete(key);
+          removed = true;
+        }
+      }
+      if (removed) {
+        setSessionMap(Object.fromEntries(consultationSessions));
+      }
+    };
+    window.addEventListener(AI_AUTH_CHANGE_EVENT, handleAuthChanged);
+    return () => {
+      window.removeEventListener(AI_AUTH_CHANGE_EVENT, handleAuthChanged);
+    };
+  }, []);
 
   const triggerTimeoutFallback = useCallback(() => {
     void stop();

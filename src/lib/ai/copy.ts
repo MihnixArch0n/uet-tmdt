@@ -165,6 +165,7 @@ export const AI_DIALOG_COPY: Record<Language, AiDialogCopy> = {
     guardrailBadgeTooltip:
       'Yêu cầu nằm ngoài phạm vi tư vấn thị trường & GIS của AtlasIQ nên đã được chặn cục bộ.',
     fallbackBanners: {
+      auth_required: '',
       offline:
         'Trình duyệt đang ngoại tuyến. Hiển thị báo cáo dự phòng cục bộ từ 6 lớp dữ liệu.',
       unconfigured:
@@ -300,6 +301,7 @@ export const AI_DIALOG_COPY: Record<Language, AiDialogCopy> = {
     guardrailBadgeTooltip:
       'Request fell outside AtlasIQ market research & GIS scope and was blocked locally.',
     fallbackBanners: {
+      auth_required: '',
       offline:
         'Browser is offline. Showing deterministic local fallback report from all 6 layers.',
       unconfigured:

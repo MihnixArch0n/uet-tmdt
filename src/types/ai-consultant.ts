@@ -157,6 +157,7 @@ export type ConsultationStatus =
   | 'error';
 
 export type FallbackReason =
+  | 'auth_required'
   | 'offline'
   | 'unconfigured'
   | 'timeout'
