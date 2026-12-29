@@ -378,8 +378,8 @@ CATEGORY_PRIORITY: dict[str, int] = {
 
 
 def load_wemap_token() -> str:
-    """Read NEXT_PUBLIC_WEMAP_ACCESS_TOKEN from env or .env without logging it."""
-    tok = os.environ.get("NEXT_PUBLIC_WEMAP_ACCESS_TOKEN", "").strip()
+    """Read WEMAP_ACCESS_TOKEN from env or .env without logging it."""
+    tok = os.environ.get("WEMAP_ACCESS_TOKEN", "").strip()
     if tok:
         return tok
     env_path = REPO_ROOT / ".env"
@@ -389,7 +389,7 @@ def load_wemap_token() -> str:
             if not stripped or stripped.startswith("#") or "=" not in stripped:
                 continue
             k, v = stripped.split("=", 1)
-            if k.strip() == "NEXT_PUBLIC_WEMAP_ACCESS_TOKEN":
+            if k.strip() == "WEMAP_ACCESS_TOKEN":
                 return v.strip().strip('"').strip("'")
     return ""
 
@@ -1008,7 +1008,7 @@ def main() -> int:
 
     token = load_wemap_token()
     if not token and not args.offline:
-        logging.error("NEXT_PUBLIC_WEMAP_ACCESS_TOKEN not found; pass --offline or set token.")
+        logging.error("WEMAP_ACCESS_TOKEN not found; pass --offline or set token.")
         return 2
 
     ward_index = WardIndex(args.wards)

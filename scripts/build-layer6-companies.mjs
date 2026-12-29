@@ -852,15 +852,15 @@ function resolveIndustry(rec) {
 
 // ── Env Loader (never logs secrets!) ────────────────────────────────────────
 function loadWeMapToken() {
-  if (process.env.NEXT_PUBLIC_WEMAP_ACCESS_TOKEN?.trim()) {
-    return process.env.NEXT_PUBLIC_WEMAP_ACCESS_TOKEN.trim();
+  if (process.env.WEMAP_ACCESS_TOKEN?.trim()) {
+    return process.env.WEMAP_ACCESS_TOKEN.trim();
   }
   for (const filename of ['.env.local', '.env']) {
     const p = path.join(REPO_ROOT, filename);
     if (!fs.existsSync(p)) continue;
     const lines = fs.readFileSync(p, 'utf8').split(/\r?\n/);
     for (const line of lines) {
-      const m = line.match(/^\s*NEXT_PUBLIC_WEMAP_ACCESS_TOKEN\s*=\s*(.*)\s*$/);
+      const m = line.match(/^\s*WEMAP_ACCESS_TOKEN\s*=\s*(.*)\s*$/);
       if (m) {
         const val = m[1].trim().replace(/^["']|["']$/g, '');
         if (val) return val;

@@ -17,7 +17,7 @@
  *   7. search_index.json        (local Fuse.js index across all 5 entity types)
  */
 
-import { execSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -34,7 +34,14 @@ const FALLBACK_GIT_REF = 'bc210ef';
 // ── CLI args ────────────────────────────────────────────────────────────────
 const args = process.argv.slice(2);
 const provinceArg = args.find((a) => a.startsWith('--province='));
-const provinceCode = (provinceArg ? provinceArg.split('=')[1] : '46').padStart(2, '0');
+const rawProvince = provinceArg ? provinceArg.slice('--province='.length).trim() : '46';
+const provinceCode = rawProvince ? rawProvince.padStart(2, '0') : '';
+if (!/^\d{2}$/.test(provinceCode)) {
+  console.error(
+    `Error: Invalid --province value "${rawProvince}". Expected a 2-digit numeric province code (e.g., 46).`,
+  );
+  process.exit(1);
+}
 const localBoundariesArg = args.find((a) => a.startsWith('--local-boundaries='));
 const localBoundariesDir = localBoundariesArg
   ? localBoundariesArg.slice('--local-boundaries='.length)
@@ -183,7 +190,7 @@ function findLocalProvinceDir(baseDir, code) {
 }
 
 function readGitJson(gitPath) {
-  const raw = execSync(`git show ${gitPath}`, {
+  const raw = execFileSync('git', ['show', gitPath], {
     cwd: ROOT,
     maxBuffer: 64 * 1024 * 1024,
     stdio: ['ignore', 'pipe', 'ignore'],
