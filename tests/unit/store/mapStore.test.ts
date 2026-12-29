@@ -30,7 +30,6 @@ function resetStore() {
     filters: { ...DEFAULT_MARKET_FILTERS },
     cameraCommand: null,
     isSiteSelectionActive: false,
-    siteRadiusKm: 3,
     siteAnalysisResult: null,
     isAiModalOpen: false,
     activeNavbarPopover: 'none',

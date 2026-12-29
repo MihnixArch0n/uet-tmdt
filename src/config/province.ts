@@ -20,7 +20,7 @@ export const ACTIVE_PROVINCE: ProvinceConfig = {
   nameEn: 'Hue City',
   center: [107.61251, 16.37004],
   bbox: [107.03286, 15.99615, 108.19216, 16.74393],
-  areaKm2: 4947.11,
+  areaKm2: 4947.14,
   wardCount: 40,
   defaultZoom: 9.4,
 };

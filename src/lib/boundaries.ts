@@ -29,18 +29,6 @@ const ADMIN_PREFIXES = [
   'xa ',
 ];
 
-const FUSE_LEGACY_OPTIONS: IFuseOptions<MarketSearchEntry> = {
-  includeScore: true,
-  threshold: 0.35,
-  ignoreLocation: true,
-  minMatchCharLength: 1,
-  keys: [
-    { name: 'name', weight: 0.55 },
-    { name: 'normalizedName', weight: 0.35 },
-    { name: 'subtitle', weight: 0.1 },
-  ],
-};
-
 interface IndexedSearchEntry {
   entry: MarketSearchEntry;
   key: string;
@@ -66,7 +54,6 @@ interface SearchIndexCache {
   entries: MarketSearchEntry[];
   indexed: IndexedSearchEntry[];
   fallbackFuse: Fuse<IndexedSearchEntry>;
-  legacyFuse: Fuse<MarketSearchEntry>;
 }
 
 const CATEGORY_SYNONYMS: Array<{ triggers: string[]; alias: string }> = [
@@ -222,7 +209,6 @@ async function getSearchIndexCache(): Promise<SearchIndexCache> {
           entries,
           indexed,
           fallbackFuse: new Fuse(indexed, FUSE_FALLBACK_OPTIONS),
-          legacyFuse: new Fuse(entries, FUSE_LEGACY_OPTIONS),
         };
       })
       .catch((err) => {
@@ -231,11 +217,6 @@ async function getSearchIndexCache(): Promise<SearchIndexCache> {
       });
   }
   return cachePromise;
-}
-
-export async function getSearchFuse(): Promise<Fuse<MarketSearchEntry>> {
-  const cache = await getSearchIndexCache();
-  return cache.legacyFuse;
 }
 
 function allTokensMatch(tokens: string[], target: string): boolean {

@@ -1,3 +1,5 @@
+'use client';
+
 import { create } from 'zustand';
 import { recomputeConcentricSiteScore } from '@/lib/spatial';
 import { useMapStore, type SiteAnalysisSummary } from '@/store/useMapStore';
@@ -26,7 +28,6 @@ interface SiteScoringStore {
   activeCompareSlot: SiteSlot;
   setWeights: (partial: Partial<SiteWeights>) => void;
   applyPreset: (preset: Exclude<SitePresetId, 'custom'>) => void;
-  setPreset: (preset: Exclude<SitePresetId, 'custom'>) => void;
   resetWeights: () => void;
   setDetailedResult: (result: ConcentricSiteAnalysisResult | null) => void;
   setSiteForSlot: (
@@ -116,12 +117,6 @@ export const useSiteScoringStore = create<SiteScoringStore>((set, get) => ({
     })),
 
   applyPreset: (preset) =>
-    set({
-      preset,
-      weights: { ...SITE_WEIGHT_PRESETS[preset] },
-    }),
-
-  setPreset: (preset) =>
     set({
       preset,
       weights: { ...SITE_WEIGHT_PRESETS[preset] },

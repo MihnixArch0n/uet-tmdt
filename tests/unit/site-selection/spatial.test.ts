@@ -1,4 +1,4 @@
-import { describe, it } from 'node:test';
+import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import * as turf from '@turf/turf';
 import {
@@ -14,6 +14,7 @@ import {
   loadCachedPois,
   loadDemographicsIndex,
 } from '@/lib/siteDataCache';
+import { loadPois } from '@/lib/marketData';
 import { useMapStore } from '@/store/useMapStore';
 import { useSiteScoringStore } from '@/store/useSiteScoringStore';
 import { SITE_SCORING_BOUNDS, SITE_WEIGHT_PRESETS } from '@/types/site-selection';
@@ -173,6 +174,32 @@ function makeRoadAcrossCenter(): RoadCollection {
 }
 
 describe('spatial.ts — 6-layer 3-Concentric-Ring Site Scoring Engine', () => {
+  beforeEach(() => {
+    useSiteScoringStore.getState().clearSiteAnalysis();
+    useSiteScoringStore.getState().resetWeights();
+    useMapStore.getState().setLanguage('vi');
+  });
+
+  afterEach(() => {
+    useSiteScoringStore.getState().clearSiteAnalysis();
+    useSiteScoringStore.getState().resetWeights();
+    useMapStore.getState().setLanguage('vi');
+  });
+
+  it('every preset in SITE_WEIGHT_PRESETS sums to 1.00', () => {
+    for (const [presetId, weights] of Object.entries(SITE_WEIGHT_PRESETS)) {
+      const sum =
+        weights.population +
+        weights.businessDensity +
+        weights.logistics +
+        weights.competition;
+      assert.ok(
+        Math.abs(sum - 1.0) < 1e-9,
+        `Preset "${presetId}" weights sum to ${sum}, expected 1.00`,
+      );
+    }
+  });
+
   it('minMaxNormalize clamps strictly within [0, 100]', () => {
     assert.equal(minMaxNormalize(0, 5_000, 120_000), 0);
     assert.equal(minMaxNormalize(5_000, 5_000, 120_000), 0);
@@ -311,6 +338,9 @@ describe('spatial.ts — 6-layer 3-Concentric-Ring Site Scoring Engine', () => {
     // Competition: 1*1.0 + 2*0.5 + 1*0.2 = 2.2 -> cNorm = 2.2/8 * 100 = 27.5
     assert.equal(result.normalized.rawAdjustedCompetition, 2.2);
     assert.equal(result.normalized.cNorm, 27.5);
+    // Nearest logistics & retail tracked in the single POI pass
+    assert.equal(result.nearestLogistics?.id, 'l1a');
+    assert.equal(result.nearestCompetitor?.id, 'c1a');
     assert.ok(result.suitabilityScore > 0 && result.suitabilityScore <= 100);
   });
 
@@ -485,6 +515,30 @@ describe('spatial.ts — 6-layer 3-Concentric-Ring Site Scoring Engine', () => {
       globalThis.fetch = originalFetch;
       if (originalWindow === undefined) delete (globalThis as Record<string, unknown>).window;
       else (globalThis as Record<string, unknown>).window = originalWindow;
+    }
+  });
+
+  it('evicts cache entry and recovers after a network Promise.reject', async () => {
+    clearSiteDataCache();
+    const originalFetch = globalThis.fetch;
+    let calls = 0;
+
+    globalThis.fetch = (async () => {
+      calls += 1;
+      if (calls === 1) {
+        return Promise.reject(new TypeError('Failed to fetch'));
+      }
+      return Response.json({ type: 'FeatureCollection', features: [] });
+    }) as typeof fetch;
+
+    try {
+      await assert.rejects(() => loadPois(), /Failed to fetch/);
+      const recovered = await loadPois();
+      assert.deepEqual(recovered.features, []);
+      assert.equal(calls, 2);
+    } finally {
+      clearSiteDataCache();
+      globalThis.fetch = originalFetch;
     }
   });
 });

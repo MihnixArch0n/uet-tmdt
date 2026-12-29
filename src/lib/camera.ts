@@ -47,10 +47,6 @@ export interface MapCameraLike {
   getZoom(): number;
 }
 
-export const DEFAULT_PROVINCE_CENTER: [number, number] = ACTIVE_PROVINCE.center;
-export const DEFAULT_PROVINCE_BBOX: LngLatBbox = ACTIVE_PROVINCE.bbox;
-export const DEFAULT_PROVINCE_ZOOM = ACTIVE_PROVINCE.defaultZoom;
-
 export const DRAWER_WIDTH_DESKTOP_PX = 420;
 export const DESKTOP_BREAKPOINT_PX = 1024;
 

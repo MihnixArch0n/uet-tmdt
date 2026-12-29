@@ -106,8 +106,6 @@ export interface MapStoreState {
   // Site Selection & AI Consultant
   isSiteSelectionActive: boolean;
   setSiteSelectionActive: (active: boolean) => void;
-  siteRadiusKm: number;
-  setSiteRadiusKm: (radiusKm: number) => void;
   siteAnalysisResult: SiteAnalysisSummary | null;
   setSiteAnalysisResult: (result: SiteAnalysisSummary | null) => void;
   isAiModalOpen: boolean;
@@ -320,8 +318,6 @@ export const useMapStore = create<MapStoreState>((set) => ({
   // Site Selection & AI Consultant
   isSiteSelectionActive: false,
   setSiteSelectionActive: (isSiteSelectionActive) => set({ isSiteSelectionActive }),
-  siteRadiusKm: 3,
-  setSiteRadiusKm: (siteRadiusKm) => set({ siteRadiusKm }),
   siteAnalysisResult: null,
   setSiteAnalysisResult: (siteAnalysisResult) => set({ siteAnalysisResult }),
   isAiModalOpen: false,

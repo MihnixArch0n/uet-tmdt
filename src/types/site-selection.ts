@@ -180,7 +180,7 @@ export const SITE_WEIGHT_PRESETS: Record<
     population: 0.35,
     businessDensity: 0.30,
     logistics: 0.20,
-    competition: 0.20,
+    competition: 0.15,
   },
   last_mile_logistics: {
     population: 0.30,
