@@ -8,10 +8,11 @@ import {
   loadWardDemographics,
 } from '@/lib/marketData';
 import { useMapStore } from '@/store/useMapStore';
-import type {
-  WardBoundaryCollection,
-  WardDemographicMetric,
-  WardUnitType,
+import {
+  DEFAULT_MARKET_FILTERS,
+  type WardBoundaryCollection,
+  type WardDemographicMetric,
+  type WardUnitType,
 } from '@/types/market';
 import {
   isMapAlive,
@@ -88,7 +89,10 @@ function buildWardLineWidthExpr(selectedCode: string): wemapgl.ExpressionSpecifi
 export function WardBoundaryLayer() {
   const { map, isLoaded, styleVersion } = useWeMapContext();
   const theme = useMapStore((s) => s.theme);
-  const filters = useMapStore((s) => s.filters);
+  const wardCode = useMapStore((s) => s.filters.wardCode);
+  const minPopulation = useMapStore((s) => s.filters.minPopulation);
+  const minDensity = useMapStore((s) => s.filters.minDensity);
+  const searchQuery = useMapStore((s) => s.filters.searchQuery);
   const selectedEntity = useMapStore((s) => s.selectedEntity);
   const showWardPopulation = useMapStore((s) => s.layers.wardPopulation);
   const setSelectedEntity = useMapStore((s) => s.setSelectedEntity);
@@ -96,6 +100,7 @@ export function WardBoundaryLayer() {
 
   const [rawWards, setRawWards] = useState<WardBoundaryCollection | null>(null);
   const [demographics, setDemographics] = useState<WardDemographicMetric[]>([]);
+  const indexedWardsRef = useRef<WardBoundaryCollection | null>(null);
   const hoveredIdRef = useRef<string | number | null>(null);
 
   useEffect(() => {
@@ -113,16 +118,22 @@ export function WardBoundaryLayer() {
   }, []);
 
   const hasActiveFilter = Boolean(
-    filters.wardCode ||
-      filters.minPopulation !== null ||
-      filters.minDensity !== null ||
-      filters.searchQuery.trim(),
+    wardCode ||
+      minPopulation !== null ||
+      minDensity !== null ||
+      searchQuery.trim(),
   );
 
   const matchingCodes = useMemo(() => {
     if (!rawWards) return new Set<string>();
-    return getMatchingWardCodes(rawWards, demographics, filters);
-  }, [rawWards, demographics, filters]);
+    return getMatchingWardCodes(rawWards, demographics, {
+      ...DEFAULT_MARKET_FILTERS,
+      wardCode,
+      minPopulation,
+      minDensity,
+      searchQuery,
+    });
+  }, [rawWards, demographics, wardCode, minPopulation, minDensity, searchQuery]);
 
   const indexedWards = useMemo<WardBoundaryCollection | null>(() => {
     if (!rawWards) return null;
@@ -142,10 +153,33 @@ export function WardBoundaryLayer() {
     };
   }, [rawWards, hasActiveFilter, matchingCodes]);
 
+  const hasIndexedWards = indexedWards !== null;
+
+  useEffect(() => {
+    indexedWardsRef.current = indexedWards;
+  }, [indexedWards]);
+
   useEffect(() => {
     if (!rawWards) return;
     setLayerCount('wardBoundaries', matchingCodes.size);
   }, [rawWards, matchingCodes, setLayerCount]);
+
+  useEffect(() => {
+    if (!map || !isLoaded || !isMapAlive(map) || !indexedWards) return;
+    try {
+      const geoData = indexedWards as unknown as GeoJSON.FeatureCollection;
+      const source = map.getSource(SOURCE_ID) as wemapgl.GeoJSONSource | undefined;
+      if (source && typeof source.setData === 'function') {
+        source.setData(geoData);
+      }
+      const labelSource = map.getSource(LABEL_SOURCE_ID) as wemapgl.GeoJSONSource | undefined;
+      if (labelSource && typeof labelSource.setData === 'function') {
+        labelSource.setData(geoData);
+      }
+    } catch {
+      // Ignore transient errors during style transitions
+    }
+  }, [map, isLoaded, styleVersion, indexedWards]);
 
   const selectedWardCode =
     selectedEntity?.type === 'ward'
@@ -194,12 +228,13 @@ export function WardBoundaryLayer() {
 
   useWeMapStyleEffect(
     (map: wemapgl.Map) => {
-      if (!indexedWards) return;
+      const initialWards = indexedWardsRef.current;
+      if (!initialWards) return;
 
-      safeSetGeoJsonData(map, SOURCE_ID, indexedWards);
+      safeSetGeoJsonData(map, SOURCE_ID, initialWards);
       // Keep symbol labels on a dedicated source so feature-state hover updates on
       // SOURCE_ID never invalidate SymbolBucket paint state in wemap-gl-js.
-      safeSetGeoJsonData(map, LABEL_SOURCE_ID, indexedWards);
+      safeSetGeoJsonData(map, LABEL_SOURCE_ID, initialWards);
 
       const state = useMapStore.getState();
       const initialTheme = state.theme;
@@ -289,6 +324,10 @@ export function WardBoundaryLayer() {
       };
 
       const onMouseMove = (e: wemapgl.MapMouseEvent & { features?: wemapgl.GeoJSONFeature[] }) => {
+        if (useMapStore.getState().layers.wardPopulation) {
+          if (hoveredIdRef.current !== null) clearHover();
+          return;
+        }
         const feature = e.features?.[0];
         if (!feature || feature.id === undefined) return;
         const siteMode = useMapStore.getState().isSiteSelectionActive;
@@ -306,10 +345,11 @@ export function WardBoundaryLayer() {
       };
 
       const onMouseLeave = () => {
+        clearHover();
+        if (useMapStore.getState().layers.wardPopulation) return;
         map.getCanvas().style.cursor = useMapStore.getState().isSiteSelectionActive
           ? 'crosshair'
           : '';
-        clearHover();
       };
 
       const onClick = (e: wemapgl.MapMouseEvent & { features?: wemapgl.GeoJSONFeature[] }) => {
@@ -370,7 +410,7 @@ export function WardBoundaryLayer() {
         safeRemoveSource(map, SOURCE_ID);
       };
     },
-    [indexedWards, setSelectedEntity],
+    [hasIndexedWards, setSelectedEntity],
   );
 
   return null;

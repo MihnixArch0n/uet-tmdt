@@ -9,7 +9,12 @@ import {
 import { filterPois, loadPois } from '@/lib/marketData';
 import { escapeHtml } from '@/lib/wemap/config';
 import { useMapStore } from '@/store/useMapStore';
-import type { PoiCategory, PoiCollection, PoiProperties } from '@/types/market';
+import {
+  DEFAULT_MARKET_FILTERS,
+  type PoiCategory,
+  type PoiCollection,
+  type PoiProperties,
+} from '@/types/market';
 import {
   isMapAlive,
   resolveMapTextFont,
@@ -25,6 +30,10 @@ const SOURCE_ID = 'pois-source';
 const CLUSTER_LAYER_ID = 'poi-clusters';
 const CLUSTER_COUNT_LAYER_ID = 'poi-cluster-count';
 const POINT_LAYER_ID = 'poi-unclustered-circle';
+const HIGHER_PRIORITY_COMPANY_LAYERS = [
+  'company-clusters',
+  'company-unclustered-circle',
+];
 
 const POI_COLOR_MATCH_EXPR: wemapgl.ExpressionSpecification = [
   'match',
@@ -64,13 +73,16 @@ function buildPoiStrokeWidthExpr(selectedId: string): wemapgl.ExpressionSpecific
 
 export function PoiLayer() {
   const { map, isLoaded, styleVersion } = useWeMapContext();
-  const filters = useMapStore((s) => s.filters);
+  const wardCode = useMapStore((s) => s.filters.wardCode);
+  const poiCategories = useMapStore((s) => s.filters.poiCategories);
+  const searchQuery = useMapStore((s) => s.filters.searchQuery);
   const selectedEntity = useMapStore((s) => s.selectedEntity);
   const isSiteSelectionActive = useMapStore((s) => s.isSiteSelectionActive);
   const setSelectedEntity = useMapStore((s) => s.setSelectedEntity);
   const setLayerCount = useMapStore((s) => s.setLayerCount);
 
   const [rawPois, setRawPois] = useState<PoiCollection | null>(null);
+  const filteredPoisRef = useRef<PoiCollection | null>(null);
   const popupRef = useRef<wemapgl.Popup | null>(null);
 
   useEffect(() => {
@@ -95,13 +107,36 @@ export function PoiLayer() {
 
   const filteredPois = useMemo<PoiCollection | null>(() => {
     if (!rawPois) return null;
-    return filterPois(rawPois, filters);
-  }, [rawPois, filters]);
+    return filterPois(rawPois, {
+      ...DEFAULT_MARKET_FILTERS,
+      wardCode,
+      poiCategories,
+      searchQuery,
+    });
+  }, [rawPois, wardCode, poiCategories, searchQuery]);
+
+  const hasFilteredPois = filteredPois !== null;
+
+  useEffect(() => {
+    filteredPoisRef.current = filteredPois;
+  }, [filteredPois]);
 
   useEffect(() => {
     if (!filteredPois) return;
     setLayerCount('pois', filteredPois.features.length);
   }, [filteredPois, setLayerCount]);
+
+  useEffect(() => {
+    if (!map || !isLoaded || !isMapAlive(map) || !filteredPois) return;
+    try {
+      const source = map.getSource(SOURCE_ID) as wemapgl.GeoJSONSource | undefined;
+      if (source && typeof source.setData === 'function') {
+        source.setData(filteredPois as unknown as GeoJSON.FeatureCollection);
+      }
+    } catch {
+      // Ignore transient errors during style transitions
+    }
+  }, [map, isLoaded, styleVersion, filteredPois]);
 
   const selectedPoiId = selectedEntity?.type === 'poi' ? selectedEntity.id : '';
 
@@ -123,13 +158,14 @@ export function PoiLayer() {
 
   useWeMapStyleEffect(
     (map: wemapgl.Map) => {
-      if (!filteredPois) return;
+      const initialPois = filteredPoisRef.current;
+      if (!initialPois) return;
 
       const initialSelected = useMapStore.getState().selectedEntity;
       const initialSelectedPoiId =
         initialSelected?.type === 'poi' ? initialSelected.id : '';
 
-      safeSetGeoJsonData(map, SOURCE_ID, filteredPois, {
+      safeSetGeoJsonData(map, SOURCE_ID, initialPois, {
         cluster: true,
         clusterMaxZoom: 14,
         clusterRadius: 48,
@@ -203,10 +239,21 @@ export function PoiLayer() {
         }
       };
 
+      const hasCompanyHit = (point: wemapgl.PointLike): boolean => {
+        const companyLayers = HIGHER_PRIORITY_COMPANY_LAYERS.filter((id) =>
+          Boolean(map.getLayer(id)),
+        );
+        return (
+          companyLayers.length > 0 &&
+          map.queryRenderedFeatures(point, { layers: companyLayers }).length > 0
+        );
+      };
+
       const onClusterClick = async (
         e: wemapgl.MapMouseEvent & { features?: wemapgl.GeoJSONFeature[] },
       ) => {
         if (useMapStore.getState().isSiteSelectionActive) return;
+        if (hasCompanyHit(e.point)) return;
         const feature = e.features?.[0];
         if (!feature || feature.geometry.type !== 'Point') return;
         const clusterId = feature.properties?.cluster_id as number | undefined;
@@ -231,6 +278,7 @@ export function PoiLayer() {
         e: wemapgl.MapMouseEvent & { features?: wemapgl.GeoJSONFeature[] },
       ) => {
         if (useMapStore.getState().isSiteSelectionActive) return;
+        if (hasCompanyHit(e.point)) return;
         const feature = e.features?.[0];
         if (!feature || feature.geometry.type !== 'Point') return;
 
@@ -272,6 +320,10 @@ export function PoiLayer() {
         if (useMapStore.getState().isSiteSelectionActive) {
           removePopup();
           map.getCanvas().style.cursor = 'crosshair';
+          return;
+        }
+        if (hasCompanyHit(e.point)) {
+          removePopup();
           return;
         }
         const feature = e.features?.[0];
@@ -338,14 +390,14 @@ export function PoiLayer() {
           : '';
       };
 
-      const onClusterEnter = () => {
-        if (!useMapStore.getState().isSiteSelectionActive) {
+      const onClusterEnter = (e: wemapgl.MapMouseEvent) => {
+        if (!useMapStore.getState().isSiteSelectionActive && !hasCompanyHit(e.point)) {
           map.getCanvas().style.cursor = 'pointer';
         }
       };
 
-      const onClusterLeave = () => {
-        if (!useMapStore.getState().isSiteSelectionActive) {
+      const onClusterLeave = (e: wemapgl.MapMouseEvent) => {
+        if (!useMapStore.getState().isSiteSelectionActive && !hasCompanyHit(e.point)) {
           map.getCanvas().style.cursor = '';
         }
       };
@@ -378,7 +430,7 @@ export function PoiLayer() {
         safeRemoveSource(map, SOURCE_ID);
       };
     },
-    [filteredPois, setSelectedEntity],
+    [hasFilteredPois, setSelectedEntity],
   );
 
   return null;

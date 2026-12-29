@@ -10,13 +10,14 @@ import {
 } from '@/lib/marketData';
 import { escapeHtml } from '@/lib/wemap/config';
 import { useMapStore } from '@/store/useMapStore';
-import type {
-  GeoJsonFeatureCollection,
-  GeoJsonMultiPolygon,
-  GeoJsonPolygon,
-  WardBoundaryCollection,
-  WardDemographicMetric,
-  WardUnitType,
+import {
+  DEFAULT_MARKET_FILTERS,
+  type GeoJsonFeatureCollection,
+  type GeoJsonMultiPolygon,
+  type GeoJsonPolygon,
+  type WardBoundaryCollection,
+  type WardDemographicMetric,
+  type WardUnitType,
 } from '@/types/market';
 import {
   isMapAlive,
@@ -119,7 +120,10 @@ export function WardPopulationLayer() {
   const { map, isLoaded, styleVersion } = useWeMapContext();
   const renderMode = useMapStore((s) => s.populationRenderMode);
   const metricMode = useMapStore((s) => s.populationMetricMode);
-  const filters = useMapStore((s) => s.filters);
+  const wardCode = useMapStore((s) => s.filters.wardCode);
+  const minPopulation = useMapStore((s) => s.filters.minPopulation);
+  const minDensity = useMapStore((s) => s.filters.minDensity);
+  const searchQuery = useMapStore((s) => s.filters.searchQuery);
   const theme = useMapStore((s) => s.theme);
   const selectedEntity = useMapStore((s) => s.selectedEntity);
   const isSiteSelectionActive = useMapStore((s) => s.isSiteSelectionActive);
@@ -128,6 +132,7 @@ export function WardPopulationLayer() {
 
   const [wards, setWards] = useState<WardBoundaryCollection | null>(null);
   const [demographics, setDemographics] = useState<WardDemographicMetric[]>([]);
+  const joinedGeoJsonRef = useRef<JoinedWardCollection | null>(null);
   const hoveredIdRef = useRef<string | number | null>(null);
   const popupRef = useRef<wemapgl.Popup | null>(null);
 
@@ -157,8 +162,14 @@ export function WardPopulationLayer() {
 
   const matchingCodes = useMemo(() => {
     if (!wards) return new Set<string>();
-    return getMatchingWardCodes(wards, demographics, filters);
-  }, [wards, demographics, filters]);
+    return getMatchingWardCodes(wards, demographics, {
+      ...DEFAULT_MARKET_FILTERS,
+      wardCode,
+      minPopulation,
+      minDensity,
+      searchQuery,
+    });
+  }, [wards, demographics, wardCode, minPopulation, minDensity, searchQuery]);
 
   const joinedGeoJson = useMemo<JoinedWardCollection | null>(() => {
     if (!wards) return null;
@@ -203,10 +214,28 @@ export function WardPopulationLayer() {
     return { type: 'FeatureCollection', features };
   }, [wards, demoIndex, matchingCodes]);
 
+  const hasJoinedGeoJson = joinedGeoJson !== null;
+
+  useEffect(() => {
+    joinedGeoJsonRef.current = joinedGeoJson;
+  }, [joinedGeoJson]);
+
   useEffect(() => {
     if (!wards) return;
     setLayerCount('wardPopulation', matchingCodes.size);
   }, [wards, matchingCodes, setLayerCount]);
+
+  useEffect(() => {
+    if (!map || !isLoaded || !isMapAlive(map) || !joinedGeoJson) return;
+    try {
+      const source = map.getSource(WARD_POPULATION_SOURCE_ID) as wemapgl.GeoJSONSource | undefined;
+      if (source && typeof source.setData === 'function') {
+        source.setData(joinedGeoJson as unknown as GeoJSON.FeatureCollection);
+      }
+    } catch {
+      // Ignore transient errors during style transitions
+    }
+  }, [map, isLoaded, styleVersion, joinedGeoJson]);
 
   const selectedWardCode =
     selectedEntity?.type === 'ward'
@@ -223,6 +252,11 @@ export function WardPopulationLayer() {
       if (map.getLayer(WARD_POPULATION_FILL_ID)) {
         map.setPaintProperty(
           WARD_POPULATION_FILL_ID,
+          'fill-color',
+          metricMode === 'density' ? DENSITY_COLOR_EXPR : POPULATION_COLOR_EXPR,
+        );
+        map.setPaintProperty(
+          WARD_POPULATION_FILL_ID,
           'fill-opacity',
           buildPopulationFillOpacityExpr(selectedWardCode),
         );
@@ -232,6 +266,11 @@ export function WardPopulationLayer() {
           WARD_POPULATION_EXTRUSION_ID,
           'fill-extrusion-color',
           getPopulationExtrusionColorExpr(metricMode, theme),
+        );
+        map.setPaintProperty(
+          WARD_POPULATION_EXTRUSION_ID,
+          'fill-extrusion-height',
+          metricMode === 'density' ? DENSITY_HEIGHT_EXPR : POPULATION_HEIGHT_EXPR,
         );
       }
       if (map.getLayer(WARD_POPULATION_OUTLINE_ID)) {
@@ -253,12 +292,14 @@ export function WardPopulationLayer() {
 
   useWeMapStyleEffect(
     (map: wemapgl.Map) => {
-      if (!joinedGeoJson) return;
+      const initialGeoJson = joinedGeoJsonRef.current;
+      if (!initialGeoJson) return;
 
-      safeSetGeoJsonData(map, WARD_POPULATION_SOURCE_ID, joinedGeoJson);
+      safeSetGeoJsonData(map, WARD_POPULATION_SOURCE_ID, initialGeoJson);
 
       const state = useMapStore.getState();
       const initialTheme = state.theme;
+      const initialMetricMode = state.populationMetricMode;
       const initialSelectedWardCode =
         state.selectedEntity?.type === 'ward'
           ? state.selectedEntity.code
@@ -269,9 +310,9 @@ export function WardPopulationLayer() {
           : '';
 
       const activeColorExpr =
-        metricMode === 'density' ? DENSITY_COLOR_EXPR : POPULATION_COLOR_EXPR;
+        initialMetricMode === 'density' ? DENSITY_COLOR_EXPR : POPULATION_COLOR_EXPR;
       const activeHeightExpr =
-        metricMode === 'density' ? DENSITY_HEIGHT_EXPR : POPULATION_HEIGHT_EXPR;
+        initialMetricMode === 'density' ? DENSITY_HEIGHT_EXPR : POPULATION_HEIGHT_EXPR;
       const activeLayerId =
         renderMode === '3d' ? WARD_POPULATION_EXTRUSION_ID : WARD_POPULATION_FILL_ID;
       const inactiveLayerId =
@@ -295,7 +336,10 @@ export function WardPopulationLayer() {
           type: 'fill-extrusion',
           source: WARD_POPULATION_SOURCE_ID,
           paint: {
-            'fill-extrusion-color': getPopulationExtrusionColorExpr(metricMode, initialTheme),
+            'fill-extrusion-color': getPopulationExtrusionColorExpr(
+              initialMetricMode,
+              initialTheme,
+            ),
             'fill-extrusion-height': activeHeightExpr,
             'fill-extrusion-base': 0,
             'fill-extrusion-opacity': 0.86,
@@ -343,7 +387,7 @@ export function WardPopulationLayer() {
           topLayers.length > 0 &&
           map.queryRenderedFeatures(e.point, { layers: topLayers }).length > 0
         ) {
-          removePopup();
+          clearHover();
           return;
         }
 
@@ -487,12 +531,7 @@ export function WardPopulationLayer() {
         safeRemoveSource(map, WARD_POPULATION_SOURCE_ID);
       };
     },
-    [
-      joinedGeoJson,
-      renderMode,
-      metricMode,
-      setSelectedEntity,
-    ],
+    [hasJoinedGeoJson, renderMode, setSelectedEntity],
   );
 
   return null;

@@ -6,7 +6,12 @@ import { getRoadClassLabel, ROAD_CLASS_COLORS } from '@/lib/i18n/categoryTransla
 import { filterRoads, loadRoads } from '@/lib/marketData';
 import { escapeHtml } from '@/lib/wemap/config';
 import { useMapStore } from '@/store/useMapStore';
-import type { RoadClass, RoadCollection, RoadProperties } from '@/types/market';
+import {
+  DEFAULT_MARKET_FILTERS,
+  type RoadClass,
+  type RoadCollection,
+  type RoadProperties,
+} from '@/types/market';
 import {
   isMapAlive,
   resolveMapTextFont,
@@ -130,7 +135,9 @@ function buildArterialWidthExpr(selectedId: string): wemapgl.ExpressionSpecifica
 
 export function RoadNetworkLayer() {
   const { map, isLoaded, styleVersion } = useWeMapContext();
-  const filters = useMapStore((s) => s.filters);
+  const wardCode = useMapStore((s) => s.filters.wardCode);
+  const roadClasses = useMapStore((s) => s.filters.roadClasses);
+  const searchQuery = useMapStore((s) => s.filters.searchQuery);
   const theme = useMapStore((s) => s.theme);
   const selectedEntity = useMapStore((s) => s.selectedEntity);
   const isSiteSelectionActive = useMapStore((s) => s.isSiteSelectionActive);
@@ -139,6 +146,7 @@ export function RoadNetworkLayer() {
 
   const [rawRoads, setRawRoads] = useState<RoadCollection | null>(null);
   const rawRoadsRef = useRef<RoadCollection | null>(null);
+  const filteredRoadsRef = useRef<RoadCollection | null>(null);
   const popupRef = useRef<wemapgl.Popup | null>(null);
 
   useEffect(() => {
@@ -167,13 +175,36 @@ export function RoadNetworkLayer() {
 
   const filteredRoads = useMemo<RoadCollection | null>(() => {
     if (!rawRoads) return null;
-    return filterRoads(rawRoads, filters);
-  }, [rawRoads, filters]);
+    return filterRoads(rawRoads, {
+      ...DEFAULT_MARKET_FILTERS,
+      wardCode,
+      roadClasses,
+      searchQuery,
+    });
+  }, [rawRoads, wardCode, roadClasses, searchQuery]);
+
+  const hasFilteredRoads = filteredRoads !== null;
+
+  useEffect(() => {
+    filteredRoadsRef.current = filteredRoads;
+  }, [filteredRoads]);
 
   useEffect(() => {
     if (!filteredRoads) return;
     setLayerCount('roads', filteredRoads.features.length);
   }, [filteredRoads, setLayerCount]);
+
+  useEffect(() => {
+    if (!map || !isLoaded || !isMapAlive(map) || !filteredRoads) return;
+    try {
+      const source = map.getSource(SOURCE_ID) as wemapgl.GeoJSONSource | undefined;
+      if (source && typeof source.setData === 'function') {
+        source.setData(filteredRoads as unknown as GeoJSON.FeatureCollection);
+      }
+    } catch {
+      // Ignore transient errors during style transitions
+    }
+  }, [map, isLoaded, styleVersion, filteredRoads]);
 
   const selectedRoadId = selectedEntity?.type === 'road' ? selectedEntity.id : '';
 
@@ -222,9 +253,10 @@ export function RoadNetworkLayer() {
 
   useWeMapStyleEffect(
     (map: wemapgl.Map) => {
-      if (!filteredRoads) return;
+      const initialRoads = filteredRoadsRef.current;
+      if (!initialRoads) return;
 
-      safeSetGeoJsonData(map, SOURCE_ID, filteredRoads);
+      safeSetGeoJsonData(map, SOURCE_ID, initialRoads);
 
       const initialTheme = useMapStore.getState().theme;
       const initialSelected = useMapStore.getState().selectedEntity;
@@ -338,35 +370,54 @@ export function RoadNetworkLayer() {
         }
       };
 
-      const onMouseMove = (e: wemapgl.MapMouseEvent & { features?: wemapgl.GeoJSONFeature[] }) => {
-        const pointLayers = HIGHER_PRIORITY_POINT_LAYERS.filter((id) => Boolean(map.getLayer(id)));
-        if (
-          pointLayers.length > 0 &&
-          map.queryRenderedFeatures(e.point, { layers: pointLayers }).length > 0
-        ) {
-          removePopup();
-          return;
-        }
+      const makeOnMouseMove = (layerId: string) => {
+        const higherRoadLayers =
+          layerId === ALLEY_LAYER_ID
+            ? [ARTERIAL_LAYER_ID, STREET_LAYER_ID]
+            : layerId === STREET_LAYER_ID
+              ? [ARTERIAL_LAYER_ID]
+              : [];
 
-        const feature = e.features?.[0];
-        const props = feature?.properties as unknown as Partial<RoadProperties> | undefined;
-        if (!props?.id || !props?.name) return;
+        return (e: wemapgl.MapMouseEvent & { features?: wemapgl.GeoJSONFeature[] }) => {
+          const pointLayers = HIGHER_PRIORITY_POINT_LAYERS.filter((id) =>
+            Boolean(map.getLayer(id)),
+          );
+          if (
+            pointLayers.length > 0 &&
+            map.queryRenderedFeatures(e.point, { layers: pointLayers }).length > 0
+          ) {
+            removePopup();
+            return;
+          }
 
-        const siteMode = useMapStore.getState().isSiteSelectionActive;
-        map.getCanvas().style.cursor = siteMode ? 'crosshair' : 'pointer';
-        if (siteMode) {
-          removePopup();
-          return;
-        }
+          // Yield hover popup to higher road classes at intersections
+          const activeHigherRoads = higherRoadLayers.filter((id) => Boolean(map.getLayer(id)));
+          if (
+            activeHigherRoads.length > 0 &&
+            map.queryRenderedFeatures(e.point, { layers: activeHigherRoads }).length > 0
+          ) {
+            return;
+          }
 
-        const lang = useMapStore.getState().language;
-        const rc = (props.roadClass ?? 'street') as RoadClass;
-        const classLabel = getRoadClassLabel(rc, lang);
-        const classColor = ROAD_CLASS_COLORS[rc] ?? '#64748b';
-        const lenLabel = lang === 'vi' ? 'Chiều dài' : 'Length';
-        const lanesLabel = lang === 'vi' ? 'Số làn' : 'Lanes';
+          const feature = e.features?.[0];
+          const props = feature?.properties as unknown as Partial<RoadProperties> | undefined;
+          if (!props?.id || !props?.name) return;
 
-        const html = `
+          const siteMode = useMapStore.getState().isSiteSelectionActive;
+          map.getCanvas().style.cursor = siteMode ? 'crosshair' : 'pointer';
+          if (siteMode) {
+            removePopup();
+            return;
+          }
+
+          const lang = useMapStore.getState().language;
+          const rc = (props.roadClass ?? 'street') as RoadClass;
+          const classLabel = getRoadClassLabel(rc, lang);
+          const classColor = ROAD_CLASS_COLORS[rc] ?? '#64748b';
+          const lenLabel = lang === 'vi' ? 'Chiều dài' : 'Length';
+          const lanesLabel = lang === 'vi' ? 'Số làn' : 'Lanes';
+
+          const html = `
           <div class="gis-popup-card">
             <div class="gis-popup-title">${escapeHtml(props.name)}</div>
             <div class="gis-popup-badges">
@@ -380,17 +431,18 @@ export function RoadNetworkLayer() {
           </div>
         `;
 
-        if (!isMapAlive(map)) return;
-        if (!popupRef.current) {
-          popupRef.current = new wemapgl.Popup({
-            closeButton: false,
-            closeOnClick: false,
-            className: 'gis-map-popup gis-map-popup-hover',
-            maxWidth: '240px',
-            offset: 10,
-          });
-        }
-        popupRef.current.setLngLat(e.lngLat).setHTML(html).addTo(map);
+          if (!isMapAlive(map)) return;
+          if (!popupRef.current) {
+            popupRef.current = new wemapgl.Popup({
+              closeButton: false,
+              closeOnClick: false,
+              className: 'gis-map-popup gis-map-popup-hover',
+              maxWidth: '240px',
+              offset: 10,
+            });
+          }
+          popupRef.current.setLngLat(e.lngLat).setHTML(html).addTo(map);
+        };
       };
 
       const onMouseLeave = () => {
@@ -400,7 +452,8 @@ export function RoadNetworkLayer() {
           : '';
       };
 
-      const onClick = (e: wemapgl.MapMouseEvent & { features?: wemapgl.GeoJSONFeature[] }) => {
+      // Single prioritized click handler: arterial > street > alley (never overwritten at intersections)
+      const onClick = (e: wemapgl.MapMouseEvent) => {
         if (useMapStore.getState().isSiteSelectionActive) return;
 
         // Yield to point layers (POI / Company) if overlapping
@@ -412,8 +465,18 @@ export function RoadNetworkLayer() {
           return;
         }
 
-        const feature = e.features?.[0];
-        const props = feature?.properties as unknown as Partial<RoadProperties> | undefined;
+        let topFeature: wemapgl.GeoJSONFeature | undefined;
+        for (const layerId of INTERACTIVE_ROAD_LAYERS) {
+          if (!map.getLayer(layerId)) continue;
+          const hits = map.queryRenderedFeatures(e.point, { layers: [layerId] });
+          if (hits.length > 0) {
+            topFeature = hits[0];
+            break;
+          }
+        }
+        if (!topFeature) return;
+
+        const props = topFeature.properties as unknown as Partial<RoadProperties> | undefined;
         if (!props?.id || !props?.name) return;
 
         const roadId = String(props.id);
@@ -447,20 +510,25 @@ export function RoadNetworkLayer() {
         });
       };
 
-      INTERACTIVE_ROAD_LAYERS.forEach((layerId) => {
-        map.on('mousemove', layerId, onMouseMove);
+      const mouseMoveHandlers = INTERACTIVE_ROAD_LAYERS.map((layerId) => ({
+        layerId,
+        handler: makeOnMouseMove(layerId),
+      }));
+
+      mouseMoveHandlers.forEach(({ layerId, handler }) => {
+        map.on('mousemove', layerId, handler);
         map.on('mouseleave', layerId, onMouseLeave);
-        map.on('click', layerId, onClick);
       });
+      map.on('click', onClick);
 
       return () => {
         removePopup();
         if (isMapAlive(map)) {
-          INTERACTIVE_ROAD_LAYERS.forEach((layerId) => {
-            map.off('mousemove', layerId, onMouseMove);
+          mouseMoveHandlers.forEach(({ layerId, handler }) => {
+            map.off('mousemove', layerId, handler);
             map.off('mouseleave', layerId, onMouseLeave);
-            map.off('click', layerId, onClick);
           });
+          map.off('click', onClick);
           map.getCanvas().style.cursor = useMapStore.getState().isSiteSelectionActive
             ? 'crosshair'
             : '';
@@ -473,7 +541,7 @@ export function RoadNetworkLayer() {
         safeRemoveSource(map, SOURCE_ID);
       };
     },
-    [filteredRoads, setSelectedEntity],
+    [hasFilteredRoads, setSelectedEntity],
   );
 
   return null;

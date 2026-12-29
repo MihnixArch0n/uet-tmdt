@@ -12,7 +12,6 @@ import type {
   WardBoundaryCollection,
   WardDemographicMetric,
 } from '@/types/market';
-import { findNearestPoiByCategory } from '@/lib/siteComparison';
 import {
   DEFAULT_SITE_WEIGHTS,
   MIN_POPULATION_THRESHOLD,
@@ -20,6 +19,7 @@ import {
   SITE_EVALUATION_RADIUS_KM,
   SITE_SCORING_BOUNDS,
   type ConcentricSiteAnalysisResult,
+  type NearestPoiMatch,
   type NormalizedSiteFactors,
   type RingBreakdown,
   type SiteWeights,
@@ -693,6 +693,10 @@ export function analyzeSiteBuffer(
   };
 
   const centerPt = turf.point(safeCenter);
+  let nearestLogistics: NearestPoiMatch | null = null;
+  let nearestLogisticsDistKm = Infinity;
+  let nearestCompetitor: NearestPoiMatch | null = null;
+  let nearestCompetitorDistKm = Infinity;
 
   if (hasValidCenter && effectivePois && Array.isArray(effectivePois.features)) {
     for (const feature of effectivePois.features) {
@@ -702,19 +706,49 @@ export function analyzeSiteBuffer(
       ) {
         continue;
       }
-      const distKm = turf.distance(
-        centerPt,
-        feature.geometry.coordinates as [number, number],
-        { units: 'kilometers' },
-      );
+      const cat = feature.properties?.category;
+      if (!cat) continue;
+      const isLogistics = LOGISTICS_CATEGORIES.has(cat);
+      const isCompetitor = COMPETITION_CATEGORIES.has(cat);
+      if (!isLogistics && !isCompetitor) continue;
+
+      const coords: [number, number] = [
+        feature.geometry.coordinates[0],
+        feature.geometry.coordinates[1],
+      ];
+      const distKm = haversineKm(safeCenter[0], safeCenter[1], coords[0], coords[1]);
+      if (!Number.isFinite(distKm)) continue;
+
+      if (isLogistics && distKm < nearestLogisticsDistKm) {
+        nearestLogisticsDistKm = distKm;
+        const address = feature.properties?.address?.trim();
+        nearestLogistics = {
+          id: feature.properties.id,
+          name: feature.properties.name,
+          category: 'logistics',
+          coordinates: coords,
+          distanceKm: Number(distKm.toFixed(3)),
+          ...(address ? { address } : {}),
+        };
+      } else if (isCompetitor && distKm < nearestCompetitorDistKm) {
+        nearestCompetitorDistKm = distKm;
+        const address = feature.properties?.address?.trim();
+        nearestCompetitor = {
+          id: feature.properties.id,
+          name: feature.properties.name,
+          category: 'retail',
+          coordinates: coords,
+          distanceKm: Number(distKm.toFixed(3)),
+          ...(address ? { address } : {}),
+        };
+      }
+
       const ring = assignPoiRing(distKm);
       if (ring === null) continue;
 
-      const cat = feature.properties?.category;
-      if (!cat) continue;
-      if (LOGISTICS_CATEGORIES.has(cat)) {
+      if (isLogistics) {
         ringCounts[ring].logistics += 1;
-      } else if (COMPETITION_CATEGORIES.has(cat)) {
+      } else if (isCompetitor) {
         ringCounts[ring].competitors += 1;
       }
     }
@@ -847,13 +881,6 @@ export function analyzeSiteBuffer(
     weights,
     isExclusionTriggered,
   );
-
-  const nearestLogistics = hasValidCenter
-    ? findNearestPoiByCategory(safeCenter, effectivePois, 'logistics')
-    : null;
-  const nearestCompetitor = hasValidCenter
-    ? findNearestPoiByCategory(safeCenter, effectivePois, 'retail')
-    : null;
 
   return {
     center: safeCenter,

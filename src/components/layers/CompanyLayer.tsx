@@ -10,12 +10,13 @@ import {
 import { filterCompanies, loadCompanies } from '@/lib/marketData';
 import { escapeHtml } from '@/lib/wemap/config';
 import { useMapStore } from '@/store/useMapStore';
-import type {
-  CompanyCollection,
-  CompanyEmployeeBand,
-  CompanyIndustry,
-  CompanyProperties,
-  GeocodePrecision,
+import {
+  DEFAULT_MARKET_FILTERS,
+  type CompanyCollection,
+  type CompanyEmployeeBand,
+  type CompanyIndustry,
+  type CompanyProperties,
+  type GeocodePrecision,
 } from '@/types/market';
 
 import {
@@ -89,13 +90,16 @@ function buildCompanyStrokeWidthExpr(selectedId: string): wemapgl.ExpressionSpec
 
 export function CompanyLayer() {
   const { map, isLoaded, styleVersion } = useWeMapContext();
-  const filters = useMapStore((s) => s.filters);
+  const wardCode = useMapStore((s) => s.filters.wardCode);
+  const companyIndustries = useMapStore((s) => s.filters.companyIndustries);
+  const searchQuery = useMapStore((s) => s.filters.searchQuery);
   const selectedEntity = useMapStore((s) => s.selectedEntity);
   const isSiteSelectionActive = useMapStore((s) => s.isSiteSelectionActive);
   const setSelectedEntity = useMapStore((s) => s.setSelectedEntity);
   const setLayerCount = useMapStore((s) => s.setLayerCount);
 
   const [rawCompanies, setRawCompanies] = useState<CompanyCollection | null>(null);
+  const filteredCompaniesRef = useRef<CompanyCollection | null>(null);
   const popupRef = useRef<wemapgl.Popup | null>(null);
 
   useEffect(() => {
@@ -120,13 +124,36 @@ export function CompanyLayer() {
 
   const filteredCompanies = useMemo<CompanyCollection | null>(() => {
     if (!rawCompanies) return null;
-    return filterCompanies(rawCompanies, filters);
-  }, [rawCompanies, filters]);
+    return filterCompanies(rawCompanies, {
+      ...DEFAULT_MARKET_FILTERS,
+      wardCode,
+      companyIndustries,
+      searchQuery,
+    });
+  }, [rawCompanies, wardCode, companyIndustries, searchQuery]);
+
+  const hasFilteredCompanies = filteredCompanies !== null;
+
+  useEffect(() => {
+    filteredCompaniesRef.current = filteredCompanies;
+  }, [filteredCompanies]);
 
   useEffect(() => {
     if (!filteredCompanies) return;
     setLayerCount('companies', filteredCompanies.features.length);
   }, [filteredCompanies, setLayerCount]);
+
+  useEffect(() => {
+    if (!map || !isLoaded || !isMapAlive(map) || !filteredCompanies) return;
+    try {
+      const source = map.getSource(SOURCE_ID) as wemapgl.GeoJSONSource | undefined;
+      if (source && typeof source.setData === 'function') {
+        source.setData(filteredCompanies as unknown as GeoJSON.FeatureCollection);
+      }
+    } catch {
+      // Ignore transient errors during style transitions
+    }
+  }, [map, isLoaded, styleVersion, filteredCompanies]);
 
   const selectedCompanyId = selectedEntity?.type === 'company' ? selectedEntity.id : '';
 
@@ -152,13 +179,14 @@ export function CompanyLayer() {
 
   useWeMapStyleEffect(
     (map: wemapgl.Map) => {
-      if (!filteredCompanies) return;
+      const initialCompanies = filteredCompaniesRef.current;
+      if (!initialCompanies) return;
 
       const initialSelected = useMapStore.getState().selectedEntity;
       const initialSelectedCompanyId =
         initialSelected?.type === 'company' ? initialSelected.id : '';
 
-      safeSetGeoJsonData(map, SOURCE_ID, filteredCompanies, {
+      safeSetGeoJsonData(map, SOURCE_ID, initialCompanies, {
         cluster: true,
         clusterMaxZoom: 14,
         clusterRadius: 46,
@@ -454,7 +482,7 @@ export function CompanyLayer() {
         safeRemoveSource(map, SOURCE_ID);
       };
     },
-    [filteredCompanies, setSelectedEntity],
+    [hasFilteredCompanies, setSelectedEntity],
   );
 
   return null;
