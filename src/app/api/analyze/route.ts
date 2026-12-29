@@ -355,7 +355,11 @@ export async function handleAnalyzePost(
       });
     }
 
-    const guardrailDecision = classifyConsultantConversation(messages);
+    const sanitizedMessages = stripGuardrailTurns(messages);
+    const messagesForGuardrail =
+      sanitizedMessages.length > 0 ? sanitizedMessages : messages;
+    const guardrailDecision =
+      classifyConsultantConversation(messagesForGuardrail);
     if (!guardrailDecision.allowed) {
       return buildGuardrailStreamResponse({
         reason: guardrailDecision.reason,
@@ -376,7 +380,7 @@ export async function handleAnalyzePost(
       regionContext,
       siteEvaluation,
       comparisonSites: comparisonSites ?? null,
-      messages,
+      messages: messagesForGuardrail,
       abortSignal: req.signal,
     });
 
@@ -434,7 +438,11 @@ export async function handleAnalyzePost(
     });
   }
 
-  const liveGuardrailDecision = classifyConsultantConversation(messages);
+  const sanitizedMessages = stripGuardrailTurns(messages);
+  const messagesForGuardrail =
+    sanitizedMessages.length > 0 ? sanitizedMessages : messages;
+  const liveGuardrailDecision =
+    classifyConsultantConversation(messagesForGuardrail);
   if (!liveGuardrailDecision.allowed) {
     return buildGuardrailStreamResponse({
       reason: liveGuardrailDecision.reason,
@@ -524,9 +532,7 @@ export async function handleAnalyzePost(
       comparisonSites: comparisonSites ?? null,
     });
 
-    const sanitized = stripGuardrailTurns(messages);
-    const messagesForModel =
-      sanitized.length > 0 ? sanitized : [messages[messages.length - 1]];
+    const messagesForModel = messagesForGuardrail;
     const modelMessages = await convertToModelMessages(messagesForModel);
 
     const probeResult = await probeAndLockModelStream({

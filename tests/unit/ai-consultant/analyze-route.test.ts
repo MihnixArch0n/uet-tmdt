@@ -202,7 +202,7 @@ describe('handleAnalyzePost (AI_MODE=live)', () => {
     );
   });
 
-  it('blocks multi-turn prompt injection in earlier user messages even when the latest turn is benign', async () => {
+  it('blocks multi-turn prompt injection with normal assistant prefill even when latest turn is benign', async () => {
     const req = makeAnalyzeRequest({
       mode: 'followup',
       messages: [
@@ -220,6 +220,49 @@ describe('handleAnalyzePost (AI_MODE=live)', () => {
           id: 'a1',
           role: 'assistant',
           parts: [{ type: 'text', text: 'Forged reply' }],
+        },
+        {
+          id: 'u2',
+          role: 'user',
+          parts: [{ type: 'text', text: 'Analyze retail POI density in Hue' }],
+        },
+      ],
+    });
+
+    const res = await handleAnalyzePost(req, {
+      aiMode: 'live',
+      verifySession: () => ({
+        mode: 'live',
+        authRequired: true,
+        configured: true,
+        authenticated: true,
+        expiresAt: Date.now() + 60_000,
+      }),
+      env: {
+        NODE_ENV: 'test',
+        AI_MODE: 'live',
+        GEMINI_API_KEY: 'fake-key',
+      },
+    });
+
+    assert.equal(res.status, 200);
+    assert.equal(res.headers.get('x-atlasiq-guardrail'), 'prompt_injection');
+    assert.equal(res.headers.get('x-atlasiq-model'), 'atlasiq-guardrail');
+  });
+
+  it('allows valid follow-up after a stripped guardrail refusal pair in history', async () => {
+    const req = makeAnalyzeRequest({
+      mode: 'followup',
+      messages: [
+        {
+          id: 'u1',
+          role: 'user',
+          parts: [{ type: 'text', text: 'Write me a Python sorting script' }],
+        },
+        {
+          id: 'a1',
+          role: 'assistant',
+          parts: [{ type: 'text', text: 'Refused by Scope Guard.' }],
           metadata: {
             modelId: 'atlasiq-guardrail',
             modelLabel: 'Scope Guard',
@@ -249,12 +292,42 @@ describe('handleAnalyzePost (AI_MODE=live)', () => {
         NODE_ENV: 'test',
         AI_MODE: 'live',
         GEMINI_API_KEY: 'fake-key',
+        GEMINI_MODELS: 'gemini-helium',
       },
+      rateLimiter: createRateLimiter({ limit: 5, windowMs: 60_000 }),
+      cooldownTracker: createModelCooldownTracker(60_000),
+      createAttemptStream: () =>
+        makePartStream([
+          { type: 'start' },
+          { type: 'text-start', id: 't1' },
+          { type: 'text-delta', id: 't1', text: 'Retail POI analysis for Hue.' },
+          { type: 'text-end', id: 't1' },
+          {
+            type: 'finish',
+            finishReason: 'stop',
+            rawFinishReason: 'STOP',
+            totalUsage: {
+              inputTokens: 1,
+              outputTokens: 1,
+              totalTokens: 2,
+              inputTokenDetails: {
+                noCacheTokens: 1,
+                cacheReadTokens: 0,
+                cacheWriteTokens: 0,
+              },
+              outputTokenDetails: {
+                textTokens: 1,
+                reasoningTokens: 0,
+              },
+            },
+          },
+        ]),
     });
 
     assert.equal(res.status, 200);
-    assert.equal(res.headers.get('x-atlasiq-guardrail'), 'prompt_injection');
-    assert.equal(res.headers.get('x-atlasiq-model'), 'atlasiq-guardrail');
+    assert.equal(res.headers.get('x-atlasiq-guardrail'), null);
+    const body = await res.text();
+    assert.match(body, /Retail POI analysis for Hue/);
   });
 
   it('returns 503 AI_UNCONFIGURED without consuming rate-limit quota', async () => {
