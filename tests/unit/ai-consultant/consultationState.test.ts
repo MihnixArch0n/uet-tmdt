@@ -88,11 +88,54 @@ describe('consultationState error resolution helpers', () => {
       retryAfterSeconds: null,
     });
 
+    const authRequired = parseApiErrorBody(401, {
+      code: 'AUTH_REQUIRED',
+      message: 'Authentication required',
+      fallbackReport: '## Silent Fallback',
+    });
+    assert.deepEqual(resolveReportErrorFallback(authRequired, true), {
+      reason: 'auth_required',
+      customReport: '## Silent Fallback',
+      retryAfterSeconds: null,
+    });
+
+    const authByCodeOnly = parseApiErrorBody(403, {
+      code: 'AUTH_REQUIRED',
+    });
+    assert.deepEqual(resolveReportErrorFallback(authByCodeOnly, true), {
+      reason: 'auth_required',
+      customReport: null,
+      retryAfterSeconds: null,
+    });
+
     assert.deepEqual(resolveReportErrorFallback(null, false), {
       reason: 'offline',
       customReport: null,
       retryAfterSeconds: null,
     });
+  });
+
+  it('formats neutral localized follow-up error state on 401 / AUTH_REQUIRED without leaking hidden entry points', () => {
+    const err401 = parseApiErrorBody(401, {
+      code: 'AUTH_REQUIRED',
+      message: 'Please unlock at /unlock or Ctrl+Shift+L',
+    });
+
+    const viState = resolveFollowUpErrorState('Phân tích thêm?', err401, 'vi');
+    assert.equal(viState.question, 'Phân tích thêm?');
+    assert.match(viState.errorMessage, /phiên/i);
+    assert.doesNotMatch(viState.errorMessage, /\/unlock/i);
+    assert.doesNotMatch(viState.errorMessage, /Ctrl\+Shift\+L/i);
+
+    const enState = resolveFollowUpErrorState('More details?', err401, 'en');
+    assert.equal(enState.question, 'More details?');
+    assert.match(enState.errorMessage, /session/i);
+    assert.doesNotMatch(enState.errorMessage, /\/unlock/i);
+    assert.doesNotMatch(enState.errorMessage, /Ctrl\+Shift\+L/i);
+
+    const byCode = parseApiErrorBody(403, { code: 'AUTH_REQUIRED' });
+    const enByCode = resolveFollowUpErrorState('More details?', byCode, 'en');
+    assert.equal(enByCode.errorMessage, enState.errorMessage);
   });
 
   it('formats localized follow-up error state for 429 and custom messages', () => {
