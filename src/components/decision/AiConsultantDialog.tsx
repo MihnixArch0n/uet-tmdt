@@ -3,6 +3,7 @@
 import React, { useEffect, useRef } from 'react';
 import {
   AlertTriangle,
+  Loader2,
   RefreshCw,
   Sparkles,
   Square,
@@ -38,6 +39,7 @@ export function AiConsultantDialog() {
     activeSession,
     messages,
     isGenerating,
+    isDatasetsLoading,
     copiedReport,
     isMockDebugOpen,
     mockOutcome,
@@ -264,8 +266,8 @@ export function AiConsultantDialog() {
               <button
                 type="button"
                 onClick={handleGenerateReport}
-                disabled={isGenerating}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-white font-semibold text-xs cursor-pointer transition-colors shrink-0"
+                disabled={isGenerating || isDatasetsLoading}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 disabled:opacity-60 disabled:cursor-not-allowed text-white font-semibold text-xs cursor-pointer transition-colors shrink-0"
               >
                 <RefreshCw className="w-3.5 h-3.5" />
                 <span>{copy.retryLiveAi}</span>
@@ -273,11 +275,27 @@ export function AiConsultantDialog() {
             </div>
           )}
 
-          {activeSession?.status === 'stopped' && !isGenerating && (
+          {activeSession?.interruptedNotice && !isFallback && !isGenerating ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-300/80 dark:border-amber-700/60 bg-amber-50 dark:bg-amber-950/40 px-3.5 py-2.5 text-xs text-amber-900 dark:text-amber-200">
+              <div className="flex items-start gap-2 flex-1 min-w-[200px]">
+                <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                <span>{activeSession.interruptedNotice}</span>
+              </div>
+              <button
+                type="button"
+                onClick={handleGenerateReport}
+                disabled={isGenerating || isDatasetsLoading}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 disabled:opacity-60 disabled:cursor-not-allowed text-white font-semibold text-xs cursor-pointer transition-colors shrink-0"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                <span>{copy.retryLiveAi}</span>
+              </button>
+            </div>
+          ) : activeSession?.status === 'stopped' && !isGenerating ? (
             <div className="rounded-xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800/60 px-3.5 py-2 text-xs text-zinc-600 dark:text-zinc-300">
               {copy.stoppedNotice}
             </div>
-          )}
+          ) : null}
 
           <ConsultationOutput
             messages={messages}
@@ -327,14 +345,24 @@ export function AiConsultantDialog() {
             <button
               type="button"
               onClick={handleGenerateReport}
-              className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-semibold flex items-center gap-2 shadow-md shadow-indigo-500/20 cursor-pointer transition-all"
+              disabled={isDatasetsLoading}
+              className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 disabled:opacity-60 disabled:cursor-not-allowed text-white rounded-xl text-xs font-semibold flex items-center gap-2 shadow-md shadow-indigo-500/20 cursor-pointer transition-all"
             >
-              <Sparkles className="w-4 h-4" />
-              <span>
-                {displayedReport
-                  ? copy.regenerateAnalysis
-                  : copy.requestAnalysis}
-              </span>
+              {isDatasetsLoading ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  <span>{copy.loadingDatasets}</span>
+                </>
+              ) : (
+                <>
+                  <Sparkles className="w-4 h-4" />
+                  <span>
+                    {displayedReport
+                      ? copy.regenerateAnalysis
+                      : copy.requestAnalysis}
+                  </span>
+                </>
+              )}
             </button>
           )}
         </div>

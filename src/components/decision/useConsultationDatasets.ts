@@ -62,6 +62,7 @@ interface UseConsultationDatasetsParams {
 
 interface UseConsultationDatasetsResult {
   aiServerMode: AiServerMode | null;
+  isDatasetsLoading: boolean;
   regionContext: ConsultationRegionContext;
   siteEvaluationContext: SiteEvaluationContext | null;
   siteEvaluationPayload: SiteEvaluationPayload | null;
@@ -86,6 +87,7 @@ export function useConsultationDatasets({
   language,
 }: UseConsultationDatasetsParams): UseConsultationDatasetsResult {
   const [datasets, setDatasets] = useState<AllMarketDatasets | null>(null);
+  const [datasetLoadError, setDatasetLoadError] = useState(false);
   const [boundaryCols, setBoundaryCols] = useState<{
     province: ProvinceBoundaryCollection | null;
     wards: WardBoundaryCollection | null;
@@ -103,12 +105,16 @@ export function useConsultationDatasets({
       void loadAllMarketDatasets()
         .then((loaded) => {
           if (!cancelled) {
+            setDatasetLoadError(false);
             setDatasets(loaded);
             setBoundaryCols({ province: loaded.province, wards: loaded.wards });
           }
         })
         .catch(() => {
           // Graceful degradation to placeholder context
+          if (!cancelled) {
+            setDatasetLoadError(true);
+          }
         });
     } else if (siteAnalysisResult && !boundaryCols.province) {
       void loadCachedBoundaryCollections().then((cols) => {
@@ -264,8 +270,11 @@ export function useConsultationDatasets({
     [siteAttachmentKey],
   );
 
+  const isDatasetsLoading = isAiModalOpen && datasets === null && !datasetLoadError;
+
   return {
     aiServerMode,
+    isDatasetsLoading,
     regionContext,
     siteEvaluationContext,
     siteEvaluationPayload,

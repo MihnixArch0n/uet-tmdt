@@ -178,6 +178,7 @@ export interface ConsultationSession {
   retryAfterSeconds: number | null;
   followUpCount: number;
   lastFailedFollowUp: FailedFollowUpState | null;
+  interruptedNotice?: string | null;
   updatedAt: number;
 }
 

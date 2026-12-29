@@ -285,11 +285,15 @@ export function ConsultationOutput({
                         {text}
                       </Streamdown>
                     </div>
-                  ) : (
+                  ) : isGenerating && isLastMessage ? (
                     <div className="flex items-center gap-2 py-1 text-xs text-zinc-500 dark:text-zinc-400">
                       <Loader2 className="w-3.5 h-3.5 animate-spin text-indigo-500" />
                       <span>{copy.analyzing}</span>
                     </div>
+                  ) : (
+                    <p className="py-1 text-xs text-zinc-400 dark:text-zinc-500 italic">
+                      {copy.emptyFollowUpNotice}
+                    </p>
                   )}
                 </div>
               </div>
